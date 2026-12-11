@@ -97,7 +97,7 @@ export function AiChat({ open, onClose }: { open: boolean; onClose: () => void }
           <div className="mb-2.5 flex gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" }}>
             {suggestions.map((s) => <button key={s} type="button" className="chip shrink-0" disabled={busy} onClick={() => ask(s)}>{s}</button>)}
           </div>
-          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); ask(); }}>
+          <form method="post" className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); ask(); }}>
             <input ref={inputRef} className="inp" value={input} onChange={(e) => setInput(e.target.value)} maxLength={500} placeholder={L("שאלה על ספק, תשלום, חריגה…", "Ask about a supplier, payment, exception…")} aria-label={L("שאלה", "Question")} />
             <button type="submit" className="btn btn-primary btn-icon shrink-0" disabled={busy || !input.trim()} aria-label={L("שליחה", "Send")}><ArrowUp size={16} strokeWidth={1.8} /></button>
           </form>

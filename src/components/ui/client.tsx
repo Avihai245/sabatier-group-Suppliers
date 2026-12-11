@@ -80,8 +80,9 @@ export function ActionForm({ action, children, className, reset: _reset = true, 
     }
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    // Submitted via onSubmit (not the form `action` prop) so React does not auto-reset every field after a failed validation.
-    <form ref={ref} className={className} id={id} noValidate={false}
+    // Hydrated: submitted via onSubmit (preventDefault skips React's auto-reset, so input survives a failed validation).
+    // Before hydration: `action` makes the browser POST to the server action (never a GET with fields in the URL).
+    <form ref={ref} className={className} id={id} noValidate={false} action={formAction}
       onSubmit={(e) => { e.preventDefault(); submitted.current = true; const fd = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter); startTransition(() => formAction(fd)); }}>
       <FormPending.Provider value={pending}>{typeof children === "function" ? children(state) : children}</FormPending.Provider>
     </form>

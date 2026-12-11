@@ -121,7 +121,7 @@ export function NewRequestForm({ supplier, vatRate, lockedMonth, lockedLabel, cu
   const AutoTag = ({ k }: { k: string }) => (auto[k] ? <span className="ms-1.5 inline-flex items-center gap-0.5 rounded bg-accent-100 px-1 text-[10.5px] font-normal text-accent"><Sparkles size={10} />{L("זוהה", "auto")}</span> : null);
 
   return (
-    <form onSubmit={submit} className="space-y-4" noValidate>
+    <form method="post" onSubmit={submit} className="space-y-4" noValidate>
       <input type="hidden" name="docId" value={draft?.docId ?? ""} />
       <section className="card card-pad space-y-3">
         <div className="flex items-center justify-between gap-2">

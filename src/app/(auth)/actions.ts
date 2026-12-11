@@ -25,7 +25,8 @@ export async function loginAction(_: ActionResult, fd: FormData): Promise<Action
     c.set("lang", user.locale === "en" ? "en" : "he", { path: "/", maxAge: 31536000 });
     c.set("theme", user.theme === "light" ? "light" : "dark", { path: "/", maxAge: 31536000 });
     await audit(null, { orgId: user.organizationId, actorId: user.id, actorName: user.name, action: "auth.login", entityType: "User", entityId: user.id });
-    return { ok: true, redirect: user.mfaEnabled ? "/mfa" : "/" };
+    // Server-side redirect: works with or without client JS.
+    redirect(user.mfaEnabled ? "/mfa" : "/");
   });
 }
 
@@ -36,7 +37,7 @@ export async function mfaVerifyAction(_: ActionResult, fd: FormData): Promise<Ac
     const code = str(fd, "code").replace(/\s/g, "");
     if (!ctx.user.mfaSecret || !authenticator.check(code, ctx.user.mfaSecret)) return { ok: false, error: ctx.user.locale === "en" ? "Invalid code" : "קוד שגוי" };
     await db.session.update({ where: { id: ctx.session.id }, data: { mfaPassed: true, reauthAt: new Date() } });
-    return { ok: true, redirect: "/" };
+    redirect("/");
   });
 }
 

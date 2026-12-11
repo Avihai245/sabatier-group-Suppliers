@@ -17,7 +17,7 @@ export function PForm({ action, children, className, reset, onDone, successToast
   const router = useRouter();
   const { L } = useI18n();
   return (
-    <form ref={ref} className={className} noValidate onSubmit={(e) => {
+    <form method="post" ref={ref} className={className} noValidate onSubmit={(e) => {
       e.preventDefault();
       const fd = new FormData(e.currentTarget);
       start(async () => {

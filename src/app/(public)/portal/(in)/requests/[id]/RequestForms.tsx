@@ -62,7 +62,7 @@ export function ResubmitForm({ requestId, currency, vatApplies, vatRate, budgetR
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4" noValidate>
+    <form method="post" onSubmit={submit} className="space-y-4" noValidate>
       <input type="hidden" name="requestId" value={requestId} />
       {budgets.length > 0 && (
         <label className="block">

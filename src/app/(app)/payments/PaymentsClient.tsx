@@ -31,7 +31,7 @@ export function FilterBar({ values, statuses, depts, suppliers, months }: { valu
   const any = Object.entries(values).some(([k, v]) => v && k !== "sort");
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <form onSubmit={(e) => { e.preventDefault(); set("q", q.trim()); }} className="min-w-[220px] flex-1">
+      <form method="post" onSubmit={(e) => { e.preventDefault(); set("q", q.trim()); }} className="min-w-[220px] flex-1">
         <input className="inp inp-sm" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("חיפוש לפי מספר דרישה, חשבונית, ספק…", "Search by request, invoice, supplier…")} />
       </form>
       <Sel k="status" opts={statuses} all={L("כל הסטטוסים", "All statuses")} />
