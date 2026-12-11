@@ -30,7 +30,7 @@ async function once(orgId: string, kind: string, ref: string) {
 }
 
 /** Exception opened at most once per marker (even after it was closed). */
-async function exceptionOnce(orgId: string, marker: string, e: { type: string; severity?: "high" | "medium" | "low"; title: string; detail?: string; supplierId?: string | null; requestId?: string | null; amount?: number | null; currency?: string }) {
+async function exceptionOnce(orgId: string, marker: string, e: { type: string; severity?: "high" | "medium" | "low"; title: string; detail?: string; titleEn?: string; detailEn?: string; supplierId?: string | null; requestId?: string | null; amount?: number | null; currency?: string }) {
   if (!(await once(orgId, "exception", marker))) return false;
   const open = await db.exception.findFirst({ where: { organizationId: orgId, type: e.type, status: "open", requestId: e.requestId ?? undefined, supplierId: e.supplierId ?? undefined, title: e.title } });
   if (open) return false;
@@ -41,7 +41,7 @@ async function exceptionOnce(orgId: string, marker: string, e: { type: string; s
       supplierId: e.supplierId ?? null, requestId: e.requestId ?? null, amount: e.amount ?? null, currency: e.currency ?? "ILS", ownerId: owner?.id ?? null,
     },
   });
-  await notify([owner?.id], { kind: "exception", title: `חריגה חדשה · ${ex.title}`, body: e.detail ?? "", link: `/exceptions/${ex.id}` });
+  await notify([owner?.id], { kind: "exception", title: `חריגה חדשה · ${ex.title}`, titleEn: `New exception · ${e.titleEn ?? ex.title}`, body: e.detail ?? "", bodyEn: e.detailEn, link: `/exceptions/${ex.id}` });
   await audit(null, { orgId, action: "exception.opened", entityType: "Exception", entityId: ex.id, entityLabel: ex.number, after: { type: ex.type, title: ex.title }, source: "system", actorName: "system" });
   return true;
 }
@@ -88,8 +88,8 @@ async function slaJob(orgId: string, slaDays: number) {
         where: { id: s.id },
         data: { escalated: true, approverId: to?.id ?? s.approverId, approverName: to?.name ?? s.approverName, slaDueAt: new Date(now.getTime() + slaDays * DAY), reason: `${s.reason ?? ""} · escalated${from ? `:${from.name}` : ""}`.replace(/^ · /, "") },
       });
-      if (to) await notify([to.id], { kind: "approval", title: `הסלמה: ${r.number} הועברה אליך · Escalated to you`, body: `${r.supplier.name} · ${from ? `${from.name} ` : ""}לא אישר/ה בזמן`, link: `/payments/${r.id}` });
-      await exceptionOnce(orgId, `sla:${s.id}`, { type: "sla", severity: "medium", title: `חריגת SLA · ${r.number}`, detail: `${r.supplier.name} · ממתינה מעל פי 2 מזמן היעד אצל ${from?.name ?? "—"} · הועברה ל${to?.name ?? "—"}`, supplierId: r.supplierId, requestId: r.id, amount: r.total, currency: r.currency });
+      if (to) await notify([to.id], { kind: "approval", title: `הסלמה: ${r.number} הועברה אליך`, titleEn: `Escalated: ${r.number} was reassigned to you`, body: `${r.supplier.name} · ${from ? `${from.name} ` : ""}לא אישר/ה בזמן`, bodyEn: `${r.supplier.name} · ${from ? `${from.name} ` : ""}did not approve in time`, link: `/payments/${r.id}` });
+      await exceptionOnce(orgId, `sla:${s.id}`, { type: "sla", severity: "medium", title: `חריגת SLA · ${r.number}`, titleEn: `SLA breach · ${r.number}`, detail: `${r.supplier.name} · ממתינה מעל פי 2 מזמן היעד אצל ${from?.name ?? "—"} · הועברה ל${to?.name ?? "—"}`, detailEn: `${r.supplier.name} · waiting more than twice the target time with ${from?.name ?? "?"} · reassigned to ${to?.name ?? "?"}`, supplierId: r.supplierId, requestId: r.id, amount: r.total, currency: r.currency });
       await audit(null, { orgId, action: "approval.escalated", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { approver: from?.name ?? null }, after: { approver: to?.name ?? null, step: s.kind }, source: "system", actorName: "system" });
       escalated++;
     }
@@ -112,10 +112,11 @@ async function documentsJob(orgId: string) {
     const s = d.supplier;
     const until = d.validUntil!.toLocaleDateString("en-GB");
     const subj = want === "expired" ? `מסמך פג תוקף · ${d.name}` : `מסמך יפוג בקרוב · ${d.name}`;
+    const subjEn = want === "expired" ? `Document expired · ${d.name}` : `Document expiring soon · ${d.name}`;
     if (s.email && ["active", "hold", "missing", "review", "signature"].includes(s.status)) {
       await sendMail(orgId, s.email, subj, `<p>${s.name}: ${want === "expired" ? "תוקף המסמך פג ב" : "תוקף המסמך יפוג ב"}־${until}. נא להעלות מסמך מעודכן דרך פורטל הספקים.</p><p>${d.name} · ${want === "expired" ? "expired on" : "expires on"} ${until}. Please upload an updated document in the supplier portal.</p>${btn(appUrl("/portal"), "לפורטל הספקים · Supplier portal")}`, "doc-expiry");
     }
-    await notify([s.ownerId], { kind: "doc", title: `${subj} · ${s.name}`, body: `${until}`, link: `/suppliers/${s.id}` });
+    await notify([s.ownerId], { kind: "doc", title: `${subj} · ${s.name}`, titleEn: `${subjEn} · ${s.name}`, body: `${until}`, link: `/suppliers/${s.id}` });
     notified++;
   }
   return { name: "documents", affected: changed, note: `status changed ${changed} · notified ${notified}` };
@@ -148,7 +149,7 @@ async function receiptsJob(orgId: string) {
     }
     // escalation: the run after the 3rd reminder (reminders were already exhausted when this run started)
     if (n >= RECEIPT_DAYS.length) {
-      if (await exceptionOnce(orgId, `receipt:${p.id}`, { type: "missing_doc", severity: "medium", title: `קבלה חסרה אחרי 3 תזכורות · ${p.number}`, detail: `${p.request.supplier.name} · ${p.request.number} · ${p.amount.toLocaleString("en-US")} ${p.currency}`, supplierId: p.request.supplierId, requestId: p.requestId, amount: p.amount, currency: p.currency })) escalated++;
+      if (await exceptionOnce(orgId, `receipt:${p.id}`, { type: "missing_doc", severity: "medium", title: `קבלה חסרה אחרי 3 תזכורות · ${p.number}`, titleEn: `Receipt missing after 3 reminders · ${p.number}`, detail: `${p.request.supplier.name} · ${p.request.number} · ${p.amount.toLocaleString("en-US")} ${p.currency}`, supplierId: p.request.supplierId, requestId: p.requestId, amount: p.amount, currency: p.currency })) escalated++;
     }
   }
   return { name: "receipts", affected: sent + escalated, note: `reminders ${sent} · exceptions ${escalated}` };
@@ -165,7 +166,7 @@ async function invitationsJob(orgId: string) {
       if (i.supplier && ["invited", "onboarding", "missing"].includes(i.supplier.status)) {
         await db.supplier.update({ where: { id: i.supplier.id }, data: { status: "expired", statusNote: "ההזמנה פגה · Invitation expired" } });
       }
-      await notify([i.sentById, i.ownerId], { kind: "system", title: `הזמנת ספק פגה · ${i.name ?? i.email}`, body: i.code, link: i.supplierId ? `/suppliers/${i.supplierId}` : "/suppliers" });
+      await notify([i.sentById, i.ownerId], { kind: "system", title: `הזמנת ספק פגה · ${i.name ?? i.email}`, titleEn: `Supplier invitation expired · ${i.name ?? i.email}`, body: i.code, link: i.supplierId ? `/suppliers/${i.supplierId}` : "/suppliers" });
       await audit(null, { orgId, action: "invitation.expired", entityType: "Invitation", entityId: i.id, entityLabel: i.code, before: { status: i.status }, after: { status: "expired" }, source: "system", actorName: "system" });
       expired++;
       continue;
@@ -190,7 +191,7 @@ async function recurringJob(orgId: string) {
     if (now.getDate() <= c.dayOfMonth + 5) continue;
     const has = await db.paymentRequest.count({ where: { organizationId: orgId, supplierId: c.supplierId, billingMonth: month, status: { notIn: ["cancelled", "rejected"] } } });
     if (has) continue;
-    if (await exceptionOnce(orgId, `recurring:${c.id}:${month}`, { type: "other", severity: "low", title: `פער בהתחייבות חוזרת · ${c.name} · ${month}`, detail: `${c.supplier.name} · לא הוגשה דרישה לחודש ${month} (יום ${c.dayOfMonth}+5) · recurring gap`, supplierId: c.supplierId, amount: c.amount, currency: c.currency })) gaps++;
+    if (await exceptionOnce(orgId, `recurring:${c.id}:${month}`, { type: "other", severity: "low", title: `פער בהתחייבות חוזרת · ${c.name} · ${month}`, titleEn: `Recurring commitment gap · ${c.name} · ${month}`, detail: `${c.supplier.name} · לא הוגשה דרישה לחודש ${month} (יום ${c.dayOfMonth}+5) · recurring gap`, detailEn: `${c.supplier.name} · no request submitted for ${month} (day ${c.dayOfMonth}+5)`, supplierId: c.supplierId, amount: c.amount, currency: c.currency })) gaps++;
   }
   return { name: "recurring", affected: gaps };
 }
@@ -201,7 +202,7 @@ async function overdueJob(orgId: string) {
   const reqs = await db.paymentRequest.findMany({ where: { organizationId: orgId, status: { in: ["approved", "scheduled"] }, dueDate: { lt: today } }, include: { supplier: true } });
   let n = 0;
   for (const r of reqs) {
-    if (await exceptionOnce(orgId, `overdue:${r.id}`, { type: "overdue", severity: "high", title: `תשלום באיחור · ${r.number}`, detail: `${r.supplier.name} · מועד תשלום ${r.dueDate!.toLocaleDateString("en-GB")}`, supplierId: r.supplierId, requestId: r.id, amount: r.total, currency: r.currency })) n++;
+    if (await exceptionOnce(orgId, `overdue:${r.id}`, { type: "overdue", severity: "high", title: `תשלום באיחור · ${r.number}`, titleEn: `Overdue payment · ${r.number}`, detail: `${r.supplier.name} · מועד תשלום ${r.dueDate!.toLocaleDateString("en-GB")}`, detailEn: `${r.supplier.name} · due ${r.dueDate!.toLocaleDateString("en-GB")}`, supplierId: r.supplierId, requestId: r.id, amount: r.total, currency: r.currency })) n++;
   }
   return { name: "overdue", affected: n };
 }
@@ -216,7 +217,7 @@ async function contractsJob(orgId: string) {
     if (want === c.status) continue;
     await db.contract.update({ where: { id: c.id }, data: { status: want } });
     await audit(null, { orgId, action: "contract.status", entityType: "Contract", entityId: c.id, entityLabel: c.number, before: { status: c.status }, after: { status: want }, source: "system", actorName: "system" });
-    await notify([c.supplier.ownerId, c.createdById], { kind: "contract", title: want === "expired" ? `חוזה פג · ${c.number} · ${c.supplier.name}` : `חוזה לחידוש · ${c.number} · ${c.supplier.name}`, body: c.validTo!.toLocaleDateString("en-GB"), link: `/contracts/${c.id}` });
+    await notify([c.supplier.ownerId, c.createdById], { kind: "contract", title: want === "expired" ? `חוזה פג · ${c.number} · ${c.supplier.name}` : `חוזה לחידוש · ${c.number} · ${c.supplier.name}`, titleEn: want === "expired" ? `Contract expired · ${c.number} · ${c.supplier.name}` : `Contract up for renewal · ${c.number} · ${c.supplier.name}`, body: c.validTo!.toLocaleDateString("en-GB"), link: `/contracts/${c.id}` });
     if (want === "expired") expired++; else renew++;
   }
   return { name: "contracts", affected: renew + expired, note: `renew ${renew} · expired ${expired}` };

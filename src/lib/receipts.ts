@@ -40,7 +40,7 @@ export async function sendReceiptReminder(paymentId: string) {
   const escalated = n >= ESCALATE_AT;
   await db.payment.update({ where: { id: p.id }, data: { receiptReminders: n, receiptNextAt: escalated ? null : new Date(Date.now() + (gaps[n - 1] ?? 7) * 86400000) } });
   await db.documentRequest.update({ where: { id: dr.id }, data: { reminders: { increment: 1 }, lastReminderAt: new Date() } });
-  if (escalated) await openException({ orgId: p.organizationId, type: "missing_doc", severity: "low", title: `קבלה חסרה אחרי ${n} תזכורות · ${s.name}`, detail: `תשלום ${p.number} (${p.request.number}) · חשבונית מס / קבלה לא התקבלה`, supplierId: s.id, requestId: p.requestId, amount: p.amount, currency: p.currency });
+  if (escalated) await openException({ orgId: p.organizationId, type: "missing_doc", severity: "low", title: `קבלה חסרה אחרי ${n} תזכורות · ${s.name}`, titleEn: `Receipt missing after ${n} reminders · ${s.name}`, detail: `תשלום ${p.number} (${p.request.number}) · חשבונית מס / קבלה לא התקבלה`, detailEn: `Payment ${p.number} (${p.request.number}) · tax invoice / receipt not received`, supplierId: s.id, requestId: p.requestId, amount: p.amount, currency: p.currency });
   return { sent: !!s.email, escalated };
 }
 

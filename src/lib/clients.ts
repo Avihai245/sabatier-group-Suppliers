@@ -141,12 +141,13 @@ export async function checkClientLoss(orgId: string, clientId: string, month: st
     if (existing) return null;
     const ex = await openException({
       orgId, type: "client_loss", severity: "high", clientId, amount: Math.round(-fin.margin), currency: "ILS",
-      title: `לקוח בהפסד · ${client.name}`,
+      title: `לקוח בהפסד · ${client.name}`, titleEn: `Client at a loss · ${client.name}`,
       detail: `${month}: הכנסה ₪${Math.round(fin.revenue).toLocaleString("en-US")} · עלות ספקים ₪${Math.round(fin.cost).toLocaleString("en-US")} · הפסד ₪${Math.round(-fin.margin).toLocaleString("en-US")}`,
+      detailEn: `${month}: revenue ₪${Math.round(fin.revenue).toLocaleString("en-US")} · supplier cost ₪${Math.round(fin.cost).toLocaleString("en-US")} · loss ₪${Math.round(-fin.margin).toLocaleString("en-US")}`,
     });
     if (client.ownerId && ex.ownerId !== client.ownerId) {
       await db.exception.update({ where: { id: ex.id }, data: { ownerId: client.ownerId } });
-      await notify([client.ownerId], { kind: "exception", title: `לקוח בהפסד · ${client.name}`, body: ex.detail ?? "", link: `/clients/${client.id}?tab=profit` });
+      await notify([client.ownerId], { kind: "exception", title: `לקוח בהפסד · ${client.name}`, titleEn: `Client at a loss · ${client.name}`, body: ex.detail ?? "", bodyEn: `${month}: revenue ₪${Math.round(fin.revenue).toLocaleString("en-US")} · supplier cost ₪${Math.round(fin.cost).toLocaleString("en-US")} · loss ₪${Math.round(-fin.margin).toLocaleString("en-US")}`, link: `/clients/${client.id}?tab=profit` });
     }
     return ex;
   } catch (e) {

@@ -170,7 +170,9 @@ export async function submitOnboarding(token: string, answers: Answers): Promise
     const managers = await usersByRole(x.inv.organizationId, ["vendor"]);
     await notify([x.inv.ownerId, s.ownerId, ...managers.map((m) => m.id)], {
       kind: "system", title: to === "review" ? `${a.legalName || s.name} השלים את שאלון הקליטה` : `${a.legalName || s.name} שלח שאלון עם מסמכים חסרים`,
-      body: to === "review" ? "ממתין לבדיקה ואישור" : `חסרים: ${missing.map((t) => DOC_TYPES[t]?.[0] ?? t).join(", ")}`, link: `/suppliers/${s.id}`,
+      titleEn: to === "review" ? `${a.legalName || s.name} completed the onboarding form` : `${a.legalName || s.name} submitted the form with missing documents`,
+      body: to === "review" ? "ממתין לבדיקה ואישור" : `חסרים: ${missing.map((t) => DOC_TYPES[t]?.[0] ?? t).join(", ")}`,
+      bodyEn: to === "review" ? "Pending review and approval" : `Missing: ${missing.map((t) => DOC_TYPES[t]?.[1] ?? t).join(", ")}`, link: `/suppliers/${s.id}`,
     });
     const em = (a.email || x.inv.email).toLowerCase();
     if (em) await sendMail(x.inv.organizationId, em, `קיבלנו את הפרטים · We received your details`,

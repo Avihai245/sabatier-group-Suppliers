@@ -21,7 +21,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed bottom-5 start-1/2 z-[100] flex w-[min(440px,92vw)] -translate-x-1/2 flex-col gap-2 rtl:translate-x-1/2" aria-live="polite">
+      <div className="pointer-events-none fixed bottom-[calc(20px+var(--toast-lift,0px))] start-1/2 z-[100] flex w-[min(440px,92vw)] -translate-x-1/2 flex-col gap-2 rtl:translate-x-1/2" aria-live="polite">
         {items.map((t) => (
           <div key={t.id} role="status" className={clsx("card-raised fade-in pointer-events-auto flex gap-3 px-4 py-3", t.tone === "bad" && "border-[color-mix(in_srgb,var(--bad)_45%,transparent)]")}>
             <span className={clsx("mt-1.5 dot", t.tone === "ok" ? "dot-solid text-ok" : t.tone === "bad" ? "dot-cross text-bad" : "dot-hollow text-accent")} />

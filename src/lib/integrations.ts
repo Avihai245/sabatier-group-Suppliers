@@ -165,7 +165,7 @@ export async function upsertClientFromApi(orgId: string, payload: Record<string,
   await audit(null, { orgId, action: "client.created", entityType: "client", entityId: created.id, entityLabel: created.name, after: { number, ...cols, values }, source: "API", actorName: source });
   if (settings.options.notify) {
     const mgrs = await usersByRole(orgId, ["clientmgr", "finmgr"]);
-    await notify(mgrs.map((u) => u.id), { kind: "client", title: `לקוח חדש נקלט מ־API · ${created.name}`, body: `${number} · ${source}`, link: `/clients/${created.id}` });
+    await notify(mgrs.map((u) => u.id), { kind: "client", title: `לקוח חדש נקלט מ־API · ${created.name}`, titleEn: `New client received via API · ${created.name}`, body: `${number} · ${source}`, link: `/clients/${created.id}` });
   }
   await emitWebhook(orgId, "client.created", { id: created.id, number, name: created.name, retainer: created.retainer, media_budget: created.mediaBudget, source });
   return { status: 201, body: { id: created.id, number, action: "created", name: created.name } };
@@ -273,9 +273,9 @@ export async function ingestCardcom(orgId: string | null, n: CardcomNotice, sour
   if (n.event === "charge.failed") {
     const ex = await openException({
       orgId: O, type: "charge_failed", severity: "high", clientId: client.id, amount: n.amount, currency: "ILS",
-      title: `חיוב קארדקום נדחה · ${client.name}`, detail: `${n.ref} · ₪${Math.round(n.amount).toLocaleString("en-US")}${n.note ? " · " + n.note : ""}`,
+      title: `חיוב קארדקום נדחה · ${client.name}`, titleEn: `Cardcom charge declined · ${client.name}`, detail: `${n.ref} · ₪${Math.round(n.amount).toLocaleString("en-US")}${n.note ? " · " + n.note : ""}`,
     });
-    if (client.ownerId) await notify([client.ownerId], { kind: "client", title: `חיוב קארדקום נדחה · ${client.name}`, body: `₪${Math.round(n.amount).toLocaleString("en-US")} · ${n.note ?? n.ref}`, link: `/clients/${client.id}?tab=payments` });
+    if (client.ownerId) await notify([client.ownerId], { kind: "client", title: `חיוב קארדקום נדחה · ${client.name}`, titleEn: `Cardcom charge declined · ${client.name}`, body: `₪${Math.round(n.amount).toLocaleString("en-US")} · ${n.note ?? n.ref}`, link: `/clients/${client.id}?tab=payments` });
     result = `נקלט · נפתחה חריגה ${ex.number}`;
     tone = "warn";
   } else {

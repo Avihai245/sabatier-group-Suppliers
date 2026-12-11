@@ -132,7 +132,7 @@ export async function sendPortalMessage(_: ActionResult, fd: FormData): Promise<
     if (!text) return { ok: false, fieldErrors: { text: L("ההודעה ריקה", "Message is empty") } };
     await db.message.create({ data: { organizationId: sup.organizationId, entityType: "request", entityId: r.id, channel: "supplier", authorName: actor, fromSupplier: true, text } });
     const to = await companyContactFor(r.id, sup.ownerId);
-    await notify([to], { kind: "approval", title: `הודעה מהספק · ${sup.name} · ${r.number}`, body: text.slice(0, 280), link: `/payments/${r.id}` });
+    await notify([to], { kind: "approval", title: `הודעה מהספק · ${sup.name} · ${r.number}`, titleEn: `Message from supplier · ${sup.name} · ${r.number}`, body: text.slice(0, 280), link: `/payments/${r.id}` });
     await audit(null, { orgId: sup.organizationId, actorName: actor, action: "request.message", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, after: { channel: "supplier", length: text.length }, source: "portal" });
     revalidatePath(`/portal/requests/${r.id}`);
     return { ok: true, message: L("ההודעה נשלחה", "Message sent") };
@@ -197,7 +197,7 @@ export async function uploadPaymentReceipt(_: ActionResult, fd: FormData): Promi
     await db.documentRequest.updateMany({ where: { supplierId: sup.id, status: "pending", paymentId: p.id }, data: { status: "fulfilled", documentId: doc.id } });
     await audit(null, { orgId: sup.organizationId, actorName: actor, action: "document.uploaded", entityType: "Payment", entityId: p.id, entityLabel: p.number, after: { type, docNo, amount: r2(amount), doc: doc.code }, source: "portal" });
     const gap = Math.abs(r2(amount) - p.amount) > 1;
-    await notify([sup.ownerId], { kind: "doc", title: `התקבלה ${DOC_TYPES[type]?.[0] ?? "קבלה"} · ${sup.name}`, body: `${p.number} · ${docNo}${gap ? ` · הסכום (${amount}) שונה מהתשלום (${p.amount})` : ""}`, link: `/suppliers/${sup.id}` });
+    await notify([sup.ownerId], { kind: "doc", title: `התקבלה ${DOC_TYPES[type]?.[0] ?? "קבלה"} · ${sup.name}`, titleEn: `${DOC_TYPES[type]?.[1] ?? "Receipt"} received · ${sup.name}`, body: `${p.number} · ${docNo}${gap ? ` · הסכום (${amount}) שונה מהתשלום (${p.amount})` : ""}`, bodyEn: `${p.number} · ${docNo}${gap ? ` · the amount (${amount}) differs from the payment (${p.amount})` : ""}`, link: `/suppliers/${sup.id}` });
     revalidatePath("/portal", "layout");
     return { ok: true, message: `${L("המסמך התקבל", "Document received")} · ${docNo}` };
   });
@@ -232,7 +232,7 @@ export async function uploadCertificate(_: ActionResult, fd: FormData): Promise<
     await db.document.updateMany({ where: { supplierId: sup.id, type, id: { not: doc.id }, required: true }, data: { required: false } });
     await db.documentRequest.updateMany({ where: { supplierId: sup.id, status: "pending", type }, data: { status: "fulfilled", documentId: doc.id } });
     await audit(null, { orgId: sup.organizationId, actorName: actor, action: "document.uploaded", entityType: "Document", entityId: doc.id, entityLabel: doc.code, before: prev ? { version: prev.version, validUntil: prev.validUntil } : undefined, after: { type, version: doc.version, validUntil }, source: "portal" });
-    await notify([sup.ownerId], { kind: "doc", title: `${sup.name} העלה/תה ${DOC_TYPES[type][0]}`, body: validUntil ? `בתוקף עד ${validUntil.toLocaleDateString("en-GB")}` : "", link: `/suppliers/${sup.id}` });
+    await notify([sup.ownerId], { kind: "doc", title: `${sup.name} העלה/תה ${DOC_TYPES[type][0]}`, titleEn: `${sup.name} uploaded ${DOC_TYPES[type][1]}`, body: validUntil ? `בתוקף עד ${validUntil.toLocaleDateString("en-GB")}` : "", bodyEn: validUntil ? `Valid until ${validUntil.toLocaleDateString("en-GB")}` : "", link: `/suppliers/${sup.id}` });
     revalidatePath("/portal", "layout");
     return { ok: true, message: `${L("המסמך הועלה", "Document uploaded")} · ${doc.code}` };
   });
@@ -291,10 +291,11 @@ export async function submitBankChange(_: ActionResult, fd: FormData): Promise<A
     });
     await consumeBankGrant(grant.id);
     const nameMismatch = holderName.replace(/[\s"״׳'.,-]/g, "") !== sup.name.replace(/[\s"״׳'.,-]/g, "");
+    const detailEn = `${sup.name} requested to change the bank account to ${bankName} ${bankCode ? bankCode + "-" : ""}${branch ? branch + "-" : ""}••••${accountNumber.slice(-4)}. Verified with a one-time email code.${nameMismatch ? ` Note: the account holder name (${holderName}) differs from the supplier name.` : ""} Independent phone verification with a documented contact is required.`;
     const detail = `${sup.name} ביקש/ה להחליף חשבון בנק ל־${bankName} ${bankCode ? bankCode + "-" : ""}${branch ? branch + "-" : ""}••••${accountNumber.slice(-4)}. אומת בקוד חד־פעמי במייל.${nameMismatch ? ` שים לב: שם בעל החשבון (${holderName}) שונה משם הספק.` : ""} נדרש אימות טלפוני עצמאי מול איש קשר מתועד.`;
-    await openException({ orgId: sup.organizationId, type: "bank_change", severity: "high", title: `שינוי פרטי בנק · ${sup.name}`, detail, supplierId: sup.id, bankAccountId: acc.id });
+    await openException({ orgId: sup.organizationId, type: "bank_change", severity: "high", title: `שינוי פרטי בנק · ${sup.name}`, titleEn: `Bank details change · ${sup.name}`, detail, detailEn, supplierId: sup.id, bankAccountId: acc.id });
     const fin = await usersByRole(sup.organizationId, ["finmgr"]);
-    await notify([...fin.map((u) => u.id), sup.ownerId], { kind: "bank", title: `בקשת שינוי חשבון בנק · ${sup.name}`, body: "החשבון החדש ממתין לאימות. התשלומים לספק מושהים עד לאימות.", link: `/suppliers/${sup.id}` });
+    await notify([...fin.map((u) => u.id), sup.ownerId], { kind: "bank", title: `בקשת שינוי חשבון בנק · ${sup.name}`, titleEn: `Bank account change request · ${sup.name}`, body: "החשבון החדש ממתין לאימות. התשלומים לספק מושהים עד לאימות.", bodyEn: "The new account is pending verification. Payments to the supplier are on hold until it is verified.", link: `/suppliers/${sup.id}` });
     await audit(null, { orgId: sup.organizationId, actorName: actor, action: "bank.requested", entityType: "BankAccount", entityId: acc.id, entityLabel: acc.code, after: { bankName, bankCode, branch, account: `••••${accountNumber.slice(-4)}`, holderName, otpVerified: true }, source: "portal" });
     revalidatePath("/portal", "layout");
     return { ok: true, message: `${L("הבקשה נשלחה לאימות", "Request sent for verification")} · ${acc.code}`, data: { step: "done" } };
@@ -335,7 +336,7 @@ export async function savePortalContact(_: ActionResult, fd: FormData): Promise<
     const data = { name, role: role || null, email: email || null, phone: phone || null, notify: fd.get("notify") === "on" };
     const c = existing ? await db.supplierContact.update({ where: { id: existing.id }, data }) : await db.supplierContact.create({ data: { ...data, supplierId: sup.id } });
     await audit(null, { orgId: sup.organizationId, actorName: actor, action: existing ? "supplier.contact_updated" : "supplier.contact_added", entityType: "Supplier", entityId: sup.id, entityLabel: sup.number, before: existing ? { name: existing.name, email: existing.email, phone: existing.phone } : undefined, after: { name: c.name, email: c.email, phone: c.phone }, source: "portal" });
-    if (email && email !== existing?.email) await notify([sup.ownerId], { kind: "system", title: `${sup.name} עדכן/ה איש קשר`, body: `${name} · ${email} — כתובת זו יכולה להיכנס לפורטל הספקים`, link: `/suppliers/${sup.id}` });
+    if (email && email !== existing?.email) await notify([sup.ownerId], { kind: "system", title: `${sup.name} עדכן/ה איש קשר`, titleEn: `${sup.name} updated a contact`, body: `${name} · ${email} — כתובת זו יכולה להיכנס לפורטל הספקים`, bodyEn: `${name} · ${email}: this address can sign in to the supplier portal`, link: `/suppliers/${sup.id}` });
     revalidatePath("/portal/profile");
     return { ok: true, message: existing ? L("איש הקשר עודכן", "Contact updated") : L("איש הקשר נוסף", "Contact added") };
   });

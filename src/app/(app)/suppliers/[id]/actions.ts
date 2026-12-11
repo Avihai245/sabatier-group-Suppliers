@@ -47,7 +47,7 @@ export async function changeStatusAction(_: ActionResult, fd: FormData): Promise
     if (to === "archived" || to === "inactive") data.portalEnabled = false;
     await db.supplier.update({ where: { id: s.id }, data });
     await audit(ctx, { action: "supplier.status", entityType: "Supplier", entityId: s.id, entityLabel: s.number, before: { status: s.status }, after: { status: to, reason } });
-    if (s.ownerId && s.ownerId !== ctx.user.id) await notify([s.ownerId], { kind: "system", title: `${s.name}: ${label(SUPPLIER_STATUS, to, "he")}`, body: reason, link: `/suppliers/${s.id}` });
+    if (s.ownerId && s.ownerId !== ctx.user.id) await notify([s.ownerId], { kind: "system", title: `${s.name}: ${label(SUPPLIER_STATUS, to, "he")}`, titleEn: `${s.name}: ${label(SUPPLIER_STATUS, to, "en")}`, body: reason, link: `/suppliers/${s.id}` });
     return { ok: true, message: `${s.number} · ${label(SUPPLIER_STATUS, to, locale)}` };
   });
 }
@@ -84,7 +84,7 @@ export async function reviewDecisionAction(_: ActionResult, fd: FormData): Promi
       let bank = s.bankAccounts.find((b) => b.status === "pending" || b.status === "active");
       if (!bank && inv) bank = (await bankFromAnswers(ctx.org.id, s, j<Record<string, string>>(inv.answers, {}))) ?? undefined;
       if (bank && bank.status === "pending")
-        await openException({ orgId: ctx.org.id, type: "bank_change", severity: "medium", title: `אימות חשבון בנק לספק חדש · ${s.name}`, detail: `${bank.bankName} · ${bank.branch ?? ""} · ••••${bank.accountNumber.slice(-4)} · הוזן על ידי הספק בקליטה`, supplierId: s.id, bankAccountId: bank.id });
+        await openException({ orgId: ctx.org.id, type: "bank_change", severity: "medium", title: `אימות חשבון בנק לספק חדש · ${s.name}`, titleEn: `Verify bank account for new supplier · ${s.name}`, detail: `${bank.bankName} · ${bank.branch ?? ""} · ••••${bank.accountNumber.slice(-4)} · הוזן על ידי הספק בקליטה`, detailEn: `${bank.bankName} · ${bank.branch ?? ""} · ••••${bank.accountNumber.slice(-4)} · entered by the supplier during onboarding`, supplierId: s.id, bankAccountId: bank.id });
       if (inv) await db.invitation.update({ where: { id: inv.id }, data: { status: "approved" } });
       if (s.email) {
         const link = appUrl("/portal/login");
@@ -92,7 +92,7 @@ export async function reviewDecisionAction(_: ActionResult, fd: FormData): Promi
           `<p>שלום ${s.name},</p><p>החשבון שלכם אושר. מספר הספק: <b>${s.number}</b>.${pendingSig ? " נותרה חתימת החברה על ההסכם." : ""} בפורטל תראו את הפרויקטים, הסכומים והתשלומים שלכם ותוכלו להגיש דרישות תשלום.</p><p>Your supplier account was approved. Supplier number <b>${s.number}</b>. In the portal you can see projects, amounts and payments and submit payment requests.</p>${btn(link, "כניסה לפורטל · Open portal")}`, "supplier_welcome");
       }
       await audit(ctx, { action: "supplier.approved", entityType: "Supplier", entityId: s.id, entityLabel: s.number, before: { status: "review" }, after: { status: to, portal: true, reason } });
-      if (s.ownerId && s.ownerId !== ctx.user.id) await notify([s.ownerId], { kind: "system", title: `הספק ${s.name} אושר`, body: `${s.number} · ${label(SUPPLIER_STATUS, to, "he")}`, link: `/suppliers/${s.id}` });
+      if (s.ownerId && s.ownerId !== ctx.user.id) await notify([s.ownerId], { kind: "system", title: `הספק ${s.name} אושר`, titleEn: `Supplier ${s.name} approved`, body: `${s.number} · ${label(SUPPLIER_STATUS, to, "he")}`, bodyEn: `${s.number} · ${label(SUPPLIER_STATUS, to, "en")}`, link: `/suppliers/${s.id}` });
       return { ok: true, message: (to === "active" ? L(`${s.number} אושר · מייל ברוכים הבאים נשלח`, `${s.number} approved · welcome email sent`) : L(`${s.number} אושר · ממתין לחתימה על ההסכם`, `${s.number} approved · awaiting contract signature`)) + contractNote };
     }
 
@@ -246,8 +246,9 @@ export async function bankChangeAction(_: ActionResult, fd: FormData): Promise<A
     });
     const nameMismatch = holder.replace(/[^\p{L}\p{N}]/gu, "") !== s.name.replace(/[^\p{L}\p{N}]/gu, "");
     const ex = await openException({
-      orgId: ctx.org.id, type: "bank_change", severity: "high", title: `שינוי פרטי בנק · ${s.name}`,
+      orgId: ctx.org.id, type: "bank_change", severity: "high", title: `שינוי פרטי בנק · ${s.name}`, titleEn: `Bank details change · ${s.name}`,
       detail: `${prev ? `${prev.bankName} ••••${prev.accountNumber.slice(-4)} ← ` : ""}${b.bankName} ${b.branch ?? ""} ••••${b.accountNumber.slice(-4)} · הוזן על ידי ${ctx.user.name} · סיבה: ${str(fd, "reason")}${nameMismatch ? " · שם בעל החשבון שונה משם הספק" : ""}`,
+      detailEn: `${prev ? `${prev.bankName} ••••${prev.accountNumber.slice(-4)} → ` : ""}${b.bankName} ${b.branch ?? ""} ••••${b.accountNumber.slice(-4)} · entered by ${ctx.user.name} · reason: ${str(fd, "reason")}${nameMismatch ? " · account holder name differs from the supplier name" : ""}`,
       supplierId: s.id, bankAccountId: b.id,
     });
     await audit(ctx, { action: "bank.requested", entityType: "BankAccount", entityId: b.id, entityLabel: `${s.number} · ${b.code}`, before: prev ? { bank: prev.bankName, last4: prev.accountNumber.slice(-4) } : null, after: { bank: b.bankName, branch: b.branch, last4: b.accountNumber.slice(-4), status: "pending", exception: ex.number, reason: str(fd, "reason") } });

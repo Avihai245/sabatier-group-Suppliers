@@ -221,7 +221,7 @@ export async function emailSigner(sigId: string, opts: { reminder?: boolean } = 
       "contract");
   }
   if (s.userId) {
-    await notify([s.userId], { kind: "contract", title: `${opts.reminder ? "תזכורת · " : ""}ממתין לחתימתך · ${c.number}`, body: `${c.title} · ${c.supplier.name}`, link: `/contracts/${c.id}` });
+    await notify([s.userId], { kind: "contract", title: `${opts.reminder ? "תזכורת · " : ""}ממתין לחתימתך · ${c.number}`, titleEn: `${opts.reminder ? "Reminder · " : ""}Awaiting your signature · ${c.number}`, body: `${c.title} · ${c.supplier.name}`, link: `/contracts/${c.id}` });
   }
 }
 
@@ -331,7 +331,7 @@ export async function applySignature(tok: string, s: SignInput): Promise<{ contr
     await db.contract.update({ where: { id: c.id }, data: { status: statusFor(next.signerRole) } });
     await emailSigner(next.id);
     const internal = [c.createdById, c.supplier.ownerId];
-    await notify(internal.filter((x) => x !== next.userId), { kind: "contract", title: `${sig.name} חתם/ה · ${c.number}`, body: `${c.title} · ${c.supplier.name}`, link: `/contracts/${c.id}` });
+    await notify(internal.filter((x) => x !== next.userId), { kind: "contract", title: `${sig.name} חתם/ה · ${c.number}`, titleEn: `${sig.name} signed · ${c.number}`, body: `${c.title} · ${c.supplier.name}`, link: `/contracts/${c.id}` });
     return { contractId: c.id, completed: false };
   }
   await finalizeContract(c.id);
@@ -351,7 +351,7 @@ export async function declineSignature(tok: string, reason: string, meta: { ip?:
   await db.contract.update({ where: { id: c.id }, data: { status: "declined" } });
   await audit(null, { orgId: c.organizationId, actorId: meta.byUserId ?? sig.userId, actorName: meta.byName ?? sig.name, source: meta.byUserId ? "UI" : "portal", action: "contract.declined", entityType: "Contract", entityId: c.id, entityLabel: `${c.number} · ${c.supplier.name}`, after: { signer: sig.name, reason: r } });
   const internal = [c.createdById, c.supplier.ownerId, ...c.signatures.map((x) => x.userId)];
-  await notify(internal, { kind: "contract", title: `החוזה נדחה לחתימה · ${c.number}`, body: `${sig.name}: ${r}`, link: `/contracts/${c.id}` });
+  await notify(internal, { kind: "contract", title: `החוזה נדחה לחתימה · ${c.number}`, titleEn: `Contract signature declined · ${c.number}`, body: `${sig.name}: ${r}`, link: `/contracts/${c.id}` });
   return { contractId: c.id };
 }
 
@@ -491,7 +491,7 @@ async function finalizeContract(contractId: string) {
     await emitWebhook(c.organizationId, "supplier.activated", { supplierId: c.supplierId, number: c.supplier.number, name: c.supplier.name });
   }
   const internal = [c.createdById, c.supplier.ownerId, ...c.signatures.map((s) => s.userId)];
-  await notify(internal, { kind: "contract", title: `החוזה נחתם על ידי כל הצדדים · ${c.number}`, body: `${c.title} · ${c.supplier.name}`, link: `/contracts/${c.id}` });
+  await notify(internal, { kind: "contract", title: `החוזה נחתם על ידי כל הצדדים · ${c.number}`, titleEn: `Contract signed by all parties · ${c.number}`, body: `${c.title} · ${c.supplier.name}`, link: `/contracts/${c.id}` });
   for (const s of c.signatures.filter((x) => !x.userId && x.email)) {
     await sendMail(c.organizationId, s.email!, `החוזה נחתם · ${c.title} · ${c.number}`,
       `<p>שלום ${s.name},</p><p>כל הצדדים חתמו על <b>${c.title}</b>. העותק החתום כולל דף תיעוד חתימות.</p>${btn(appUrl("/sign/" + s.token), "הורדת העותק החתום · Download signed copy")}<p style="font-size:12px;color:#8a96a3">SHA-256: ${saved.sha256}</p>`, "contract");

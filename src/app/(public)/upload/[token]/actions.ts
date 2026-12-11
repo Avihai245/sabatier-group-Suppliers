@@ -57,7 +57,7 @@ export async function supplierUploadAction(_: ActionResult, fd: FormData): Promi
       await db.documentRequest.update({ where: { id: dr.id }, data: { status: "fulfilled", documentId: docId, paymentId: dr.paymentId ?? pay?.id ?? null } });
     }
     await audit(null, { orgId: dr.organizationId, actorName: actor, action: "receipt.received", entityType: pay ? "Payment" : "Supplier", entityId: pay?.id ?? dr.supplierId, entityLabel: pay?.number ?? dr.supplier.number, after: { docNo, period, amount, source: "upload-link" }, source: "portal" });
-    if (dr.createdById) await notify([dr.createdById], { kind: "doc", title: `${dr.supplier.name} העלה/תה חשבונית מס / קבלה ${docNo}`, body: pay ? `${pay.number} · ${period}` : period, link: "/receipts" });
+    if (dr.createdById) await notify([dr.createdById], { kind: "doc", title: `${dr.supplier.name} העלה/תה חשבונית מס / קבלה ${docNo}`, titleEn: `${dr.supplier.name} uploaded tax invoice / receipt ${docNo}`, body: pay ? `${pay.number} · ${period}` : period, link: "/receipts" });
     return { ok: true, data: { docNo, payment: pay?.number ?? "", period } };
   });
 }

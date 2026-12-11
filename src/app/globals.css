@@ -277,3 +277,8 @@ a { color: inherit; text-decoration: none; }
   --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
   --viz-grid: rgba(20, 35, 55, 0.08);
 }
+
+/* Supplier portal on phones: keep toasts above the bottom tab bar. */
+@media (max-width: 767px) {
+  html:has(.portal-shell) { --toast-lift: calc(64px + env(safe-area-inset-bottom)); }
+}

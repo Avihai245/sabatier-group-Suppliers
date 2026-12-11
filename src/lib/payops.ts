@@ -167,10 +167,10 @@ export async function failPayment(ctx: Ctx, requestId: string, reason: string) {
   assertMove(r.status, "failed");
   await db.payment.updateMany({ where: { requestId, status: "planned" }, data: { status: "failed", markedById: ctx.user.id, markedByName: ctx.user.name } });
   await db.paymentRequest.update({ where: { id: r.id }, data: { status: "failed", batchId: null, holdReason: reason } });
-  await openException({ orgId: ctx.org.id, type: "other", severity: "high", title: `תשלום נכשל · ${r.supplier.name} · ${r.number}`, detail: reason, supplierId: r.supplierId, requestId: r.id, amount: remainingOf(r), currency: r.currency });
+  await openException({ orgId: ctx.org.id, type: "other", severity: "high", title: `תשלום נכשל · ${r.supplier.name} · ${r.number}`, titleEn: `Payment failed · ${r.supplier.name} · ${r.number}`, detail: reason, supplierId: r.supplierId, requestId: r.id, amount: remainingOf(r), currency: r.currency });
   await audit(ctx, { action: "request.failed", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { status: r.status }, after: { status: "failed", reason } });
   const fin = await db.user.findMany({ where: { organizationId: ctx.org.id, role: { in: ["finmgr"] }, status: "active" } });
-  await notify(fin.map((u) => u.id), { kind: "exception", title: `תשלום נכשל · ${r.number}`, body: reason, link: `/payments/${r.id}` });
+  await notify(fin.map((u) => u.id), { kind: "exception", title: `תשלום נכשל · ${r.number}`, titleEn: `Payment failed · ${r.number}`, body: reason, link: `/payments/${r.id}` });
 }
 
 export { releaseBudget };

@@ -131,7 +131,7 @@ export async function runDocumentScan(orgId: string, actor?: { id: string; name:
     if (rules.notifyOwner && s.ownerId) ownerSummary.set(s.ownerId, [...(ownerSummary.get(s.ownerId) ?? []), `${s.name}: ${list.map((d) => d.name).join(", ")}`]);
   }
   for (const [ownerId, lines] of ownerSummary) {
-    await notify([ownerId], { kind: "doc", title: `${lines.length} ספקים עם אישורים שפגים או פגו`, body: lines.slice(0, 6).join(" · "), link: "/documents?view=attention" });
+    await notify([ownerId], { kind: "doc", title: `${lines.length} ספקים עם אישורים שפגים או פגו`, titleEn: `${lines.length} suppliers with expiring or expired certificates`, body: lines.slice(0, 6).join(" · "), link: "/documents?view=attention" });
   }
   const valid = latest.filter((d) => d.status === "valid").length;
   const report: ScanReport = { checked: docs.length, updated, valid, expiring: latest.filter((d) => d.status === "expiring").length, expired: latest.filter((d) => d.status === "expired").length, missing, suppliersNotified, ownersNotified: ownerSummary.size, skipped };

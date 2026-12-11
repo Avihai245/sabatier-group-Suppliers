@@ -55,7 +55,7 @@ export async function decideExceptionAction(_: ActionResult, fd: FormData): Prom
         await db.approvalStep.updateMany({ where: { requestId: r.id, decision: { in: ["pending", "approved"] } }, data: { decision: "cancelled" } });
         await db.paymentRequest.update({ where: { id: r.id }, data: { status: "changes" } });
         await releaseBudget(r.id);
-        await notify(given.map((g) => g.decidedById), { kind: "approval", title: `${r.number} הוחזרה לספק — האישור שלך בוטל`, body: note, link: `/payments/${r.id}` });
+        await notify(given.map((g) => g.decidedById), { kind: "approval", title: `${r.number} הוחזרה לספק — האישור שלך בוטל`, titleEn: `${r.number} was returned to the supplier: your approval was cancelled`, body: note, link: `/payments/${r.id}` });
         await tellSupplier(r.id, `נדרש תיקון בדרישה ${r.number}`, `הערת החברה: ${note}`);
         after = { request: r.number, from: r.status, to: "changes" };
         msg = L(`${r.number} הוחזרה לספק לתיקון`, `${r.number} returned to the supplier`);
@@ -137,7 +137,7 @@ export async function verifyBankAction(_: ActionResult, fd: FormData): Promise<A
       await audit(ctx, { action: "bank.verified", entityType: "BankAccount", entityId: bank.id, entityLabel: `${s.name} · ${bank.code}`, before: { status: "pending", previous: old.map((o) => o.code) }, after: { status: "active", verifiedBy: ctx.user.name, method: { docOk, phoneOk, contact }, note, reactivated } });
       if (s.email) await sendMail(ctx.org.id, s.email, "פרטי הבנק עודכנו ואומתו · Bank details verified", `<p>חשבון הבנק החדש (${bank.bankName}, ••••${bank.accountNumber.slice(-4)}) אומת ויופעל לתשלומים הבאים.</p>`, "supplier");
       const fin = await db.user.findMany({ where: { organizationId: ctx.org.id, role: { in: ["finmgr", "finteam"] }, status: "active" } });
-      await notify(fin.map((u) => u.id).filter((x) => x !== ctx.user.id), { kind: "bank", title: `חשבון בנק אומת · ${s.name}`, body: `${ctx.user.name} · ${bank.bankName} ••••${bank.accountNumber.slice(-4)}`, link: `/suppliers/${s.id}` });
+      await notify(fin.map((u) => u.id).filter((x) => x !== ctx.user.id), { kind: "bank", title: `חשבון בנק אומת · ${s.name}`, titleEn: `Bank account verified · ${s.name}`, body: `${ctx.user.name} · ${bank.bankName} ••••${bank.accountNumber.slice(-4)}`, link: `/suppliers/${s.id}` });
       return { ok: true, message: L(`החשבון אומת והופעל · תשלומי ${s.name} שוחררו`, `Account verified and activated · ${s.name}'s payments are unblocked`) + (reactivated ? L(" · הספק חזר לפעיל", " · supplier re-activated") : s.status === "hold" ? L(" · הספק נשאר מושהה (סיבות נוספות)", " · supplier stays on hold (other reasons)") : "") };
     }
 
@@ -154,7 +154,7 @@ export async function verifyBankAction(_: ActionResult, fd: FormData): Promise<A
     await close(ex.id, ctx.user.id, "rejected", note);
     await audit(ctx, { action: "bank.rejected", entityType: "BankAccount", entityId: bank.id, entityLabel: `${s.name} · ${bank.code}`, before: { status: "pending" }, after: { status: "rejected", note, supplier: "blocked" } });
     const admins = await db.user.findMany({ where: { organizationId: ctx.org.id, role: "admin", status: "active" } });
-    await notify(admins.map((u) => u.id), { kind: "bank", title: `חשד להתחזות · ${s.name} נחסם`, body: `${ctx.user.name} דחה/תה שינוי חשבון בנק: ${note}`, link: `/suppliers/${s.id}` });
+    await notify(admins.map((u) => u.id), { kind: "bank", title: `חשד להתחזות · ${s.name} נחסם`, titleEn: `Suspected impersonation · ${s.name} blocked`, body: `${ctx.user.name} דחה/תה שינוי חשבון בנק: ${note}`, bodyEn: `${ctx.user.name} rejected a bank account change: ${note}`, link: `/suppliers/${s.id}` });
     return { ok: true, message: L(`השינוי נדחה · ${s.name} נחסם ומנהלי המערכת קיבלו התראה`, `Change rejected · ${s.name} blocked and admins alerted`) };
   });
 }

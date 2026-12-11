@@ -6,18 +6,25 @@ import { postSlack } from "./slack";
 export type NotifyKind = "approval" | "exception" | "bank" | "paid" | "doc" | "client" | "contract" | "budget" | "system";
 
 /** Notify users in-app and (per their preferences) by email. Digest users get in-app only; the digest job emails a summary. */
-export async function notify(userIds: (string | null | undefined)[], n: { kind: NotifyKind; title: string; body?: string; link?: string }) {
+/**
+ * title/body are Hebrew; titleEn/bodyEn are the English versions. Each recipient gets the text in their own
+ * language (User.locale), stored that way in-app and used for the email subject.
+ */
+export async function notify(userIds: (string | null | undefined)[], n: { kind: NotifyKind; title: string; titleEn?: string; body?: string; bodyEn?: string; link?: string }) {
   const ids = [...new Set(userIds.filter(Boolean) as string[])];
   if (!ids.length) return;
   const users = await db.user.findMany({ where: { id: { in: ids }, status: "active" }, include: { notifPrefs: true } });
   // Slack: one post per event to the org channel when any recipient opted in (no-op without a webhook URL)
   if (users[0] && users.some((u) => u.notifPrefs.find((p) => p.event === n.kind)?.slack)) void postSlack(users[0].organizationId, n).catch(() => {});
   for (const u of users) {
+    const en = u.locale === "en";
+    const title = en && n.titleEn ? n.titleEn : n.title;
+    const body = en && n.bodyEn ? n.bodyEn : n.body;
     const pref = u.notifPrefs.find((p) => p.event === n.kind);
-    if (!pref || pref.app) await db.notification.create({ data: { userId: u.id, kind: n.kind, title: n.title, body: n.body, link: n.link } });
+    if (!pref || pref.app) await db.notification.create({ data: { userId: u.id, kind: n.kind, title, body, link: n.link } });
     const wantsMail = pref ? pref.email : ["approval", "exception", "bank"].includes(n.kind);
     if (wantsMail && !u.digest) {
-      await sendMail(u.organizationId, u.email, n.title, `<p>${n.body ?? ""}</p>${n.link ? btn(appUrl(n.link), "פתיחה במערכת · Open") : ""}`, "notify:" + n.kind);
+      await sendMail(u.organizationId, u.email, title, `<p>${body ?? ""}</p>${n.link ? btn(appUrl(n.link), en ? "Open in Payrail" : "פתיחה במערכת") : ""}`, "notify:" + n.kind);
     }
   }
 }

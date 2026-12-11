@@ -124,7 +124,7 @@ async function notifyStep(requestId: string) {
   const s = await currentStep(requestId);
   if (!s?.approverId) return;
   const approver = await db.user.findUnique({ where: { id: s.approverId } });
-  await notify([s.approverId], { kind: "approval", title: `דרישת תשלום ממתינה לאישורך · ${r.number}`, body: `${r.supplier.name} · ${r.currency === "USD" ? "$" : "₪"}${r.total.toLocaleString("en-US")}`, link: `/payments/${r.id}` });
+  await notify([s.approverId], { kind: "approval", title: `דרישת תשלום ממתינה לאישורך · ${r.number}`, titleEn: `Payment request awaits your approval · ${r.number}`, body: `${r.supplier.name} · ${r.currency === "USD" ? "$" : "₪"}${r.total.toLocaleString("en-US")}`, link: `/payments/${r.id}` });
   if (approver && s.emailToken) {
     // approve-from-email (spec §9: one-time link)
     await sendMail(r.organizationId, approver.email, `אישור מהיר · ${r.number}`,
@@ -171,7 +171,7 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
     const given = await db.approvalStep.findMany({ where: { requestId, decision: "approved" } });
     await db.approvalStep.updateMany({ where: { requestId, decision: { in: ["pending", "approved"] } }, data: { decision: "cancelled" } });
     await db.paymentRequest.update({ where: { id: requestId }, data: { status: "changes" } });
-    await notify(given.map((g) => g.decidedById), { kind: "approval", title: `${r.number} הוחזרה לתיקון — האישור שלך בוטל`, body: comment, link: `/payments/${r.id}` });
+    await notify(given.map((g) => g.decidedById), { kind: "approval", title: `${r.number} הוחזרה לתיקון — האישור שלך בוטל`, titleEn: `${r.number} was returned for correction: your approval was cancelled`, body: comment, link: `/payments/${r.id}` });
     await tellSupplier(r.id, `נדרש תיקון בדרישה ${r.number}`, `הערת החברה: ${comment}`);
     await releaseBudget(r.id);
     return "changes";
@@ -187,7 +187,7 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   await db.paymentRequest.update({ where: { id: requestId }, data: { status: "approved", approvedAt: new Date(), rateAtApproval: r.currency === "USD" ? r.organization.usdRate : null } });
   await tellSupplier(r.id, `דרישה ${r.number} אושרה לתשלום`, `מועד תשלום צפוי: ${r.dueDate ? r.dueDate.toLocaleDateString("en-GB") : "—"}`);
   const fin = await db.user.findMany({ where: { organizationId: r.organizationId, role: { in: ["finteam"] }, status: "active" } });
-  await notify(fin.map((u) => u.id), { kind: "approval", title: `${r.number} מוכנה לתשלום`, body: r.supplier.name, link: `/finance` });
+  await notify(fin.map((u) => u.id), { kind: "approval", title: `${r.number} מוכנה לתשלום`, titleEn: `${r.number} is ready for payment`, body: r.supplier.name, link: `/finance` });
   return "approved";
 }
 

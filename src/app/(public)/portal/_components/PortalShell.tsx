@@ -31,7 +31,7 @@ export function PortalShell({ org, supplier, badges, children }: Props) {
   const moreBadge = ITEMS.filter((i) => !("mobile" in i) && "badge" in i).reduce((s, i) => s + (badges[(i as { badge: string }).badge] ?? 0), 0);
 
   return (
-    <div className="min-h-screen pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-10">
+    <div className="portal-shell min-h-screen pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-10">
       <header className="sticky top-0 z-40 border-b border-line bg-[color-mix(in_srgb,var(--canvas)_88%,transparent)] backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3 md:px-6">
           <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] font-[family-name:var(--font-display)] text-[13px] font-semibold text-white shadow-[var(--edge)]" style={{ background: `linear-gradient(145deg, ${org.brand}, var(--accent-solid))` }}>{org.initials}</div>

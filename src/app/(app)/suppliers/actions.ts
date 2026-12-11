@@ -152,7 +152,7 @@ export async function createSupplierAction(_: ActionResult, fd: FormData): Promi
           holderName: str(fd, "holderName"), currency: s.currency, status: "pending", enteredBy: ctx.user.id, enteredByName: ctx.user.name,
         },
       });
-      await openException({ orgId: ctx.org.id, type: "bank_change", severity: "medium", title: `חשבון בנק חדש ממתין לאימות · ${s.name}`, detail: `${b.bankName} · ${b.branch ?? ""} · ••••${b.accountNumber.slice(-4)} · הוזן ידנית על ידי ${ctx.user.name}`, supplierId: s.id, bankAccountId: b.id });
+      await openException({ orgId: ctx.org.id, type: "bank_change", severity: "medium", title: `חשבון בנק חדש ממתין לאימות · ${s.name}`, titleEn: `New bank account pending verification · ${s.name}`, detail: `${b.bankName} · ${b.branch ?? ""} · ••••${b.accountNumber.slice(-4)} · הוזן ידנית על ידי ${ctx.user.name}`, detailEn: `${b.bankName} · ${b.branch ?? ""} · ••••${b.accountNumber.slice(-4)} · entered manually by ${ctx.user.name}`, supplierId: s.id, bankAccountId: b.id });
       await audit(ctx, { action: "bank.requested", entityType: "BankAccount", entityId: b.id, entityLabel: `${number} · ${b.code}`, after: { bank: b.bankName, branch: b.branch, last4: b.accountNumber.slice(-4), status: "pending" } });
     }
     if (sendPortal && email) await sendPortalAccessMail(ctx, s);
@@ -321,7 +321,7 @@ export async function runImportAction(_: ActionResult, fd: FormData): Promise<Ac
             holderName: r.holderName || s.name, currency, status: "pending", enteredBy: ctx.user.id, enteredByName: `${ctx.user.name} (CSV)`,
           },
         });
-        await openException({ orgId: ctx.org.id, type: "bank_change", severity: "low", title: `חשבון בנק מיובא ממתין לאימות · ${s.name}`, detail: `יובא מ־CSV על ידי ${ctx.user.name}`, supplierId: s.id, bankAccountId: b.id });
+        await openException({ orgId: ctx.org.id, type: "bank_change", severity: "low", title: `חשבון בנק מיובא ממתין לאימות · ${s.name}`, titleEn: `Imported bank account pending verification · ${s.name}`, detail: `יובא מ־CSV על ידי ${ctx.user.name}`, detailEn: `Imported from CSV by ${ctx.user.name}`, supplierId: s.id, bankAccountId: b.id });
       }
       await audit(ctx, { action: "supplier.created", entityType: "Supplier", entityId: s.id, entityLabel: number, after: { name: s.name, source: "csv" } });
       report.push({ idx: c.idx, ok: true, number, id: s.id });

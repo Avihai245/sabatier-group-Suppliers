@@ -44,9 +44,24 @@ export async function nextNumber(orgId: string, kind: Kind) {
 type Tx = Parameters<Parameters<typeof db.$transaction>[0]>[0];
 async function existingNumbers(tx: Tx, organizationId: string, kind: Kind): Promise<string[] | null> {
   const w = { where: { organizationId }, select: { number: true } } as const;
-  const rows: { number: string }[] | null =
-    kind === "SUP" ? await tx.supplier.findMany(w) : kind === "PAY" ? await tx.paymentRequest.findMany(w) : kind === "CON" ? await tx.contract.findMany(w)
-      : kind === "BAT" ? await tx.paymentBatch.findMany(w) : kind === "TRN" ? await tx.payment.findMany(w) : kind === "EXC" ? await tx.exception.findMany(w)
-        : kind === "CL" ? await tx.client.findMany(w) : null;
-  return rows ? rows.map((r) => r.number) : null;
+  const c = { where: { organizationId }, select: { code: true } } as const;
+  const codes = (rows: { code: string | null }[]) => rows.map((r) => r.code ?? "");
+  switch (kind) {
+    case "SUP": return (await tx.supplier.findMany(w)).map((r) => r.number);
+    case "PAY": return (await tx.paymentRequest.findMany(w)).map((r) => r.number);
+    case "CON": return (await tx.contract.findMany(w)).map((r) => r.number);
+    case "BAT": return (await tx.paymentBatch.findMany(w)).map((r) => r.number);
+    case "TRN": return (await tx.payment.findMany(w)).map((r) => r.number);
+    case "EXC": return (await tx.exception.findMany(w)).map((r) => r.number);
+    case "CL": return (await tx.client.findMany(w)).map((r) => r.number);
+    case "USR": return codes(await tx.user.findMany(c));
+    case "BNK": return codes(await tx.bankAccount.findMany({ where: { supplier: { organizationId } }, select: { code: true } }));
+    case "DOC": return codes(await tx.document.findMany(c));
+    case "FRM": return codes(await tx.formTemplate.findMany(c));
+    case "INV": return codes(await tx.invitation.findMany(c));
+    case "CTT": return codes(await tx.contractTemplate.findMany(c));
+    case "RUL": return codes(await tx.automationRule.findMany(c));
+    case "PT": return codes(await tx.partner.findMany(c));
+    default: return null;
+  }
 }

@@ -92,7 +92,7 @@ export async function messageAction(_: ActionResult, fd: FormData): Promise<Acti
     if (channel === "internal") {
       const steps = await db.approvalStep.findMany({ where: { requestId: r.id } });
       const ids = [...new Set(steps.flatMap((s) => [s.approverId, s.decidedById]))].filter((x) => x && x !== ctx.user.id);
-      await notify(ids, { kind: "approval", title: `${ctx.user.name} · ${r.number}`, body: text.slice(0, 200), link: `/payments/${r.id}` });
+      await notify(ids, { kind: "approval", title: `${ctx.user.name} · ${r.number}`, titleEn: `${ctx.user.name} · ${r.number}`, body: text.slice(0, 200), link: `/payments/${r.id}` });
     }
     await audit(ctx, { action: "request.message", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, after: { channel } });
     return { ok: true, message: channel === "supplier" ? L("ההודעה נשלחה לספק", "Message sent to the supplier") : L("ההערה נשמרה", "Note saved") };
@@ -106,7 +106,7 @@ export async function remindAction(_: ActionResult, fd: FormData): Promise<Actio
     const r = await loadReq(ctx.org.id, str(fd, "id"));
     const step = await currentStep(r.id);
     if (!step?.approverId) return { ok: false, error: L("אין מאשר משויך לשלב הנוכחי", "No approver assigned to the current step") };
-    await notify([step.approverId], { kind: "approval", title: L(`תזכורת: ${r.number} ממתינה לאישורך`, `Reminder: ${r.number} awaits your approval`), body: `${r.supplier.name} · ${r.total.toLocaleString("en-US")} ${r.currency} · ${ctx.user.name}`, link: `/payments/${r.id}` });
+    await notify([step.approverId], { kind: "approval", title: `תזכורת: ${r.number} ממתינה לאישורך`, titleEn: `Reminder: ${r.number} awaits your approval`, body: `${r.supplier.name} · ${r.total.toLocaleString("en-US")} ${r.currency} · ${ctx.user.name}`, link: `/payments/${r.id}` });
     const u = await db.user.findUnique({ where: { id: step.approverId } });
     if (u && step.emailToken) await sendMail(ctx.org.id, u.email, `תזכורת · ${r.number}`, `<p>${r.supplier.name} · ${r.invoiceNumber} · ${r.total.toLocaleString("en-US")} ${r.currency}</p>${btn(appUrl(`/approve/${step.emailToken}`), "צפייה ואישור · Review & approve")}`, "approval-reminder");
     await audit(ctx, { action: "request.reminder", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, after: { to: step.approverName } });

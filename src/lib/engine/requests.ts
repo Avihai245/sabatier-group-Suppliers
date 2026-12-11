@@ -33,6 +33,8 @@ export type RequestInput = {
 
 export async function openException(e: {
   orgId: string; type: string; severity?: "high" | "medium" | "low"; title: string; detail?: string;
+  /** English versions for the notification only; the exception row keeps the Hebrew title/detail. */
+  titleEn?: string; detailEn?: string;
   supplierId?: string | null; requestId?: string | null; clientId?: string | null; bankAccountId?: string | null; amount?: number | null; currency?: string;
 }) {
   // avoid duplicates of the same open exception
@@ -46,7 +48,7 @@ export async function openException(e: {
       bankAccountId: e.bankAccountId ?? null, amount: e.amount ?? null, currency: e.currency ?? "ILS", ownerId: owner?.id ?? null,
     },
   });
-  await notify([owner?.id], { kind: "exception", title: `חריגה חדשה · ${ex.title}`, body: e.detail ?? "", link: `/exceptions/${ex.id}` });
+  await notify([owner?.id], { kind: "exception", title: `חריגה חדשה · ${ex.title}`, titleEn: `New exception · ${e.titleEn ?? ex.title}`, body: e.detail ?? "", bodyEn: e.detailEn, link: `/exceptions/${ex.id}` });
   return ex;
 }
 
@@ -68,7 +70,7 @@ export async function submitPaymentRequest(i: RequestInput, ctx: Ctx | null): Pr
   });
   if (hasBlock(flags)) {
     const dupFile = flags.find((f) => f.code === "duplicate_file");
-    if (dupFile) await openException({ orgId: i.orgId, type: "duplicate_file", severity: "high", title: `ניסיון הגשה חוזרת של קובץ · ${sup.name}`, detail: dupFile.he, supplierId: sup.id, requestId: dupFile.ref, amount: total, currency });
+    if (dupFile) await openException({ orgId: i.orgId, type: "duplicate_file", severity: "high", title: `ניסיון הגשה חוזרת של קובץ · ${sup.name}`, titleEn: `Repeat file submission attempt · ${sup.name}`, detail: dupFile.he, detailEn: dupFile.en, supplierId: sup.id, requestId: dupFile.ref, amount: total, currency });
     return { ok: false, flags };
   }
 
@@ -93,7 +95,7 @@ export async function submitPaymentRequest(i: RequestInput, ctx: Ctx | null): Pr
   const steps = await buildChain(r.id);
   // warnings that deserve an exception work item
   const twin = flags.find((f) => f.code === "twin");
-  if (twin) await openException({ orgId: i.orgId, type: "duplicate_invoice", severity: "medium", title: `חשד לכפילות · ${sup.name}`, detail: twin.he, supplierId: sup.id, requestId: r.id, amount: total, currency });
+  if (twin) await openException({ orgId: i.orgId, type: "duplicate_invoice", severity: "medium", title: `חשד לכפילות · ${sup.name}`, titleEn: `Suspected duplicate · ${sup.name}`, detail: twin.he, detailEn: twin.en, supplierId: sup.id, requestId: r.id, amount: total, currency });
   void org;
   return { ok: true, id: r.id, number, flags, approver: steps[0]?.approverName };
 }
