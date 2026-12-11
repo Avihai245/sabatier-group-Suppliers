@@ -1,0 +1,174 @@
+import Link from "next/link";
+import { requireUser, canView, canEdit } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { getI18n } from "@/i18n";
+import { date, daysBetween, ago } from "@/lib/format";
+import { CONTRACT_STATUS } from "@/lib/status";
+import { PageHeader, Card, Kpi, StatusPill, Empty, Tabs, ButtonLink, Pill, Denied, clsx } from "@/components/ui";
+import { refreshContractStatuses, templateFields, templateSigners, SIGNER_ROLES } from "@/lib/contracts";
+import { NewContractButton } from "./NewContract";
+
+const STATUS_FILTERS = ["all", "pending", "active", "renew", "expired", "declined"] as const;
+
+export default async function ContractsPage({ searchParams }: { searchParams: Promise<{ tab?: string; status?: string; q?: string }> }) {
+  const ctx = await requireUser();
+  const { L, locale } = await getI18n();
+  if (!canView(ctx, "contracts")) return <Denied screen={L("חוזים", "Contracts")} locale={locale} />;
+  const sp = await searchParams;
+  const tab = sp.tab === "templates" ? "templates" : "list";
+  const status = (STATUS_FILTERS as readonly string[]).includes(sp.status ?? "") ? sp.status! : "all";
+  const q = (sp.q ?? "").trim();
+  const O = ctx.org.id;
+  const edit = canEdit(ctx, "contracts");
+  await refreshContractStatuses(O);
+
+  const [contracts, templates, suppliers] = await Promise.all([
+    db.contract.findMany({ where: { organizationId: O }, include: { supplier: { select: { id: true, name: true, number: true } }, signatures: { select: { status: true, order: true } } }, orderBy: [{ createdAt: "desc" }] }),
+    db.contractTemplate.findMany({ where: { organizationId: O }, orderBy: { code: "asc" } }),
+    edit ? db.supplier.findMany({ where: { organizationId: O, status: { in: ["active", "signature", "review", "hold", "missing", "onboarding"] } }, select: { id: true, name: true, number: true, status: true }, orderBy: { name: "asc" } }) : Promise.resolve([]),
+  ]);
+  const tplName = (id: string | null) => { const t = templates.find((x) => x.id === id); return t ? (locale === "en" ? t.nameEn || t.name : t.name) : "—"; };
+  const now = new Date();
+  const in30 = new Date(Date.now() + 30 * 86400000);
+  const pending = contracts.filter((c) => c.status.startsWith("pending"));
+  const oldestPending = pending.reduce<Date | null>((m, c) => (c.sentAt && (!m || c.sentAt < m) ? c.sentAt : m), null);
+  const expiring = contracts.filter((c) => ["active", "renew"].includes(c.status) && c.validTo && c.validTo >= now && c.validTo <= in30);
+  const expired = contracts.filter((c) => c.status === "expired");
+  const active = contracts.filter((c) => ["active", "renew"].includes(c.status));
+
+  const rows = contracts.filter((c) => {
+    if (status === "pending" && !c.status.startsWith("pending")) return false;
+    if (status !== "all" && status !== "pending" && c.status !== status) return false;
+    if (q && !`${c.number} ${c.title} ${c.supplier.name} ${c.supplier.number}`.toLowerCase().includes(q.toLowerCase())) return false;
+    return true;
+  });
+  const usedBy = (id: string) => new Set(contracts.filter((c) => c.templateId === id).map((c) => c.supplierId)).size;
+  const signerLine = (t: (typeof templates)[number]) => templateSigners(t).map((s) => s.label || (locale === "en" ? SIGNER_ROLES[s.role][1] : SIGNER_ROLES[s.role][0])).join(" → ") || "—";
+  const tplOpts = templates.map((t) => ({ id: t.id, label: locale === "en" ? t.nameEn || t.name : t.name, months: t.validityMonths, signers: signerLine(t) }));
+  const supOpts = suppliers.map((s) => ({ id: s.id, label: s.name, sub: s.number }));
+
+  const statusLabel = (k: string) => k === "all" ? L("הכל", "All") : k === "pending" ? L("ממתינים לחתימה", "Awaiting signature") : (locale === "en" ? CONTRACT_STATUS[k].en : CONTRACT_STATUS[k].he);
+  const qs = (o: Record<string, string>) => { const p = new URLSearchParams({ tab, ...(status !== "all" ? { status } : {}), ...(q ? { q } : {}), ...o }); for (const [k, v] of [...p]) if (!v || v === "all") p.delete(k); return `/contracts?${p}`; };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        kicker={L("חוזים", "Contracts")}
+        title={L("הסכמי ספקים וחתימות", "Supplier agreements & signatures")}
+        subtitle={L("כל הסכם נשמר עם Audit Trail מלא: מי חתם, מתי, מאיזה IP, ו־hash של המסמך", "Every agreement keeps a full audit trail: who signed, when, from which IP, and the document hash")}
+        actions={edit && (
+          <>
+            <ButtonLink href="/contracts/templates/new">{L("תבנית חדשה", "New template")}</ButtonLink>
+            {templates.length > 0 && <NewContractButton suppliers={supOpts} templates={tplOpts} />}
+          </>
+        )}
+      />
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Kpi label={L("חוזים בתוקף", "Active contracts")} value={active.length} tone="ok" sub={L(`מתוך ${contracts.length} חוזים`, `of ${contracts.length} contracts`)} href="/contracts?status=active" />
+        <Kpi label={L("ממתינים לחתימה", "Awaiting signature")} value={pending.length} tone={pending.length ? "warn" : undefined} sub={oldestPending ? `${L("הוותיק", "Oldest")} · ${ago(oldestPending, locale)}` : L("אין חוזים ממתינים", "Nothing pending")} href="/contracts?status=pending" />
+        <Kpi label={L("פגים בתוך 30 יום", "Expiring ≤ 30 days")} value={expiring.length} sub={expiring[0] ? `${expiring.sort((a, b) => +a.validTo! - +b.validTo!)[0].supplier.name} · ${date(expiring[0].validTo)}` : L("אין חוזים לחידוש", "No renewals due")} href="/contracts?status=renew" />
+        <Kpi label={L("פגי תוקף", "Expired")} value={expired.length} tone={expired.length ? "bad" : undefined} sub={L("חוסם דרישות חדשות", "Blocks new requests")} href="/contracts?status=expired" />
+      </div>
+
+      <Tabs base="/contracts" current={tab} tabs={[{ key: "list", label: L("חוזים", "Contracts"), count: contracts.length }, { key: "templates", label: L("תבניות ושדות חתימה", "Templates & signature fields"), count: templates.length }]} />
+
+      {tab === "list" ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            {STATUS_FILTERS.map((k) => (
+              <Link key={k} href={qs({ status: k })} className="chip" aria-current={status === k ? "page" : undefined}>
+                {statusLabel(k)}
+                <span className="n num">{k === "all" ? contracts.length : k === "pending" ? pending.length : contracts.filter((c) => c.status === k).length}</span>
+              </Link>
+            ))}
+            <form className="ms-auto" action="/contracts">
+              <input type="hidden" name="tab" value="list" />
+              {status !== "all" && <input type="hidden" name="status" value={status} />}
+              <input name="q" defaultValue={q} className="inp w-64" placeholder={L("חיפוש לפי ספק, מספר או כותרת", "Search supplier, number or title")} />
+            </form>
+          </div>
+          <div className="card">
+            {rows.length === 0 ? (
+              contracts.length === 0 ? (
+                <Empty title={L("עדיין אין חוזים", "No contracts yet")} body={L("צרו חוזה מתבנית ושלחו אותו לחתימה דיגיטלית.", "Create a contract from a template and send it for digital signature.")} action={edit && templates.length > 0 ? <NewContractButton suppliers={supOpts} templates={tplOpts} /> : undefined} />
+              ) : (
+                <Empty title={L("אין חוזים שתואמים לסינון", "No contracts match the filter")} body={`${statusLabel(status)}${q ? ` · “${q}”` : ""}`} action={<ButtonLink href="/contracts" size="sm">{L("ניקוי סינון", "Clear filters")}</ButtonLink>} />
+              )
+            ) : (
+              <div className="scroll-x">
+                <table className="tbl">
+                  <thead><tr>
+                    <th>{L("חוזה", "Contract")}</th><th>{L("ספק ומסמך", "Supplier & document")}</th><th>{L("סטטוס", "Status")}</th>
+                    <th>{L("חתימות", "Signatures")}</th><th>{L("תוקף", "Validity")}</th><th className="text-end">{L("שווי", "Value")}</th>
+                  </tr></thead>
+                  <tbody>
+                    {rows.map((c) => {
+                      const sigs = [...c.signatures].sort((a, b) => a.order - b.order);
+                      const done = sigs.filter((s) => s.status === "signed").length;
+                      const left = c.validTo ? daysBetween(now, c.validTo) : null;
+                      return (
+                        <tr key={c.id}>
+                          <td><Link href={`/contracts/${c.id}`} className="ltr num font-medium hover:text-accent">{c.number}</Link></td>
+                          <td>
+                            <Link href={`/contracts/${c.id}`} className="block hover:text-accent">
+                              <div className="font-medium">{c.supplier.name}</div>
+                              <div className="text-[12px] text-ink-3">{c.title} · {tplName(c.templateId)}</div>
+                            </Link>
+                          </td>
+                          <td><StatusPill map={CONTRACT_STATUS} value={c.status} locale={locale} /></td>
+                          <td>
+                            <span className="inline-flex items-center gap-1.5" title={`${done}/${sigs.length}`}>
+                              {sigs.map((s, i) => <i key={i} className={clsx("dot", s.status === "signed" ? "dot-solid text-ok" : s.status === "declined" ? "dot-cross text-bad" : "dot-hollow text-ink-3")} />)}
+                              <span className="num ms-1 text-[12px] text-ink-3">{done}/{sigs.length}</span>
+                            </span>
+                          </td>
+                          <td>
+                            <span className="num text-[13px]">{date(c.validFrom)} — {date(c.validTo)}</span>
+                            {left !== null && left >= 0 && left <= 30 && <div className="text-[12px] text-warn-ink">{L(`נותרו ${left} ימים`, `${left} days left`)}</div>}
+                          </td>
+                          <td className="text-end text-[13px]">{c.value || "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        templates.length === 0 ? (
+          <Card><Empty title={L("אין תבניות חוזה", "No contract templates")} body={L("העלו PDF או כתבו נוסח — ואז גררו עליו שדות חתימה.", "Upload a PDF or write the text — then drag signature fields onto it.")} action={edit ? <ButtonLink href="/contracts/templates/new" variant="primary">{L("תבנית חדשה", "New template")}</ButtonLink> : undefined} /></Card>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {templates.map((t) => {
+              const fs = templateFields(t);
+              return (
+                <div key={t.id} className="card card-pad flex flex-col gap-3">
+                  <div className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[15px] font-medium">{locale === "en" ? t.nameEn || t.name : t.name}</div>
+                      <div className="mt-0.5 text-[12.5px] text-ink-3">{t.note || "—"}</div>
+                    </div>
+                    <span className="ltr num text-[12px] text-ink-3">{t.code}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Pill tone="info">{L("שדות חתימה", "Signature fields")} <span className="num">{fs.length}</span></Pill>
+                    <Pill>{t.basePdfPath ? L("PDF מועלה", "Uploaded PDF") : L("נוסח טקסט", "Text body")}</Pill>
+                    <Pill>{L(`${t.validityMonths} חודשים`, `${t.validityMonths} months`)}</Pill>
+                  </div>
+                  <div className="text-[13px] text-ink-2"><span className="text-ink-3">{L("סדר חותמים", "Signing order")}:</span> {signerLine(t)}</div>
+                  <div className="text-[13px] text-ink-2"><span className="text-ink-3">{L("בשימוש", "Used by")}:</span> <span className="num">{usedBy(t.id)}</span> {L("ספקים", "suppliers")}</div>
+                  <div className="mt-auto pt-1">
+                    <ButtonLink href={`/contracts/templates/${t.id}`} size="sm" variant={edit ? "secondary" : "ghost"}>{edit ? L("עריכת שדות חתימה", "Edit signature fields") : L("צפייה בשדות", "View fields")}</ButtonLink>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      )}
+    </div>
+  );
+}
