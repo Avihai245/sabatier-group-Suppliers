@@ -1,0 +1,33 @@
+import { NextResponse } from "next/server";
+import { getCtx, sees } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { readStored } from "@/lib/files";
+import { getPortalSupplier } from "@/lib/portal";
+
+// Documents are never public: served only to a signed-in user of the same org (tax/bank docs need the
+// matching sensitive permission), or to the supplier who owns the document via their portal session.
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const doc = await db.document.findUnique({ where: { id } });
+  if (!doc) return new NextResponse("not found", { status: 404 });
+  const ctx = await getCtx();
+  let allowed = false;
+  if (ctx && ctx.org.id === doc.organizationId) {
+    allowed = true;
+    if (["bank_ownership"].includes(doc.type) && !sees(ctx, "bank")) allowed = false;
+    if (["withholding", "books", "w8"].includes(doc.type) && !sees(ctx, "tax") && ctx.screens.documents === "none") allowed = false;
+  } else {
+    const sup = await getPortalSupplier();
+    if (sup && doc.supplierId === sup.id) allowed = true;
+  }
+  if (!allowed) return new NextResponse("forbidden", { status: 403 });
+  const buf = await readStored(doc.filePath);
+  const dl = new URL(req.url).searchParams.has("download");
+  return new NextResponse(new Uint8Array(buf), {
+    headers: {
+      "Content-Type": doc.mime || "application/octet-stream",
+      "Content-Disposition": `${dl ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(doc.name)}`,
+      "Cache-Control": "private, no-store",
+    },
+  });
+}

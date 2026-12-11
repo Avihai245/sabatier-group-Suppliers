@@ -1,0 +1,847 @@
+// Payrail · Sabatier Group — vendor, contract & payment operations
+// Every business record carries organizationId (tenant isolation, enforced in src/lib/db helpers).
+// JSON payloads are stored as String (portable between SQLite and Postgres) and parsed in code.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id              String   @id @default(cuid())
+  code            String   @unique // ORG-xxxx
+  name            String
+  nameEn          String?
+  legalId         String?
+  defaultCurrency String   @default("ILS")
+  vatRate         Float    @default(18)
+  usdRate         Float    @default(3.67)
+  lockedMonth     String? // YYYY-MM — this month and earlier are closed for new invoices
+  brandColor      String   @default("#7aa6d0")
+  logoPath        String?
+  welcomeText     String?
+  welcomeTextEn   String?
+  defaultTerms    Int      @default(30)
+  budgetControl   Boolean  @default(true) // payment requests must match an open project budget
+  mfaRequired     Boolean  @default(false) // force MFA for roles with pay / bank-verify permission
+  slaDays         Int      @default(2)
+  mediaAccess     String   @default("[]") // JSON userIds with access to the secured media-budget area
+  counters        String   @default("{}") // JSON numbering counters
+  sourceAccounts  String   @default("[]") // JSON [{id,label,bank,branch,account,currency}]
+  setupDone       Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  users        User[]
+  roleConfigs  RoleConfig[]
+  suppliers    Supplier[]
+  requests     PaymentRequest[]
+  clients      Client[]
+  auditEvents  AuditEvent[]
+}
+
+model User {
+  id            String    @id @default(cuid())
+  organizationId String
+  organization  Organization @relation(fields: [organizationId], references: [id])
+  code          String // USR-xxxx
+  name          String
+  email         String
+  passwordHash  String?
+  role          String // admin | vendor | dept | finmgr | finteam | clientmgr | viewer | cfo | ceo | legal
+  departments   String    @default("[]") // JSON string[]
+  approvalLimit Float? // max amount (ILS) this user may approve; null = role default
+  mfaEnabled    Boolean   @default(false)
+  mfaSecret     String?
+  delegateId    String? // ממלא מקום
+  awayUntil     DateTime? // vacation → approvals route to delegate
+  status        String    @default("active") // active | invited | disabled
+  inviteToken   String?   @unique
+  permOverrides String    @default("{}") // JSON per-user action overrides
+  locale        String    @default("he")
+  theme         String    @default("dark")
+  digest        Boolean   @default(false)
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  sessions      Session[]
+  notifications Notification[]
+  notifPrefs    NotificationPref[]
+
+  @@unique([organizationId, email])
+}
+
+model Session {
+  id          String   @id @default(cuid())
+  token       String   @unique
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mfaPassed   Boolean  @default(false)
+  viewAsRole  String? // admin "view as role" simulation
+  ip          String?
+  userAgent   String?
+  expiresAt   DateTime
+  reauthAt    DateTime? // last re-authentication for sensitive actions
+  createdAt   DateTime @default(now())
+}
+
+model RoleConfig {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  role           String
+  labelHe        String
+  labelEn        String
+  screens        String // JSON {screen: "full"|"read"|"none"}
+  sensitive      String // JSON {bank, profit, tax, audit}
+  actions        String // JSON {approve, pay, editBank, invite, export, editBudget, manageUsers, useAi, verifyBank, sign}
+  approvalLimit  Float?
+  builtIn        Boolean      @default(true)
+
+  @@unique([organizationId, role])
+}
+
+model Supplier {
+  id              String    @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  number          String // SUP-000124
+  name            String
+  legalId         String?
+  entityType      String? // company | licensed | exempt | foreign
+  category        String?
+  department      String?
+  ownerId         String?
+  status          String    @default("invited") // invited | onboarding | missing | review | signature | active | hold | blocked | inactive | archived | expired
+  statusNote      String?
+  currency        String    @default("ILS")
+  paymentTerms    Int       @default(30) // שוטף+N
+  withholdingRate Float     @default(0)
+  withholdingUntil DateTime?
+  taxFileNo       String?
+  email           String?
+  phone           String?
+  address         String?
+  contactName     String?
+  budgetMode      String    @default("system") // system | on | off
+  portalEnabled   Boolean   @default(false)
+  since           DateTime?
+  lockedReason    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  contacts     SupplierContact[]
+  bankAccounts BankAccount[]
+  documents    Document[]
+  requests     PaymentRequest[]
+  contracts    Contract[]
+  budgets      SupplierBudget[]
+  invitations  Invitation[]
+  docRequests  DocumentRequest[]
+  exceptions   Exception[]
+  recurring    RecurringCommitment[]
+
+  @@unique([organizationId, number])
+}
+
+model SupplierContact {
+  id         String   @id @default(cuid())
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  name       String
+  role       String?
+  email      String?
+  phone      String?
+  isPrimary  Boolean  @default(false)
+  notify     Boolean  @default(true)
+}
+
+model BankAccount {
+  id            String    @id @default(cuid())
+  supplierId    String
+  supplier      Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  code          String // BNK-xxxx
+  bankName      String
+  bankCode      String?
+  branch        String?
+  accountNumber String
+  iban          String?
+  swift         String?
+  holderName    String
+  currency      String    @default("ILS")
+  status        String    @default("pending") // pending | active | history | rejected
+  enteredBy     String? // user id or "supplier"
+  enteredByName String?
+  verifiedById  String?
+  verifiedByName String?
+  verifiedAt    DateTime?
+  verifyMethod  String? // JSON {docOk, phoneOk, note}
+  documentId    String?
+  createdAt     DateTime  @default(now())
+}
+
+model Document {
+  id               String    @id @default(cuid())
+  organizationId   String
+  code             String // DOC-xxxx
+  supplierId       String?
+  supplier         Supplier? @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  contractId       String?
+  paymentRequestId String?
+  paymentId        String?
+  clientId         String?
+  type             String // books | withholding | incorporation | bank_ownership | insurance | w8 | invoice | receipt | tax_invoice_receipt | contract | other | proof
+  name             String
+  filePath         String
+  mime             String?
+  size             Int?
+  sha256           String?
+  validUntil       DateTime?
+  required         Boolean   @default(false)
+  status           String    @default("valid") // valid | expiring | expired | pending | rejected
+  uploadedBy       String?
+  version          Int       @default(1)
+  createdAt        DateTime  @default(now())
+}
+
+model DocumentRequest {
+  id          String    @id @default(cuid())
+  organizationId String
+  supplierId  String
+  supplier    Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  type        String
+  period      String? // YYYY-MM
+  paymentId   String?
+  note        String?
+  token       String    @unique
+  status      String    @default("pending") // pending | fulfilled | cancelled
+  reminders   Int       @default(0)
+  lastReminderAt DateTime?
+  documentId  String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+}
+
+model FormTemplate {
+  id             String   @id @default(cuid())
+  organizationId String
+  code           String // FRM-xxxx
+  name           String
+  nameEn         String?
+  entityType     String? // company | licensed | exempt | foreign
+  note           String?
+  steps          String // JSON [{key,title,titleEn,fields:[{key,label,labelEn,type,required,options,showIf}]}]
+  requiredDocs   String   @default("[]") // JSON string[] of document types
+  version        Int      @default(1)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model Invitation {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  code               String // INV-xxxx
+  token              String    @unique
+  supplierId         String?
+  supplier           Supplier? @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  email              String
+  phone              String?
+  name               String?
+  formTemplateId     String?
+  formSnapshot       String? // JSON copy of the template at send time
+  contractTemplateId String?
+  category           String?
+  department         String?
+  ownerId            String?
+  currency           String    @default("ILS")
+  paymentTerms       Int       @default(30)
+  requiredDocs       String    @default("[]")
+  expiresAt          DateTime?
+  status             String    @default("sent") // sent | opened | submitted | approved | expired | cancelled
+  remindersSent      Int       @default(0)
+  answers            String    @default("{}") // autosaved answers
+  step               Int       @default(0)
+  signedAt           DateTime?
+  sentById           String?
+  submittedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+model ContractTemplate {
+  id             String   @id @default(cuid())
+  organizationId String
+  code           String // CTT-xxxx
+  name           String
+  nameEn         String?
+  note           String?
+  body           String? // template text (used to generate a PDF when no base PDF uploaded)
+  basePdfPath    String?
+  pageCount      Int      @default(1)
+  fields         String   @default("[]") // JSON [{id,type:signature|name|date|legalId|text,signer,page,x,y,w,h,required}]
+  signers        String   @default("[]") // JSON [{role:"supplier"|"company", label, order}]
+  validityMonths Int      @default(12)
+  autoRenew      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model Contract {
+  id           String    @id @default(cuid())
+  organizationId String
+  number       String // CON-2026-041
+  supplierId   String
+  supplier     Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  templateId   String?
+  title        String
+  status       String    @default("draft") // draft | pending_supplier | pending_company | active | renew | expired | declined
+  validFrom    DateTime?
+  validTo      DateTime?
+  value        String?
+  sourcePdfPath String?
+  finalPdfPath String?
+  sha256       String?
+  sentAt       DateTime?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  signatures Signature[]
+}
+
+model Signature {
+  id          String    @id @default(cuid())
+  contractId  String
+  contract    Contract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  signerRole  String // supplier | company | third
+  order       Int
+  name        String
+  email       String?
+  userId      String?
+  token       String    @unique
+  status      String    @default("pending") // pending | signed | declined
+  signedAt    DateTime?
+  ip          String?
+  userAgent   String?
+  imageData   String? // PNG data URL of the drawn signature
+  typedName   String?
+  docHash     String? // sha256 of the document version that was signed
+  otpVerified Boolean   @default(false)
+  declineReason String?
+  createdAt   DateTime  @default(now())
+}
+
+model PaymentRequest {
+  id              String    @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  number          String // PAY-2026-001281
+  kind            String    @default("invoice") // invoice | credit
+  supplierId      String
+  supplier        Supplier  @relation(fields: [supplierId], references: [id])
+  invoiceNumber   String
+  invoiceDate     DateTime?
+  billingMonth    String // YYYY-MM
+  amountBeforeVat Float
+  vatAmount       Float     @default(0)
+  total           Float
+  currency        String    @default("ILS")
+  withholding     Float     @default(0)
+  netAmount       Float     @default(0)
+  paidAmount      Float     @default(0)
+  description     String?
+  department      String?
+  budgetId        String?
+  status          String    @default("draft") // draft | submitted | review | manager | finance | approved | scheduled | paid | failed | changes | rejected | cancelled | hold | exception | credited
+  dueDate         DateTime?
+  submittedAt     DateTime?
+  approvedAt      DateTime?
+  paidAt          DateTime?
+  flags           String    @default("[]") // JSON [{code, severity:"block"|"warn", message}]
+  fileHash        String?
+  rateAtApproval  Float?
+  rateAtPayment   Float?
+  source          String    @default("portal") // portal | internal | recurring
+  createdById     String?
+  batchId         String?
+  holdReason      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  steps    ApprovalStep[]
+  payments Payment[]
+
+  @@unique([organizationId, number])
+}
+
+model ApprovalStep {
+  id            String    @id @default(cuid())
+  requestId     String
+  request       PaymentRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  order         Int
+  kind          String // manager | finance | cfo | ceo | legal
+  approverRole  String
+  approverId    String?
+  approverName  String?
+  decision      String    @default("pending") // pending | approved | rejected | changes | skipped | cancelled
+  comment       String?
+  decidedAt     DateTime?
+  decidedById   String?
+  decidedByName String?
+  slaDueAt      DateTime?
+  escalated     Boolean   @default(false)
+  reason        String? // why the step exists (rule name)
+  emailToken    String?   @unique // one-time approve-from-email link
+}
+
+model PaymentBatch {
+  id            String    @id @default(cuid())
+  organizationId String
+  number        String // BAT-2026-018
+  name          String
+  executeDate   DateTime
+  sourceAccount String?
+  status        String    @default("draft") // draft | exported | paid | cancelled
+  exportedAt    DateTime?
+  paidAt        DateTime?
+  createdById   String?
+  createdAt     DateTime  @default(now())
+
+  payments Payment[]
+}
+
+model Payment {
+  id            String    @id @default(cuid())
+  organizationId String
+  number        String // TRN-xxxx
+  requestId     String
+  request       PaymentRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  batchId       String?
+  batch         PaymentBatch? @relation(fields: [batchId], references: [id])
+  status        String    @default("planned") // planned | paid | failed
+  paidAt        DateTime?
+  amount        Float
+  currency      String    @default("ILS")
+  rate          Float?
+  reference     String?
+  sourceAccount String?
+  proofPath     String?
+  markedById    String?
+  markedByName  String?
+  erpSynced     Boolean   @default(false)
+  receiptStatus String    @default("missing") // missing | received | not_required
+  receiptDocNo  String?
+  receiptDate   DateTime?
+  receiptAmount Float?
+  receiptDocId  String?
+  receiptReminders Int    @default(0)
+  receiptNextAt DateTime?
+  createdAt     DateTime  @default(now())
+}
+
+model Exception {
+  id            String    @id @default(cuid())
+  organizationId String
+  number        String // EXC-xxxx
+  type          String // duplicate_invoice | duplicate_file | missing_doc | bank_change | amount_gap | overdue | sla | budget | client_loss | charge_failed | other
+  severity      String    @default("medium") // high | medium | low
+  title         String
+  detail        String?
+  supplierId    String?
+  supplier      Supplier? @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  requestId     String?
+  clientId      String?
+  bankAccountId String?
+  amount        Float?
+  currency      String    @default("ILS")
+  ownerId       String?
+  status        String    @default("open") // open | closed
+  decision      String? // approve_exception | return_to_supplier | cancel_request | verified | rejected | resolved
+  decisionNote  String?
+  closedAt      DateTime?
+  closedById    String?
+  createdAt     DateTime  @default(now())
+}
+
+model Message {
+  id           String   @id @default(cuid())
+  organizationId String
+  entityType   String // request | client | supplier
+  entityId     String
+  channel      String   @default("internal") // supplier | internal
+  authorName   String
+  authorUserId String?
+  fromSupplier Boolean  @default(false)
+  text         String
+  createdAt    DateTime @default(now())
+}
+
+model AuditEvent {
+  id             String   @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  actorId        String?
+  actorName      String
+  action         String
+  entityType     String
+  entityId       String?
+  entityLabel    String?
+  before         String?
+  after          String?
+  ip             String?
+  source         String   @default("UI") // UI | API | system | portal
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String // approval | exception | bank | paid | doc | client | contract | budget | system
+  title     String
+  body      String?
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model NotificationPref {
+  id     String  @id @default(cuid())
+  userId String
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event  String
+  email  Boolean @default(true)
+  app    Boolean @default(true)
+  slack  Boolean @default(false)
+
+  @@unique([userId, event])
+}
+
+model EmailOutbox {
+  id        String    @id @default(cuid())
+  organizationId String
+  to        String
+  subject   String
+  html      String
+  status    String    @default("queued") // queued | sent | logged | failed
+  error     String?
+  kind      String?
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model AutomationRule {
+  id         String   @id @default(cuid())
+  organizationId String
+  code       String // RUL-xxxx
+  name       String
+  nameEn     String?
+  trigger    String   @default("payment_request.submitted")
+  conditions String   @default("[]") // JSON [{field, op, value}]
+  actions    String   @default("[]") // JSON [{type, role?, position?, channel?}]
+  priority   Int      @default(10)
+  active     Boolean  @default(true)
+  version    Int      @default(1)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model RecurringCommitment {
+  id          String    @id @default(cuid())
+  organizationId String
+  supplierId  String
+  supplier    Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  name        String
+  amount      Float
+  currency    String    @default("ILS")
+  dayOfMonth  Int       @default(1)
+  active      Boolean   @default(true)
+  startMonth  String // YYYY-MM
+  endMonth    String?
+  createdAt   DateTime  @default(now())
+}
+
+// ───────────── Clients, partners, media ─────────────
+
+model Partner {
+  id             String   @id @default(cuid())
+  organizationId String
+  code           String // PT-01
+  name           String
+  kind           String?
+  contact        String?
+  email          String?
+  createdAt      DateTime @default(now())
+}
+
+model Client {
+  id             String    @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  number         String // CL-1042
+  name           String
+  status         String    @default("active") // active | hold | inactive
+  ownerId        String?
+  since          DateTime?
+  cardcomId      String?
+  partnerId      String?
+  partnerDir     String? // in | out | joint
+  feeType        String? // pct | fixed
+  fee            Float?
+  retainer       Float     @default(0)
+  mediaBudget    Float     @default(0)
+  currency       String    @default("ILS")
+  values         String    @default("{}") // JSON custom field values
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([organizationId, number])
+}
+
+model ClientField {
+  id             String  @id @default(cuid())
+  organizationId String
+  key            String
+  label          String
+  labelEn        String?
+  type           String  @default("text") // text | number | currency | percent | date | email | phone | select | bool
+  group          String  @default("identity")
+  options        String? // JSON for select
+  order          Int     @default(0)
+}
+
+model ClientStatusLog {
+  id        String   @id @default(cuid())
+  clientId  String
+  status    String
+  byName    String
+  createdAt DateTime @default(now())
+}
+
+model ClientReminder {
+  id        String    @id @default(cuid())
+  organizationId String
+  clientId  String
+  when      DateTime
+  label     String
+  amount    Float?
+  ownerName String?
+  kind      String    @default("future_charge") // future_charge | collection | renewal | pricing
+  done      Boolean   @default(false)
+  createdAt DateTime  @default(now())
+}
+
+model CardcomTransaction {
+  id        String   @id @default(cuid())
+  organizationId String
+  clientId  String
+  date      DateTime
+  amount    Float
+  method    String // standing_order | credit | transfer | bit
+  status    String   @default("ok") // ok | failed
+  ref       String   @unique
+  doc       String?
+  note      String?
+  createdAt DateTime @default(now())
+}
+
+model SupplierBudget {
+  id         String   @id @default(cuid())
+  organizationId String
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  clientId   String?
+  project    String
+  month      String // YYYY-MM
+  budget     Float
+  used       Float    @default(0)
+  status     String   @default("open") // open | closed
+  createdAt  DateTime @default(now())
+}
+
+model AdConnection {
+  id        String    @id @default(cuid())
+  organizationId String
+  platform  String // meta | google
+  connected Boolean   @default(false)
+  name      String?
+  extId     String?
+  accounts  Int       @default(0)
+  syncedAt  DateTime?
+  config    String    @default("{}")
+
+  @@unique([organizationId, platform])
+}
+
+model Campaign {
+  id        String   @id @default(cuid())
+  organizationId String
+  platform  String
+  account   String?
+  name      String
+  month     String // YYYY-MM
+  spend     Float    @default(0)
+  clientId  String?
+  how       String? // rule | manual
+  live      Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model AdRule {
+  id        String @id @default(cuid())
+  organizationId String
+  prefix    String
+  clientId  String
+}
+
+model MediaBudget {
+  id          String  @id @default(cuid())
+  organizationId String
+  clientId    String
+  month       String // YYYY-MM
+  approved    Float
+  spent       Float   @default(0)
+  spentSource String  @default("pending") // auto | manual | pending
+  approvedSource String @default("file") // file | pm
+  feePct      Float   @default(0)
+
+  @@unique([clientId, month])
+}
+
+model MediaBudgetLog {
+  id        String   @id @default(cuid())
+  organizationId String
+  clientId  String
+  month     String
+  from      Float
+  to        Float
+  byName    String
+  note      String?
+  scope     String   @default("month") // month | onward
+  createdAt DateTime @default(now())
+}
+
+model MediaMonthClose {
+  id        String   @id @default(cuid())
+  organizationId String
+  month     String
+  byName    String
+  createdAt DateTime @default(now())
+
+  @@unique([organizationId, month])
+}
+
+// ───────────── Integrations ─────────────
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  organizationId String
+  name       String
+  prefix     String
+  keyHash    String    @unique
+  lastUsedAt DateTime?
+  revoked    Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+}
+
+model Webhook {
+  id        String    @id @default(cuid())
+  organizationId String
+  event     String
+  url       String
+  secret    String
+  active    Boolean   @default(true)
+  lastStatus String?
+  lastAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model WebhookDelivery {
+  id         String   @id @default(cuid())
+  webhookId  String
+  event      String
+  payload    String
+  idempotencyKey String
+  attempts   Int      @default(0)
+  status     String   @default("pending") // pending | delivered | failed
+  nextAt     DateTime?
+  lastError  String?
+  createdAt  DateTime @default(now())
+}
+
+model IntegrationLog {
+  id        String   @id @default(cuid())
+  organizationId String
+  source    String
+  body      String
+  result    String
+  tone      String   @default("ok")
+  idempotencyKey String?
+  createdAt DateTime @default(now())
+}
+
+model IdempotencyKey {
+  key       String   @id
+  response  String
+  createdAt DateTime @default(now())
+}
+
+// ───────────── Portal auth, saved things ─────────────
+
+model PortalSession {
+  id         String   @id @default(cuid())
+  token      String   @unique
+  supplierId String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+}
+
+model PortalOtp {
+  id         String   @id @default(cuid())
+  email      String
+  supplierId String?
+  purpose    String   @default("login") // login | sign | invite
+  refId      String?
+  codeHash   String
+  attempts   Int      @default(0)
+  expiresAt  DateTime
+  used       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+}
+
+model SavedReport {
+  id        String   @id @default(cuid())
+  organizationId String
+  name      String
+  type      String
+  params    String   @default("{}")
+  createdBy String?
+  createdAt DateTime @default(now())
+}
+
+model SavedScenario {
+  id        String   @id @default(cuid())
+  organizationId String
+  name      String
+  params    String
+  result    String?
+  createdBy String?
+  createdAt DateTime @default(now())
+}
+
+model SavedView {
+  id        String   @id @default(cuid())
+  organizationId String
+  userId    String
+  screen    String
+  name      String
+  params    String
+  createdAt DateTime @default(now())
+}

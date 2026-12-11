@@ -1,0 +1,234 @@
+// Approval engine (spec §8): the workflow is data. Each request computes its chain at submission from
+// AutomationRules and stores it, so later rule changes never alter open requests.
+import "server-only";
+import { db, j } from "../db";
+import { notify } from "../notify";
+import { sendMail, appUrl, btn } from "../mail";
+import { token } from "../auth";
+import type { Ctx } from "../auth";
+import { audit } from "../audit";
+import { parseFlags, hasBlock, type Flag } from "./validation";
+import type { PaymentRequest, Supplier, User } from "@prisma/client";
+
+export type Condition = { field: string; op: "gt" | "gte" | "lt" | "lte" | "eq" | "neq" | "in" | "not_in" | "contains"; value: unknown };
+export type RuleAction =
+  | { type: "add_approver"; role: string; position?: "after_finance" | "before_finance" | "end" }
+  | { type: "skip_step"; step: string }
+  | { type: "notify"; channel?: string; role?: string }
+  | { type: "block"; message?: string }
+  | { type: "require_doc"; doc: string };
+
+type Facts = Record<string, unknown>;
+
+export function factsFor(r: Pick<PaymentRequest, "total" | "currency" | "department" | "amountBeforeVat">, s: Supplier, usdRate: number): Facts {
+  const ils = r.currency === "USD" ? r.total * usdRate : r.total;
+  const ageDays = s.since ? (Date.now() - s.since.getTime()) / 86400000 : 0;
+  return {
+    total_amount: ils, amount_before_vat: r.amountBeforeVat, currency: r.currency, department: r.department,
+    "supplier.category": s.category, "supplier.entityType": s.entityType, "supplier.status": s.status,
+    "supplier.age_days": ageDays, "supplier.foreign": s.entityType === "foreign",
+  };
+}
+
+export function evalCondition(c: Condition, f: Facts) {
+  const v = f[c.field];
+  switch (c.op) {
+    case "gt": return Number(v) > Number(c.value);
+    case "gte": return Number(v) >= Number(c.value);
+    case "lt": return Number(v) < Number(c.value);
+    case "lte": return Number(v) <= Number(c.value);
+    case "eq": return String(v) === String(c.value);
+    case "neq": return String(v) !== String(c.value);
+    case "in": return Array.isArray(c.value) && c.value.map(String).includes(String(v));
+    case "not_in": return Array.isArray(c.value) && !c.value.map(String).includes(String(v));
+    case "contains": return String(v ?? "").includes(String(c.value));
+  }
+}
+
+export async function matchingRules(orgId: string, trigger: string, facts: Facts) {
+  const rules = await db.automationRule.findMany({ where: { organizationId: orgId, active: true, trigger }, orderBy: { priority: "asc" } });
+  return rules.filter((r) => j<Condition[]>(r.conditions, []).every((c) => evalCondition(c, facts)));
+}
+
+const STEP_STATUS: Record<string, string> = { manager: "manager", legal: "manager", finance: "finance", cfo: "finance", ceo: "finance" };
+const KIND_ROLE: Record<string, string> = { manager: "dept", finance: "finmgr", cfo: "cfo", ceo: "ceo", legal: "legal" };
+
+/** Find the approver for a step: department manager by department, else by role; vacation → delegate. */
+async function resolveApprover(orgId: string, kind: string, department: string | null) {
+  const role = KIND_ROLE[kind] ?? kind;
+  const users = await db.user.findMany({ where: { organizationId: orgId, role, status: "active" }, orderBy: { createdAt: "asc" } });
+  let u: User | undefined = users.find((x) => department && j<string[]>(x.departments, []).includes(department)) ?? users[0];
+  if (!u) u = (await db.user.findFirst({ where: { organizationId: orgId, role: "admin", status: "active" } })) ?? undefined;
+  if (u?.awayUntil && u.awayUntil > new Date() && u.delegateId) {
+    const d = await db.user.findUnique({ where: { id: u.delegateId } });
+    if (d && d.status === "active") return { user: d, note: `delegate:${u.name}` };
+  }
+  return { user: u ?? null, note: null as string | null };
+}
+
+/** Build and persist the approval chain for a request (replaces any previous steps). */
+export async function buildChain(requestId: string) {
+  const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId }, include: { supplier: true, organization: true } });
+  const facts = factsFor(r, r.supplier, r.organization.usdRate);
+  const rules = await matchingRules(r.organizationId, "payment_request.submitted", facts);
+
+  type Plan = { kind: string; reason: string };
+  let plan: Plan[] = [{ kind: "manager", reason: "base" }, { kind: "finance", reason: "base" }];
+  for (const rule of rules) {
+    for (const a of j<RuleAction[]>(rule.actions, [])) {
+      if (a.type === "skip_step") plan = plan.filter((p) => p.kind !== a.step);
+      if (a.type === "add_approver" && !plan.some((p) => p.kind === a.role)) {
+        const step = { kind: a.role, reason: rule.name };
+        const fi = plan.findIndex((p) => p.kind === "finance");
+        if (a.position === "before_finance" && fi >= 0) plan.splice(fi, 0, step);
+        else if (a.position === "after_finance" && fi >= 0) plan.splice(fi + 1, 0, step);
+        else plan.push(step);
+      }
+    }
+  }
+  // order: legal right after manager, ceo after cfo
+  const order = ["manager", "legal", "finance", "cfo", "ceo"];
+  plan.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+
+  const sla = r.organization.slaDays;
+  await db.approvalStep.deleteMany({ where: { requestId } });
+  let i = 0;
+  for (const p of plan) {
+    const { user, note } = await resolveApprover(r.organizationId, p.kind, r.department);
+    // approval limit: if the approver cannot approve this amount, escalate by adding CFO
+    if (p.kind === "manager" && user?.approvalLimit != null && Number(facts.total_amount) > user.approvalLimit && !plan.some((x) => x.kind === "cfo")) {
+      plan.push({ kind: "cfo", reason: "approval_limit" });
+    }
+    await db.approvalStep.create({
+      data: {
+        requestId, order: i++, kind: p.kind, approverRole: KIND_ROLE[p.kind] ?? p.kind,
+        approverId: user?.id ?? null, approverName: user?.name ?? null,
+        reason: note ? `${p.reason} · ${note}` : p.reason, emailToken: token(18),
+      },
+    });
+  }
+  const steps = await db.approvalStep.findMany({ where: { requestId }, orderBy: { order: "asc" } });
+  if (steps[0]) await db.approvalStep.update({ where: { id: steps[0].id }, data: { slaDueAt: new Date(Date.now() + sla * 86400000) } });
+  const first = steps[0];
+  await db.paymentRequest.update({ where: { id: requestId }, data: { status: first ? STEP_STATUS[first.kind] : "approved" } });
+  if (first) await notifyStep(r.id);
+  return steps;
+}
+
+export async function currentStep(requestId: string) {
+  return db.approvalStep.findFirst({ where: { requestId, decision: "pending" }, orderBy: { order: "asc" } });
+}
+
+async function notifyStep(requestId: string) {
+  const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId }, include: { supplier: true } });
+  const s = await currentStep(requestId);
+  if (!s?.approverId) return;
+  const approver = await db.user.findUnique({ where: { id: s.approverId } });
+  await notify([s.approverId], { kind: "approval", title: `דרישת תשלום ממתינה לאישורך · ${r.number}`, body: `${r.supplier.name} · ${r.currency === "USD" ? "$" : "₪"}${r.total.toLocaleString("en-US")}`, link: `/payments/${r.id}` });
+  if (approver && s.emailToken) {
+    // approve-from-email (spec §9: one-time link)
+    await sendMail(r.organizationId, approver.email, `אישור מהיר · ${r.number}`,
+      `<p>${r.supplier.name} · ${r.invoiceNumber} · ${r.total.toLocaleString("en-US")} ${r.currency}</p>${btn(appUrl(`/approve/${s.emailToken}`), "צפייה ואישור · Review & approve")}`, "approval-link");
+  }
+}
+
+export type Decision = "approved" | "rejected" | "changes";
+
+/** Record a decision on the current step. Enforces eligibility, approval limit and blocking flags on the server. */
+export async function decide(ctx: Ctx | null, requestId: string, decision: Decision, comment: string, opts: { viaEmailUserId?: string; override?: boolean } = {}) {
+  const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId }, include: { supplier: true, organization: true } });
+  const step = await currentStep(requestId);
+  if (!step) throw new Error("אין שלב אישור פתוח · No open approval step");
+  const actor = ctx ? ctx.user : await db.user.findUniqueOrThrow({ where: { id: opts.viaEmailUserId! } });
+  const role = ctx ? ctx.role : actor.role;
+  const isAdmin = role === "admin";
+  const eligible = isAdmin || step.approverId === actor.id || (role === step.approverRole) ;
+  if (!eligible) throw new Error("השלב הנוכחי אינו בסמכותך · This step is not assigned to you");
+  if (ctx && !ctx.actions.approve && !isAdmin) throw new Error("אין הרשאת אישור · Missing approve permission");
+  if ((decision === "rejected" || decision === "changes") && !comment.trim()) throw new Error("נימוק נדרש · A reason is required");
+
+  const ils = r.currency === "USD" ? r.total * r.organization.usdRate : r.total;
+  const limit = ctx ? ctx.approvalLimit : actor.approvalLimit;
+  if (decision === "approved" && limit != null && limit > 0 && ils > limit && !isAdmin) throw new Error(`הסכום מעל תקרת האישור שלך (${limit.toLocaleString("en-US")}) · Above your approval limit`);
+
+  const flags = parseFlags(r.flags);
+  if (decision === "approved" && hasBlock(flags)) {
+    if (!(isAdmin && opts.override && comment.trim())) throw new Error("בדיקה חוסמת מונעת אישור · A blocking check prevents approval");
+  }
+
+  await db.approvalStep.update({ where: { id: step.id }, data: { decision, comment: comment || null, decidedAt: new Date(), decidedById: actor.id, decidedByName: actor.name } });
+  await audit(ctx, { orgId: r.organizationId, actorId: actor.id, actorName: actor.name, action: `request.${decision}`, entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { step: step.kind, status: r.status }, after: { decision, comment, override: !!opts.override }, source: ctx ? "UI" : "API" });
+
+  if (decision === "rejected") {
+    await db.approvalStep.updateMany({ where: { requestId, decision: "pending" }, data: { decision: "cancelled" } });
+    await db.paymentRequest.update({ where: { id: requestId }, data: { status: "rejected" } });
+    await tellSupplier(r.id, `דרישה ${r.number} נדחתה`, `נימוק: ${comment}`);
+    await releaseBudget(r.id);
+    return "rejected";
+  }
+  if (decision === "changes") {
+    // going back cancels approvals given and notifies the approvers (spec §6)
+    const given = await db.approvalStep.findMany({ where: { requestId, decision: "approved" } });
+    await db.approvalStep.updateMany({ where: { requestId, decision: { in: ["pending", "approved"] } }, data: { decision: "cancelled" } });
+    await db.paymentRequest.update({ where: { id: requestId }, data: { status: "changes" } });
+    await notify(given.map((g) => g.decidedById), { kind: "approval", title: `${r.number} הוחזרה לתיקון — האישור שלך בוטל`, body: comment, link: `/payments/${r.id}` });
+    await tellSupplier(r.id, `נדרש תיקון בדרישה ${r.number}`, `הערת החברה: ${comment}`);
+    await releaseBudget(r.id);
+    return "changes";
+  }
+  // approved → next step
+  const next = await currentStep(requestId);
+  if (next) {
+    await db.approvalStep.update({ where: { id: next.id }, data: { slaDueAt: new Date(Date.now() + r.organization.slaDays * 86400000) } });
+    await db.paymentRequest.update({ where: { id: requestId }, data: { status: STEP_STATUS[next.kind] ?? "finance" } });
+    await notifyStep(requestId);
+    return "next";
+  }
+  await db.paymentRequest.update({ where: { id: requestId }, data: { status: "approved", approvedAt: new Date(), rateAtApproval: r.currency === "USD" ? r.organization.usdRate : null } });
+  await tellSupplier(r.id, `דרישה ${r.number} אושרה לתשלום`, `מועד תשלום צפוי: ${r.dueDate ? r.dueDate.toLocaleDateString("en-GB") : "—"}`);
+  const fin = await db.user.findMany({ where: { organizationId: r.organizationId, role: { in: ["finteam"] }, status: "active" } });
+  await notify(fin.map((u) => u.id), { kind: "approval", title: `${r.number} מוכנה לתשלום`, body: r.supplier.name, link: `/finance` });
+  return "approved";
+}
+
+/** Message to the supplier: email + portal thread. */
+export async function tellSupplier(requestId: string, subject: string, body: string) {
+  const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId }, include: { supplier: true } });
+  await db.message.create({ data: { organizationId: r.organizationId, entityType: "request", entityId: r.id, channel: "supplier", authorName: "מערכת · System", text: `${subject}. ${body}` } });
+  if (r.supplier.email) await sendMail(r.organizationId, r.supplier.email, subject, `<p>${body}</p>${btn(appUrl("/portal"), "לפורטל הספקים · Supplier portal")}`, "supplier");
+}
+
+/** Budget usage is consumed on submission and released if the request is rejected / returned / cancelled. */
+export async function consumeBudget(requestId: string) {
+  const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId } });
+  if (r.budgetId) await db.supplierBudget.update({ where: { id: r.budgetId }, data: { used: { increment: r.amountBeforeVat } } });
+}
+export async function releaseBudget(requestId: string) {
+  const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId } });
+  if (r.budgetId) {
+    const b = await db.supplierBudget.findUnique({ where: { id: r.budgetId } });
+    if (b) await db.supplierBudget.update({ where: { id: b.id }, data: { used: Math.max(0, b.used - r.amountBeforeVat) } });
+  }
+}
+
+/** Segregation of duties: whoever approved a request may not mark it paid (enforced on the server). */
+export async function assertSeparation(requestId: string, userId: string) {
+  const s = await db.approvalStep.findFirst({ where: { requestId, decidedById: userId, decision: "approved" } });
+  if (s) throw new Error("הפרדת סמכויות: מי שאישר את הדרישה אינו יכול לסמן אותה כשולמה · Segregation of duties: the approver cannot mark this as paid");
+}
+
+/** Due date = end of the invoice month + payment terms (שוטף+N). */
+export function dueDateFor(invoiceDate: Date, terms: number) {
+  const eom = new Date(invoiceDate.getFullYear(), invoiceDate.getMonth() + 1, 0);
+  return new Date(eom.getTime() + terms * 86400000);
+}
+
+/** Withholding: supplier rate while the certificate is valid; an expired certificate jumps to the full rate (30%). */
+export function withholdingFor(s: Supplier, amountBeforeVat: number) {
+  if (s.entityType === "foreign") return amountBeforeVat * (s.withholdingRate || 0) / 100;
+  const expired = s.withholdingUntil && s.withholdingUntil < new Date();
+  const rate = expired ? 30 : s.withholdingRate || 0;
+  return Math.round(amountBeforeVat * rate) / 100;
+}
+
+export type { Flag };

@@ -1,0 +1,2 @@
+DejaVu fonts — Bitstream Vera / DejaVu public license (free to use, copy, modify and redistribute).
+https://dejavu-fonts.github.io/License.html
