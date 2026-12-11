@@ -221,8 +221,9 @@ function Search() {
           if (e.key === "ArrowUp") { e.preventDefault(); setIdx((i) => Math.max(i - 1, 0)); }
           if (e.key === "Enter" && hits[idx]) go(hits[idx]);
         }}
-        placeholder={L("חיפוש ספק, דרישה, חשבונית, לקוח…  ⌘K", "Search supplier, request, invoice, client…  ⌘K")}
-        className="inp h-9 ps-9 text-[13px]" />
+        placeholder={L("חיפוש ספק, דרישה, חשבונית, לקוח…", "Search supplier, request, invoice, client…")}
+        className="inp h-9 ps-9 pe-12 text-[13px]" />
+      <kbd className="pointer-events-none absolute end-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-line-2 px-1.5 py-px text-[10.5px] text-ink-3 sm:block">⌘K</kbd>
       {focus && hits.length > 0 && (
         <div className="card-raised fade-in absolute inset-x-0 top-11 z-40 max-h-[60vh] overflow-y-auto p-1.5">
           {hits.map((h, i) => (

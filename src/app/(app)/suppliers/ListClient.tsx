@@ -50,7 +50,7 @@ export function SupplierTable({ rows, canEdit, canExport, owners, docTypes, expo
                 <th>{L("קטגוריה", "Category")}</th>
                 <th>{L("סטטוס", "Status")}</th>
                 <th>{L("בריאות ספק", "Supplier health")}</th>
-                <th>Owner</th>
+                <th>{L("אחראי", "Owner")}</th>
                 <th className="text-end">{L("סה״כ שולם", "Total paid")}</th>
                 <th>{L("תשלום אחרון", "Last payment")}</th>
                 <th>{L("תנאים", "Terms")}</th>
@@ -122,7 +122,7 @@ export function SupplierTable({ rows, canEdit, canExport, owners, docTypes, expo
           {(st) => (
             <>
               <input type="hidden" name="ids" value={ids} />
-              <label className="block"><span className="lbl">Owner</span>
+              <label className="block"><span className="lbl">{L("אחראי", "Owner")}</span>
                 <select name="ownerId" className="sel" required defaultValue="">
                   <option value="" disabled>{L("בחירה", "Choose")}</option>
                   {owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}

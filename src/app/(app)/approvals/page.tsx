@@ -49,9 +49,9 @@ export default async function ApprovalsPage() {
   return (
     <div className="space-y-5">
       <PageHeader kicker={L("האישורים שלי", "My approvals")} title={L("תור האישורים", "Approval queue")}
-        subtitle={mine.length ? <><span className="num">{mine.length}</span> {L("דרישות", "requests")} · <span className="num">{money(total)}</span> · {L("ממוצע המתנה", "avg. wait")} <span className="num">{avgWait.toFixed(1)}</span> {L("ימים", "days")}</> : L("אין דרישות ממתינות", "Nothing waiting")} />
+        subtitle={mine.length ? <><span className="num">{mine.length}</span> {mine.length === 1 ? L("דרישה", "request") : L("דרישות", "requests")} · <span className="num">{money(total)}</span> · {L("ממוצע המתנה", "avg. wait")} <span className="num">{avgWait.toFixed(1)}</span> {L("ימים", "days")}</> : L("אין דרישות ממתינות", "Nothing waiting")} />
       {items.length === 0 ? (
-        <Card><Empty tone="positive" title={L("אין מה לאשר", "Nothing to approve")} body={L(`${approvedToday} דרישות אושרו על ידך היום. ההגשה הבאה תופיע כאן אוטומטית.`, `You approved ${approvedToday} requests today. The next submission will appear here automatically.`)} action={<ButtonLink href="/">{L("חזרה ללוח הבקרה", "Back to dashboard")}</ButtonLink>} /></Card>
+        <Card><Empty tone="positive" title={L("אין מה לאשר", "Nothing to approve")} body={approvedToday === 1 ? L("אישרת היום דרישה אחת. ההגשה הבאה תופיע כאן אוטומטית.", "You approved 1 request today. The next submission will appear here automatically.") : L(`${approvedToday} דרישות אושרו על ידך היום. ההגשה הבאה תופיע כאן אוטומטית.`, `You approved ${approvedToday} requests today. The next submission will appear here automatically.`)} action={<ButtonLink href="/">{L("חזרה ללוח הבקרה", "Back to dashboard")}</ButtonLink>} /></Card>
       ) : <ApprovalQueue items={items} />}
     </div>
   );

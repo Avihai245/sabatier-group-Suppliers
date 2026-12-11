@@ -1,3 +1,4 @@
+import { myTurnSteps } from "@/lib/counts";
 import Link from "next/link";
 import { requireUser, canView, sees } from "@/lib/auth";
 import { db, j } from "@/lib/db";
@@ -20,7 +21,7 @@ export default async function Dashboard() {
   const in14 = new Date(Date.now() + 14 * 86400000);
 
   const [mySteps, openEx, paidReqs, openReqs, dueSoon, activity, expiring, finCount, approvedToday, clients, cardcom, mediaCur] = await Promise.all([
-    db.approvalStep.findMany({ where: { decision: "pending", request: { organizationId: O, status: { in: ["manager", "finance"] } }, OR: [{ approverId: ctx.user.id }] }, include: { request: { include: { supplier: true } } }, orderBy: { slaDueAt: "asc" }, take: 6 }),
+    myTurnSteps(ctx),
     db.exception.findMany({ where: { organizationId: O, status: "open" }, orderBy: [{ severity: "asc" }, { createdAt: "asc" }], take: 5 }),
     db.paymentRequest.findMany({ where: { organizationId: O, status: "paid", paidAt: { gte: new Date(new Date().getFullYear() - 1, new Date().getMonth() - 9, 1) } }, include: { supplier: true } }),
     db.paymentRequest.findMany({ where: { organizationId: O, status: { in: ["submitted", "manager", "finance", "approved", "scheduled", "exception", "changes"] } }, select: { total: true, currency: true, status: true } }),
@@ -97,7 +98,7 @@ export default async function Dashboard() {
               <Empty tone="positive" title={L("התור ריק", "Queue is clear")} body={L(`${approvedToday} דרישות אושרו על ידך היום. ההגשה הבאה תופיע כאן אוטומטית.`, `You approved ${approvedToday} requests today. The next submission will appear here automatically.`)} />
             ) : (
               <ul className="divide-y divide-[var(--line)]">
-                {mySteps.map((s, i) => {
+                {mySteps.slice(0, 6).map((s, i) => {
                   const r = s.request;
                   const flags = j<Flag[]>(r.flags, []);
                   const late = s.slaDueAt && s.slaDueAt < new Date();

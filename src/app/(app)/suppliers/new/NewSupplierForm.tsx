@@ -60,7 +60,7 @@ export function NewSupplierForm({ owners, me, defaultTerms }: { owners: { id: st
                   <select {...bind("category")} className="sel"><option value="">—</option>{CATEGORIES.map((c) => <option key={c[0]} value={c[0]}>{locale === "en" ? c[2] : c[1]}</option>)}</select></label>
                 <label className="block"><span className="lbl">{L("מחלקה", "Department")}</span>
                   <select {...bind("department")} className="sel"><option value="">—</option>{DEPARTMENTS.map((c) => <option key={c[0]} value={c[0]}>{locale === "en" ? c[2] : c[1]}</option>)}</select></label>
-                <label className="block"><span className="lbl">Owner</span>
+                <label className="block"><span className="lbl">{L("אחראי", "Owner")}</span>
                   <select {...bind("ownerId")} className="sel">{owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
                 {F({ name: "address", label: L("כתובת", "Address") })}
               </div>

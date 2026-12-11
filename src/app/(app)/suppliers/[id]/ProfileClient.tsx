@@ -124,7 +124,7 @@ export function EditSupplier({ s, owners, cats, depts, entities }: { s: Supplier
                   {W(I("taxFileNo", L("תיק ניכויים", "Withholding file no."), "text", true), "taxFileNo")}
                   {S("category", L("קטגוריה", "Category"), cats)}
                   {S("department", L("מחלקה", "Department"), depts)}
-                  {S("ownerId", "Owner", owners)}
+                  {S("ownerId", L("אחראי", "Owner"), owners)}
                   {I("contactName", L("איש קשר ראשי", "Primary contact"))}
                   {W(I("email", L("אימייל", "Email"), "email", true), "email")}
                   {W(I("phone", L("טלפון", "Phone"), "text", true), "phone")}

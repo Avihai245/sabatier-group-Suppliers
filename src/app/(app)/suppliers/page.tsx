@@ -133,7 +133,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
           </select>
         </label>
         <label className="w-44">
-          <span className="lbl">Owner</span>
+          <span className="lbl">{L("אחראי", "Owner")}</span>
           <select name="owner" defaultValue={p.owner} className="sel">
             <option value="">{L("כולם", "Everyone")}</option>
             <option value="none">{L("ללא Owner", "No owner")}</option>
