@@ -31,7 +31,10 @@ export async function saveViewAction(_: ActionResult, fd: FormData): Promise<Act
     if (!name) return { ok: false, fieldErrors: { name: L("נדרש שם", "Name required") }, error: L("נדרש שם לתצוגה", "View name required") };
     const params: Record<string, string> = {};
     for (const k of ["view", "cat", "q", "owner", "sort", "dir"]) { const v = str(fd, k); if (v) params[k] = v; }
-    const v = await db.savedView.create({ data: { organizationId: ctx.org.id, userId: ctx.user.id, screen: "suppliers", name: name.slice(0, 60), params: JSON.stringify(params) } });
+    const same = await db.savedView.findFirst({ where: { organizationId: ctx.org.id, userId: ctx.user.id, screen: "suppliers", name: name.slice(0, 60) } });
+    const v = same
+      ? await db.savedView.update({ where: { id: same.id }, data: { params: JSON.stringify(params) } })
+      : await db.savedView.create({ data: { organizationId: ctx.org.id, userId: ctx.user.id, screen: "suppliers", name: name.slice(0, 60), params: JSON.stringify(params) } });
     await audit(ctx, { action: "view.saved", entityType: "SavedView", entityId: v.id, entityLabel: v.name, after: params });
     return { ok: true, message: L(`התצוגה ״${v.name}״ נשמרה`, `View “${v.name}” saved`) };
   });
