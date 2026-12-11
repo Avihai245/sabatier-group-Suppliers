@@ -106,7 +106,7 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
               <tbody>
                 {pays.map((p) => {
                   const a = p.request.supplier.bankAccounts.find((x) => x.status === "active");
-                  const pending = p.request.supplier.bankAccounts.some((x) => x.status === "pending");
+                  const pending = p.status === "planned" && p.request.supplier.bankAccounts.some((x) => x.status === "pending");
                   return (
                     <tr key={p.id}>
                       <td><Link href={`/payments/${p.requestId}`} className="ltr num text-[12.5px] hover:text-accent">{p.request.number}</Link></td>

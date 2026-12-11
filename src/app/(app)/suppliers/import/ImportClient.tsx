@@ -60,7 +60,8 @@ export function ImportClient({ forms, canInvite }: { forms: { id: string; name: 
   const [sel, setSel] = useState<number[]>([]);
   const [mode, setMode] = useState<"active" | "invited">("active");
   const [tpl, setTpl] = useState(forms[0]?.id ?? "");
-  const [report, setReport] = useState<{ idx: number; ok: boolean; number?: string; id?: string; reason?: string }[] | null>(null);
+  type ReportRow = { idx: number; ok: boolean; number?: string; id?: string; reason?: string };
+  const [report, setReport] = useState<ReportRow[] | null>(null);
   const [readErr, setReadErr] = useState("");
   const head = grid[0] ?? [];
   const body = grid.slice(1);
@@ -176,7 +177,7 @@ export function ImportClient({ forms, canInvite }: { forms: { id: string; name: 
               );
             })}</tbody>
           </table></div>
-          <ActionForm action={runImportAction} className="flex flex-wrap items-end gap-3 border-t border-line px-5 py-4" onDone={(r) => setReport((r.data as { report: typeof report }).report)}>
+          <ActionForm action={runImportAction} className="flex flex-wrap items-end gap-3 border-t border-line px-5 py-4" onDone={(r) => setReport(((r.data as { report: ReportRow[] }).report).map((x) => ({ ...x, idx: sel[x.idx] ?? x.idx })))}>
             <input type="hidden" name="rows" value={JSON.stringify(sel.map((i) => rows[i]))} />
             <input type="hidden" name="mode" value={mode} />
             <div>

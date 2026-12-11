@@ -180,7 +180,7 @@ export function InviteWizard({ forms, contracts, owners, me, org }: { forms: For
                   <dt>{L("נמען", "Recipient")}</dt><dd>{recips.length > 1 ? L(`${recips.length} נמענים`, `${recips.length} recipients`) : v.name || recips[0]?.name || "—"}</dd>
                   <dt>{L("אימייל", "Email")}</dt><dd className="ltr">{recips.map((r) => r.email).join(", ") || "—"}</dd>
                   <dt>{L("שאלון", "Form")}</dt><dd>{form?.name ?? "—"}</dd>
-                  <dt>{L("קטגוריה", "Category")}</dt><dd>{catL(v.category)} · {deptL(v.department)}</dd>
+                  <dt>{L("קטגוריה", "Category")}</dt><dd>{[v.category && catL(v.category), v.department && deptL(v.department)].filter(Boolean).join(" · ") || "—"}</dd>
                   <dt>Owner</dt><dd>{owners.find((o) => o.id === v.ownerId)?.name ?? "—"}</dd>
                   <dt>{L("מטבע ותנאים", "Currency & terms")}</dt><dd>{v.currency} · {termsL(v.terms)}</dd>
                   <dt>{L("מסמכים", "Documents")}</dt><dd>{docs.length ? docs.map(docL).join(" · ") : "—"}</dd>

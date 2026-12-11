@@ -55,19 +55,23 @@ const FormPending = createContext(false);
  * Wraps a server action: shows a toast on success/error, exposes field errors, optional redirect,
  * resets the form on success, and calls onDone (e.g. to close a modal).
  */
-export function ActionForm({ action, children, className, reset = false, onDone, successToast = true, id }: { action: FormAction; children: React.ReactNode | ((s: ActionResult) => React.ReactNode); className?: string; reset?: boolean; onDone?: (r: ActionResult) => void; successToast?: boolean; id?: string }) {
+export function ActionForm({ action, children, className, reset: _reset = true, onDone, successToast = true, id }: { action: FormAction; children: React.ReactNode | ((s: ActionResult) => React.ReactNode); className?: string; reset?: boolean; onDone?: (r: ActionResult) => void; successToast?: boolean; id?: string }) {
   const [state, formAction, pending] = useActionState(action, { ok: true } as ActionResult);
   const toast = useToast();
   const router = useRouter();
   const ref = useRef<HTMLFormElement>(null);
   const seen = useRef<ActionResult | null>(null);
+  const submitted = useRef(false);
   const { L } = useI18n();
   useEffect(() => {
-    if (state === seen.current || (state.ok && !state.message && !state.redirect && !state.data)) { seen.current = state; return; }
+    if (state === seen.current) return;
     seen.current = state;
+    // A completed submission that succeeded clears the form (as React's form actions did); on error the user's input is kept.
+    if (submitted.current && state.ok && _reset) ref.current?.reset();
+    submitted.current = false;
+    if (state.ok && !state.message && !state.redirect && !state.data) return;
     if (state.ok) {
       if (successToast && state.message) toast({ tone: "ok", title: state.message });
-      if (reset || state.ok) ref.current?.reset(); // success clears the form (as React's form actions did); on error the user's input is kept
       onDone?.(state);
       if (state.redirect) router.push(state.redirect);
       else router.refresh();
@@ -78,7 +82,7 @@ export function ActionForm({ action, children, className, reset = false, onDone,
   return (
     // Submitted via onSubmit (not the form `action` prop) so React does not auto-reset every field after a failed validation.
     <form ref={ref} className={className} id={id} noValidate={false}
-      onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter); startTransition(() => formAction(fd)); }}>
+      onSubmit={(e) => { e.preventDefault(); submitted.current = true; const fd = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter); startTransition(() => formAction(fd)); }}>
       <FormPending.Provider value={pending}>{typeof children === "function" ? children(state) : children}</FormPending.Provider>
     </form>
   );

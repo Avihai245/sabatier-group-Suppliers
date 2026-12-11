@@ -1,4 +1,5 @@
 "use server";
+import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { run, str, type ActionResult } from "@/lib/action";
@@ -15,6 +16,8 @@ export async function acceptUserInviteAction(prev: ActionResult, fd: FormData): 
     if (r.ok) {
       await db.user.update({ where: { id: u.id }, data: { lastLoginAt: new Date() } });
       await audit(null, { orgId: u.organizationId, actorId: u.id, actorName: u.name, action: "user.activated", entityType: "User", entityId: u.id, entityLabel: `${u.name} <${u.email}>`, before: { status: "invited" }, after: { status: "active" }, source: "UI" });
+      // Redirect on the server: the session cookie refreshes this page, which then no longer renders the form.
+      redirect("/");
     }
     return r;
   });

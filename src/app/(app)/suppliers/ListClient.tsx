@@ -77,7 +77,7 @@ export function SupplierTable({ rows, canEdit, canExport, owners, docTypes, expo
                       <span className={r.health === "ok" ? "text-ink-3" : r.health === "watch" ? "text-warn-ink" : "text-bad-ink"}>{r.healthNote}</span>
                     </span>
                   </td>
-                  <td className="text-ink-2">{r.owner}</td>
+                  <td className="whitespace-nowrap text-ink-2">{r.owner}</td>
                   <td className="text-end"><span className="num">{r.paid}</span></td>
                   <td><span className="num text-ink-2">{r.last}</span></td>
                   <td className="text-ink-2">{r.terms}</td>
