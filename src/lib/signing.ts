@@ -1,28 +1,30 @@
 // Short-lived proof that the holder of a signing link passed the email OTP (spec §11: a link alone is not enough).
 // Stored as an HMAC-signed, httpOnly cookie per signature: `prs_<signatureId>` = `<expiresMs>.<hmac>`.
+// The HMAC covers the current link token and signer email, so a resend (new token) or an email change revokes it.
 import "server-only";
 import crypto from "crypto";
 import { cookies } from "next/headers";
 
 const TTL_MIN = 30;
 const secret = () => process.env.SESSION_SECRET || "payrail-dev-secret";
-const mac = (sigId: string, exp: number) => crypto.createHmac("sha256", secret()).update(`sign:${sigId}:${exp}`).digest("base64url");
+type SigRef = { id: string; token: string; email: string | null };
+const mac = (s: SigRef, exp: number) => crypto.createHmac("sha256", secret()).update(`sign:${s.id}:${s.token}:${(s.email ?? "").toLowerCase()}:${exp}`).digest("base64url");
 const name = (sigId: string) => `prs_${sigId}`;
 
-export async function markSignVerified(sigId: string) {
+export async function markSignVerified(sig: SigRef) {
   const exp = Date.now() + TTL_MIN * 60000;
   const c = await cookies();
-  c.set(name(sigId), `${exp}.${mac(sigId, exp)}`, { httpOnly: true, sameSite: "lax", path: "/", maxAge: TTL_MIN * 60, secure: process.env.NODE_ENV === "production" && !!process.env.APP_URL?.startsWith("https") });
+  c.set(name(sig.id), `${exp}.${mac(sig, exp)}`, { httpOnly: true, sameSite: "lax", path: "/", maxAge: TTL_MIN * 60, secure: process.env.NODE_ENV === "production" && !!process.env.APP_URL?.startsWith("https") });
 }
 
-export async function isSignVerified(sigId: string) {
+export async function isSignVerified(sig: SigRef) {
   const c = await cookies();
-  const v = c.get(name(sigId))?.value;
+  const v = c.get(name(sig.id))?.value;
   if (!v) return false;
   const [e, h] = v.split(".");
   const exp = Number(e);
   if (!exp || exp < Date.now() || !h) return false;
-  const want = mac(sigId, exp);
+  const want = mac(sig, exp);
   return want.length === h.length && crypto.timingSafeEqual(Buffer.from(want), Buffer.from(h));
 }
 

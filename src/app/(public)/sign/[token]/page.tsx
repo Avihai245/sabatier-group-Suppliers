@@ -24,7 +24,7 @@ export default async function SignPage({ params }: { params: Promise<{ token: st
   const orgName = locale === "en" ? org.nameEn || org.name : org.name;
   const block = signBlocker(sig);
   const completed = !!c.finalPdfPath && ["active", "renew", "expired"].includes(c.status);
-  const verified = await isSignVerified(sig.id);
+  const verified = await isSignVerified(sig);
   const sigs = [...c.signatures].sort((a, b) => a.order - b.order);
   const cur = currentSigner(sigs);
   const roleLabel = (r: string) => (locale === "en" ? SIGNER_ROLES[r as SignerRole]?.[1] : SIGNER_ROLES[r as SignerRole]?.[0]) ?? r;

@@ -9,7 +9,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
   const { token } = await params;
   const sig = await signatureByToken(token);
   if (!sig) return new NextResponse("not found", { status: 404 });
-  if (!(await isSignVerified(sig.id))) return new NextResponse("verification required", { status: 403 });
+  if (!(await isSignVerified(sig))) return new NextResponse("verification required", { status: 403 });
   const c = sig.contract;
   const completed = !!c.finalPdfPath && ["active", "renew", "expired"].includes(c.status);
   const pending = sig.status === "pending" && ["pending_supplier", "pending_company"].includes(c.status);

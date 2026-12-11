@@ -38,7 +38,7 @@ export async function verifyCode(_: ActionResult, fd: FormData): Promise<ActionR
     if (code.length !== 6) return { ok: false, error: L("הקוד כולל 6 ספרות", "The code has 6 digits"), fieldErrors: { code: L("6 ספרות", "6 digits") } };
     const otp = await checkOtp(sig.email ?? "", "sign", code, sig.id);
     if (!otp) return { ok: false, error: L("הקוד שגוי או שפג תוקפו", "The code is wrong or expired"), fieldErrors: { code: L("קוד שגוי", "Wrong code") } };
-    await markSignVerified(sig.id);
+    await markSignVerified(sig);
     await audit(null, { orgId: sig.contract.organizationId, actorName: sig.name, actorId: sig.userId, source: "portal", action: "contract.otp", entityType: "Contract", entityId: sig.contractId, entityLabel: sig.contract.number, after: { signer: sig.name, ip: await clientIp(), method: "email-otp" } });
     return { ok: true, message: L("הזהות אומתה", "Identity verified") };
   });
@@ -49,7 +49,7 @@ export async function signDocument(_: ActionResult, fd: FormData): Promise<Actio
     const { L } = await getI18n();
     const token = str(fd, "token");
     const sig = await load(token);
-    if (!(await isSignVerified(sig.id))) return { ok: false, error: L("פג תוקף האימות — יש לאמת שוב את הזהות", "Verification expired — please verify again") };
+    if (!(await isSignVerified(sig))) return { ok: false, error: L("פג תוקף האימות — יש לאמת שוב את הזהות", "Verification expired — please verify again") };
     if (!str(fd, "consent")) return { ok: false, error: L("יש לאשר את הצהרת החתימה", "Please accept the signing statement"), fieldErrors: { consent: L("חובה", "Required") } };
     const h = await headers();
     const r = await applySignature(token, { imageData: str(fd, "imageData"), typedName: str(fd, "typedName"), ip: await clientIp(), userAgent: h.get("user-agent") ?? "", otpVerified: true });
@@ -62,7 +62,7 @@ export async function declineDocument(_: ActionResult, fd: FormData): Promise<Ac
     const { L } = await getI18n();
     const token = str(fd, "token");
     const sig = await load(token);
-    if (!(await isSignVerified(sig.id))) return { ok: false, error: L("פג תוקף האימות — יש לאמת שוב את הזהות", "Verification expired — please verify again") };
+    if (!(await isSignVerified(sig))) return { ok: false, error: L("פג תוקף האימות — יש לאמת שוב את הזהות", "Verification expired — please verify again") };
     const reason = str(fd, "reason");
     if (reason.length < 3) return { ok: false, error: L("נדרש נימוק", "A reason is required"), fieldErrors: { reason: L("נימוק חובה", "Reason required") } };
     const h = await headers();
