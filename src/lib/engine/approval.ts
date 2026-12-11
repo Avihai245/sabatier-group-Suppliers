@@ -7,7 +7,7 @@ import { sendMail, appUrl, btn } from "../mail";
 import { token } from "../auth";
 import type { Ctx } from "../auth";
 import { audit } from "../audit";
-import { parseFlags, hasBlock, type Flag } from "./validation";
+import { parseFlags, hasBlock, validateRequest, type Flag } from "./validation";
 import type { PaymentRequest, Supplier, User } from "@prisma/client";
 
 export type Condition = { field: string; op: "gt" | "gte" | "lt" | "lte" | "eq" | "neq" | "in" | "not_in" | "contains"; value: unknown };
@@ -132,6 +132,13 @@ async function notifyStep(requestId: string) {
   }
 }
 
+/** Who may act on a step besides admin: its assignee, or a holder of the same role — a department manager only for their own departments. */
+export function mayDecideStep(step: { approverId: string | null; approverRole: string }, actor: Pick<User, "id" | "departments">, role: string, department: string | null) {
+  if (step.approverId === actor.id) return true;
+  if (role !== step.approverRole) return false;
+  return role !== "dept" || (!!department && j<string[]>(actor.departments, []).includes(department));
+}
+
 export type Decision = "approved" | "rejected" | "changes";
 
 /** Record a decision on the current step. Enforces eligibility, approval limit and blocking flags on the server. */
@@ -142,7 +149,7 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   const actor = ctx ? ctx.user : await db.user.findUniqueOrThrow({ where: { id: opts.viaEmailUserId! } });
   const role = ctx ? ctx.role : actor.role;
   const isAdmin = role === "admin";
-  const eligible = isAdmin || step.approverId === actor.id || (role === step.approverRole) ;
+  const eligible = isAdmin || mayDecideStep(step, actor, role, r.department);
   if (!eligible) throw new Error("השלב הנוכחי אינו בסמכותך · This step is not assigned to you");
   if (ctx && !ctx.actions.approve && !isAdmin) throw new Error("אין הרשאת אישור · Missing approve permission");
   if ((decision === "rejected" || decision === "changes") && !comment.trim()) throw new Error("נימוק נדרש · A reason is required");
@@ -152,7 +159,10 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   if (decision === "approved" && limit != null && limit > 0 && ils > limit && !isAdmin) throw new Error(`הסכום מעל תקרת האישור שלך (${limit.toLocaleString("en-US")}) · Above your approval limit`);
 
   const flags = parseFlags(r.flags);
-  if (decision === "approved" && hasBlock(flags)) {
+  // re-run the blocking checks: a supplier put on hold, an expired document or a lapsed contract after submission also block approval
+  const liveBlock = decision === "approved" && (await validateRequest({ orgId: r.organizationId, supplierId: r.supplierId, invoiceNumber: r.invoiceNumber, billingMonth: r.billingMonth, amountBeforeVat: r.amountBeforeVat, vatAmount: r.vatAmount, total: r.total, currency: r.currency, fileHash: r.fileHash, budgetId: null, excludeRequestId: r.id }))
+    .some((f) => f.severity === "block" && !f.code.startsWith("budget"));
+  if (decision === "approved" && (hasBlock(flags) || liveBlock)) {
     if (!(isAdmin && opts.override && comment.trim())) throw new Error("בדיקה חוסמת מונעת אישור · A blocking check prevents approval");
   }
 

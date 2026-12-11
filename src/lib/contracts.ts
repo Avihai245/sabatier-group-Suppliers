@@ -486,7 +486,7 @@ async function finalizeContract(contractId: string) {
   await audit(null, { orgId: c.organizationId, actorName: "system", action: "contract.completed", entityType: "Contract", entityId: c.id, entityLabel: `${c.number} · ${c.supplier.name}`, after: { sha256: saved.sha256 } });
 
   if (c.supplier.status === "signature") {
-    await db.supplier.update({ where: { id: c.supplierId }, data: { status: "active", since: c.supplier.since ?? new Date() } });
+    await db.supplier.update({ where: { id: c.supplierId }, data: { status: "active", statusNote: null, since: c.supplier.since ?? new Date() } });
     await audit(null, { orgId: c.organizationId, actorName: "system", action: "supplier.status", entityType: "Supplier", entityId: c.supplierId, entityLabel: c.supplier.name, before: { status: "signature" }, after: { status: "active", reason: `contract ${c.number} signed` } });
     await emitWebhook(c.organizationId, "supplier.activated", { supplierId: c.supplierId, number: c.supplier.number, name: c.supplier.name });
   }

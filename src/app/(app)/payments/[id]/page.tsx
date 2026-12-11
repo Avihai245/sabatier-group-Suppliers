@@ -9,6 +9,7 @@ import { ActionButton } from "@/components/ui/client";
 import { REQUEST_STATUS, EXCEPTION_TYPES, SEVERITY, BANK_STATUS, deptLabel, label, pair } from "@/lib/status";
 import { validateRequest, paymentBlockers, parseFlags, hasBlock, type Flag } from "@/lib/engine/validation";
 import { ROLE_LABELS, type Role } from "@/lib/perms";
+import { mayDecideStep } from "@/lib/engine/approval";
 import { canMove, remainingOf, maskAccount } from "@/lib/payops";
 import { ApproveForm, ReasonDecision, OverrideForm, ReasonAction, Thread } from "./RequestClient";
 import { remindAction, cancelAction, holdAction, unholdAction, requestTaxDocAction, applyCreditAction, retryAction } from "../actions";
@@ -53,7 +54,9 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   }
   const blockers = await paymentBlockers(r.id);
   const stored = parseFlags(r.flags);
-  const blocked = hasBlock(stored);
+  // blocking = flags stored at submission + checks that fail now (supplier on hold, document expired, contract lapsed…)
+  const liveBlocks = live.filter((f) => f.severity === "block" && !f.code.startsWith("budget") && !stored.some((x) => x.code === f.code));
+  const blocked = hasBlock(stored) || liveBlocks.length > 0;
   const has = (...codes: string[]) => live.find((f) => codes.includes(f.code));
   const checks: { key: string; label: string; flag?: Flag }[] = [
     { key: "supplier", label: L("ספק פעיל", "Supplier active"), flag: has("supplier_inactive") },
@@ -103,9 +106,9 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const step = r.steps.find((x) => x.decision === "pending");
   const inApproval = ["manager", "finance"].includes(r.status) && !!step;
   const isAdmin = ctx.role === "admin";
-  const eligible = inApproval && (isAdmin || step!.approverId === ctx.user.id || ctx.role === step!.approverRole) && (can(ctx, "approve") || isAdmin);
+  const eligible = inApproval && (isAdmin || mayDecideStep(step!, ctx.user, ctx.role, r.department)) && (can(ctx, "approve") || isAdmin);
   const limitHit = eligible && !isAdmin && ctx.approvalLimit != null && ctx.approvalLimit > 0 && me > ctx.approvalLimit;
-  const blockNote = stored.filter((f) => f.severity === "block").map((f) => (locale === "en" ? f.en : f.he)).join(" · ");
+  const blockNote = [...stored.filter((f) => f.severity === "block"), ...liveBlocks].map((f) => (locale === "en" ? f.en : f.he)).join(" · ");
   const canPay = canEdit(ctx, "finance") && (can(ctx, "pay") || ctx.realRole === "admin");
   const iApproved = r.steps.some((x) => x.decidedById === ctx.user.id && x.decision === "approved");
   const remaining = remainingOf(r);

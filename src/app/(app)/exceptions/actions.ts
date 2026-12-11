@@ -71,7 +71,8 @@ export async function decideExceptionAction(_: ActionResult, fd: FormData): Prom
       if (r.batchId) await removeFromBatch(r.id);
       await db.approvalStep.updateMany({ where: { requestId: r.id, decision: "pending" }, data: { decision: "cancelled" } });
       await db.paymentRequest.update({ where: { id: r.id }, data: { status: "cancelled", holdReason: note } });
-      await releaseBudget(r.id);
+      // a request returned for changes already gave its budget back — release only what is still held
+      if (!["changes", "draft"].includes(r.status)) await releaseBudget(r.id);
       await tellSupplier(r.id, `דרישה ${r.number} בוטלה`, `נימוק: ${note}`);
       after = { request: r.number, from: r.status, to: "cancelled" };
       msg = L(`${r.number} בוטלה · החריגה נסגרה`, `${r.number} cancelled · exception closed`);

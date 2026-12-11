@@ -57,15 +57,17 @@ export async function finishSupplierContract(invitationId: string): Promise<"don
 export async function bankFromAnswers(orgId: string, s: { id: string; name: string; currency: string; contactName: string | null }, a: Record<string, string>) {
   const acct = (a.accountNumber || a.iban || "").replace(/\s/g, "");
   if (!acct) return null;
+  // the ownership letter uploaded in the documents step backs this account (finance checks it when verifying)
+  const own = await db.document.findFirst({ where: { supplierId: s.id, type: "bank_ownership", status: { not: "rejected" } }, orderBy: { createdAt: "desc" } });
   const existing = await db.bankAccount.findFirst({ where: { supplierId: s.id, accountNumber: acct, status: { in: ["pending", "active"] } } });
-  if (existing) return existing;
+  if (existing) return !existing.documentId && own ? db.bankAccount.update({ where: { id: existing.id }, data: { documentId: own.id } }) : existing;
   // a corrected account from a returned form replaces the previous pending one
   await db.bankAccount.updateMany({ where: { supplierId: s.id, status: "pending", enteredBy: "supplier" }, data: { status: "rejected" } });
   return db.bankAccount.create({
     data: {
       supplierId: s.id, code: await nextNumber(orgId, "BNK"), bankName: bankNameOf(a.bankName) || a.bankName || "—", bankCode: a.bankCode || bankCodeOf(a.bankName),
       branch: a.branch || null, accountNumber: acct, iban: a.iban ? a.iban.replace(/\s/g, "") : null, swift: a.swift || null, holderName: a.holderName || s.name,
-      currency: s.currency, status: "pending", enteredBy: "supplier", enteredByName: a.contactName || s.contactName || s.name,
+      currency: s.currency, status: "pending", enteredBy: "supplier", documentId: own?.id ?? null, enteredByName: a.contactName || s.contactName || s.name,
     },
   });
 }

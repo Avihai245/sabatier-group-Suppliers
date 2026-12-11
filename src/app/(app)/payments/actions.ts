@@ -124,7 +124,8 @@ export async function cancelAction(_: ActionResult, fd: FormData): Promise<Actio
     if (r.batchId) await removeFromBatch(r.id);
     await db.approvalStep.updateMany({ where: { requestId: r.id, decision: "pending" }, data: { decision: "cancelled" } });
     await db.paymentRequest.update({ where: { id: r.id }, data: { status: "cancelled", holdReason: reason } });
-    await releaseBudget(r.id);
+    // a request returned for changes already gave its budget back — release only what is still held
+    if (!["changes", "draft"].includes(r.status)) await releaseBudget(r.id);
     await tellSupplier(r.id, `דרישה ${r.number} בוטלה`, `נימוק: ${reason}`);
     await audit(ctx, { action: "request.cancelled", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { status: r.status }, after: { status: "cancelled", reason } });
     return { ok: true, message: L(`${r.number} בוטלה · התקציב שוחרר`, `${r.number} cancelled · budget released`) };
