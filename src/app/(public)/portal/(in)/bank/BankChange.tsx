@@ -1,0 +1,72 @@
+"use client";
+import { useState } from "react";
+import { ShieldCheck } from "lucide-react";
+import { ActionForm, SubmitButton, FileDrop } from "@/components/ui/client";
+import { useI18n } from "@/i18n/client";
+import { PForm, PSubmit } from "../../_components/PForm";
+import type { ActionResult } from "@/lib/action";
+import { sendBankCode, verifyBankCode, submitBankChange } from "../actions";
+
+type Step = "start" | "code" | "form" | "done";
+
+export function BankChange({ initialStep, emailMasked, foreign, supplierName }: { initialStep: Step; emailMasked: string; foreign: boolean; supplierName: string }) {
+  const { L } = useI18n();
+  const [step, setStep] = useState<Step>(initialStep);
+  const next = (r: ActionResult) => { const s = (r.data as { step?: Step } | undefined)?.step; if (s) setStep(s === ("start" as Step) ? "start" : s); };
+
+  if (step === "start")
+    return (
+      <ActionForm action={sendBankCode} onDone={next} className="space-y-3">
+        <ol className="list-inside list-decimal space-y-1 text-[13px] text-ink-2">
+          <li>{L("אימות זהות בקוד חד־פעמי שיישלח למייל", "Verify your identity with a one-time code sent by email")}</li>
+          <li>{L("הזנת פרטי החשבון החדש וצירוף אישור בעלות", "Enter the new account and attach proof of ownership")}</li>
+          <li>{L("מחלקת הכספים מאמתת (כולל טלפונית). עד אז החשבון הקודם נשאר פעיל והתשלומים מושהים.", "Finance verifies (including by phone). Until then the previous account stays active and payments are paused.")}</li>
+        </ol>
+        <SubmitButton><ShieldCheck size={15} strokeWidth={1.6} />{L("שליחת קוד אימות", "Send verification code")}{emailMasked ? <span className="ltr text-[12px] opacity-80"> · {emailMasked}</span> : null}</SubmitButton>
+      </ActionForm>
+    );
+
+  if (step === "code")
+    return (
+      <ActionForm action={verifyBankCode} onDone={next} className="max-w-sm space-y-3">
+        {(s) => (
+          <>
+            <div className="notice notice-info">{L("שלחנו קוד בן 6 ספרות למייל", "We emailed a 6-digit code to")} <span className="ltr">{emailMasked}</span></div>
+            <label className="block"><span className="lbl">{L("קוד אימות", "Verification code")}</span>
+              <input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} required autoFocus className="inp ltr num h-12 text-center text-[20px] tracking-[0.35em]" />
+              {s.fieldErrors?.code && <div className="err">{s.fieldErrors.code}</div>}</label>
+            <div className="flex gap-2"><SubmitButton>{L("אימות", "Verify")}</SubmitButton><button type="button" className="btn btn-ghost" onClick={() => setStep("start")}>{L("שליחה מחדש", "Resend")}</button></div>
+          </>
+        )}
+      </ActionForm>
+    );
+
+  if (step === "done")
+    return <div className="notice notice-ok">{L("הבקשה נשלחה לאימות מחלקת הכספים. נעדכן במייל.", "Your request was sent to finance for verification. We'll update you by email.")}</div>;
+
+  return (
+    <PForm action={submitBankChange} onDone={next} className="space-y-4">
+      {(s) => {
+        const e = s.fieldErrors ?? {};
+        return (
+          <>
+            <div className="notice notice-ok"><ShieldCheck size={16} strokeWidth={1.6} className="mt-0.5 shrink-0" />{L("הזהות אומתה. יש להשלים את הבקשה תוך 15 דקות.", "Identity verified. Complete the request within 15 minutes.")}</div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block"><span className="lbl">{L("שם הבנק", "Bank name")}</span><input name="bankName" className="inp h-11" required />{e.bankName && <div className="err">{e.bankName}</div>}</label>
+              {!foreign && <label className="block"><span className="lbl">{L("קוד בנק", "Bank code")}</span><input name="bankCode" inputMode="numeric" maxLength={3} className="inp ltr num h-11" placeholder="12" />{e.bankCode && <div className="err">{e.bankCode}</div>}</label>}
+              {!foreign && <label className="block"><span className="lbl">{L("מספר סניף", "Branch")}</span><input name="branch" inputMode="numeric" maxLength={4} className="inp ltr num h-11" placeholder="600" />{e.branch && <div className="err">{e.branch}</div>}</label>}
+              <label className="block"><span className="lbl">{L("מספר חשבון", "Account number")}</span><input name="accountNumber" className="inp ltr num h-11" required autoComplete="off" />{e.accountNumber && <div className="err">{e.accountNumber}</div>}</label>
+              {foreign && <label className="block"><span className="lbl">IBAN</span><input name="iban" className="inp ltr h-11" />{e.iban && <div className="err">{e.iban}</div>}</label>}
+              {foreign && <label className="block"><span className="lbl">SWIFT</span><input name="swift" className="inp ltr h-11" />{e.swift && <div className="err">{e.swift}</div>}</label>}
+              <label className="block sm:col-span-2"><span className="lbl">{L("שם בעל החשבון", "Account holder")}</span><input name="holderName" className="inp h-11" defaultValue={supplierName} required />
+                {e.holderName ? <div className="err">{e.holderName}</div> : <div className="hint">{L("חייב להתאים לשם הספק כפי שרשום בחברה", "Must match the supplier name registered with the company")}</div>}</label>
+            </div>
+            <div><span className="lbl">{L("אישור בעלות על החשבון", "Proof of account ownership")}</span><FileDrop name="file" required hint={L("אישור ניהול חשבון מהבנק או צ׳ק מבוטל · PDF/JPG/PNG", "Bank letter or cancelled cheque · PDF/JPG/PNG")} />{e.file && <div className="err">{e.file}</div>}</div>
+            {!s.ok && s.error && <div className="notice notice-bad">{s.error}{(s.data as { step?: string } | undefined)?.step === "start" && <button type="button" className="btn btn-sm ms-2" onClick={() => setStep("start")}>{L("אימות מחדש", "Verify again")}</button>}</div>}
+            <PSubmit pending={s.pending} className="btn btn-primary btn-lg">{L("שליחת הבקשה לאימות", "Send for verification")}</PSubmit>
+          </>
+        );
+      }}
+    </PForm>
+  );
+}

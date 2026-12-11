@@ -19,7 +19,7 @@ export async function requestPortalCode(_: ActionResult, fd: FormData): Promise<
     if (!EMAIL.test(email)) return { ok: false, fieldErrors: { email: L("כתובת אימייל לא תקינה", "Invalid email address") } };
     const same: ActionResult = { ok: true, data: { step: "code", email }, message: L("אם הכתובת רשומה אצלנו, נשלח אליה קוד בן 6 ספרות", "If this address is registered, a 6-digit code was sent to it") };
     // throttle: at most 5 codes per address per 15 minutes (same answer either way)
-    if ((await recentOtps(email)) >= 5) return same;
+    if ((await recentOtps(email, null)) >= 5) return same;
     const [sup] = await portalSuppliersByEmail(email);
     if (sup) await sendOtp(sup.organizationId, email, "login", { supplierId: sup.id });
     return same;

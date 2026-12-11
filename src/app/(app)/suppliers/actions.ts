@@ -1,7 +1,7 @@
 "use server";
 // Suppliers module — list-level actions, manual create, invitations, CSV import.
 import { db, j } from "@/lib/db";
-import { requireAction, can, token as mkToken, type Ctx } from "@/lib/auth";
+import { requireAction, can, type Ctx } from "@/lib/auth";
 import { run, str, numv, bool, dateOrNull, type ActionResult } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { nextNumber } from "@/lib/numbering";
@@ -11,6 +11,7 @@ import { getI18n } from "@/i18n";
 import { CATEGORIES, DEPARTMENTS, DOC_TYPES, ENTITY_TYPES } from "@/lib/status";
 import { emailValid, israeliIdValid, phoneValid, bankCodeOf, bankNameOf } from "./_lib/form";
 import { findDuplicates, dupMessage, createDocRequest, type DupHit } from "./_lib/server";
+import { createInvitation, sendPortalAccessMail, type InviteBase } from "./_lib/contract";
 
 const CAT_KEYS = CATEGORIES.map((c) => c[0]);
 const DEPT_KEYS = DEPARTMENTS.map((c) => c[0]);
@@ -160,57 +161,8 @@ function dupResult(d: DupHit[], locale: "he" | "en", L: (h: string, e: string) =
   return { ok: false, error: L("ספק קיים במערכת: ", "Supplier already exists: ") + dupMessage(d, locale), data: { duplicates: d } };
 }
 
-export async function sendPortalAccessMail(ctx: Ctx, s: { id: string; number: string; name: string; email: string | null }) {
-  if (!s.email) return;
-  const link = appUrl("/portal/login");
-  const org = ctx.org;
-  await sendMail(org.id, s.email, `גישה לפורטל הספקים של ${org.name} · Supplier portal access`,
-    `<p>שלום ${s.name},</p><p>נפתחה עבורכם גישה לפורטל הספקים של ${org.name}. מספר הספק שלכם: <b>${s.number}</b>. הכניסה בקוד חד־פעמי שנשלח לכתובת זו.</p><p>Your supplier portal at ${org.nameEn || org.name} is ready. Supplier number <b>${s.number}</b>. Sign in with a one-time code sent to this address.</p>${btn(link, "כניסה לפורטל · Open portal")}<p style="font-size:12px;color:#78838f">${link}</p>`, "portal_access");
-  await audit(ctx, { action: "supplier.portal_access", entityType: "Supplier", entityId: s.id, entityLabel: s.number, after: { email: s.email } });
-}
-
 // ───────── invitations ─────────
-export type InviteInput = {
-  recipients: { email: string; name?: string; legalId?: string }[];
-  phone?: string; category?: string; department?: string; ownerId?: string; currency?: string; paymentTerms?: number;
-  formTemplateId: string; contractTemplateId?: string | null; requiredDocs: string[]; expiryDays: number; // 0 = unlimited
-};
-
-export async function createInvitation(ctx: Ctx, i: Omit<InviteInput, "recipients"> & { email: string; name?: string; legalId?: string }) {
-  const tpl = await db.formTemplate.findFirst({ where: { id: i.formTemplateId, organizationId: ctx.org.id } });
-  if (!tpl) throw new Error("form template not found");
-  const ctt = i.contractTemplateId ? await db.contractTemplate.findFirst({ where: { id: i.contractTemplateId, organizationId: ctx.org.id } }) : null;
-  const owner = await ownerOk(ctx, i.ownerId);
-  const email = i.email.trim().toLowerCase();
-  const number = await nextNumber(ctx.org.id, "SUP");
-  const name = i.name?.trim() || email.split("@")[0];
-  const currency = ["ILS", "USD", "EUR"].includes(i.currency ?? "") ? i.currency! : "ILS";
-  const terms = Number.isFinite(i.paymentTerms) ? Number(i.paymentTerms) : ctx.org.defaultTerms;
-  const s = await db.supplier.create({
-    data: {
-      organizationId: ctx.org.id, number, name, legalId: i.legalId?.trim() || null, entityType: tpl.entityType ?? null,
-      category: i.category && CAT_KEYS.includes(i.category) ? i.category : null, department: i.department && DEPT_KEYS.includes(i.department) ? i.department : null,
-      ownerId: owner ?? ctx.user.id, status: "invited", currency, paymentTerms: terms, email, phone: i.phone?.trim() || null,
-    },
-  });
-  const t = mkToken(24);
-  const expiresAt = i.expiryDays > 0 ? new Date(Date.now() + i.expiryDays * 86400000) : null;
-  const docs = i.requiredDocs.filter((d) => DOC_TYPES[d]);
-  const inv = await db.invitation.create({
-    data: {
-      organizationId: ctx.org.id, code: await nextNumber(ctx.org.id, "INV"), token: t, supplierId: s.id, email, phone: i.phone?.trim() || null, name,
-      formTemplateId: tpl.id, formSnapshot: tpl.steps, contractTemplateId: ctt?.id ?? null, category: s.category, department: s.department, ownerId: s.ownerId,
-      currency, paymentTerms: terms, requiredDocs: JSON.stringify(docs), expiresAt, status: "sent", sentById: ctx.user.id,
-    },
-  });
-  const link = appUrl(`/onboard/${t}`);
-  const org = ctx.org;
-  await sendMail(org.id, email, `${org.name} מזמינה אתכם להצטרף כספק · Supplier invitation from ${org.nameEn || org.name}`,
-    `<p>שלום ${name},</p><p>${org.welcomeText || "שמחים לעבוד איתכם."}</p><p>כדי שנוכל לעבוד ולשלם לכם, נבקש למלא שאלון קליטה קצר${docs.length ? ` ולהעלות ${docs.length} מסמכים` : ""}${ctt ? " ולחתום על ההסכם" : ""}. הפרטים נשמרים אוטומטית ואפשר לצאת ולחזור מאותו קישור.${expiresAt ? ` הקישור בתוקף עד ${expiresAt.toLocaleDateString("he-IL")}.` : ""}</p>
-<p dir="ltr" style="text-align:left">${org.welcomeTextEn || "We're glad to work with you."} Please complete a short onboarding form${docs.length ? ` and upload ${docs.length} documents` : ""}${ctt ? " and sign the agreement" : ""}. Progress is saved automatically.</p>${btn(link, "מילוי פרטי הספק · Start onboarding")}<p style="font-size:12px;color:#78838f">${link}</p>`, "invitation");
-  await audit(ctx, { action: "supplier.invited", entityType: "Supplier", entityId: s.id, entityLabel: number, after: { email, invitation: inv.code, template: tpl.code, contract: ctt?.code ?? null, expiresAt } });
-  return { supplierId: s.id, number, invitationId: inv.id, code: inv.code, token: t, email, link };
-}
+type InviteInput = InviteBase & { recipients: { email: string; name?: string; legalId?: string }[] };
 
 export async function sendInvitationsAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
   return run(async (): Promise<ActionResult> => {

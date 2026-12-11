@@ -6,19 +6,33 @@ import fontkit from "@pdf-lib/fontkit";
 
 const FONT_DIR = path.resolve(process.cwd(), "assets/fonts");
 
+/**
+ * fontkit (pdf-lib's layout engine for custom fonts) reverses the whole glyph run when the first strong-script letter
+ * of a string is RTL, which scrambles the visual order produced by `visual()` (fully reversed Hebrew lines, reversed
+ * Latin/number runs in mixed lines). Text drawn here is already in visual order, so force left-to-right layout.
+ */
+function ltrLayout(font: PDFFont) {
+  const f = (font as unknown as { embedder?: { font?: { layout: (...a: unknown[]) => unknown; __ltr?: boolean } } }).embedder?.font;
+  if (!f || f.__ltr) return font;
+  const orig = f.layout.bind(f);
+  f.layout = (str: unknown, features?: unknown) => orig(str, features ?? [], undefined, undefined, "ltr");
+  f.__ltr = true;
+  return font;
+}
+
 export async function newPdf() {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
-  const regular = await doc.embedFont(await fs.readFile(path.join(FONT_DIR, "DejaVuSans.ttf")), { subset: true });
-  const bold = await doc.embedFont(await fs.readFile(path.join(FONT_DIR, "DejaVuSans-Bold.ttf")), { subset: true });
+  const regular = ltrLayout(await doc.embedFont(await fs.readFile(path.join(FONT_DIR, "DejaVuSans.ttf")), { subset: true }));
+  const bold = ltrLayout(await doc.embedFont(await fs.readFile(path.join(FONT_DIR, "DejaVuSans-Bold.ttf")), { subset: true }));
   return { doc, regular, bold };
 }
 
 export async function loadPdf(bytes: Uint8Array | Buffer) {
   const doc = await PDFDocument.load(bytes);
   doc.registerFontkit(fontkit);
-  const regular = await doc.embedFont(await fs.readFile(path.join(FONT_DIR, "DejaVuSans.ttf")), { subset: true });
-  const bold = await doc.embedFont(await fs.readFile(path.join(FONT_DIR, "DejaVuSans-Bold.ttf")), { subset: true });
+  const regular = ltrLayout(await doc.embedFont(await fs.readFile(path.join(FONT_DIR, "DejaVuSans.ttf")), { subset: true }));
+  const bold = ltrLayout(await doc.embedFont(await fs.readFile(path.join(FONT_DIR, "DejaVuSans-Bold.ttf")), { subset: true }));
   return { doc, regular, bold };
 }
 

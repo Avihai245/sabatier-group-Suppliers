@@ -138,3 +138,32 @@ export function bankCodeOf(name: string | undefined | null) {
   return m ? m[1] : null;
 }
 export const bankNameOf = (name: string | undefined | null) => String(name ?? "").replace(/\s*\(\d{1,3}\)\s*$/, "").trim();
+
+export type AltForm = { steps: FormStep[]; docs: string[] } | null;
+
+/**
+ * The form the supplier actually fills. A foreign supplier (no Israeli ID) answering a domestic template — or the
+ * reverse — gets the matching template's business/tax/bank fields and documents. Special steps are always present;
+ * the agreement step only when a contract template is attached, the documents step only when documents are required.
+ */
+export function effectiveForm(o: { steps: FormStep[]; entity: string | null; docs: string[]; foreign: AltForm; domestic: AltForm; hasContract: boolean; answers: Answers }) {
+  const wantForeign = o.answers.entityType ? o.answers.entityType === "foreign" : o.entity === "foreign";
+  const isForeign = o.entity === "foreign";
+  let steps = o.steps, docs = o.docs;
+  const alt = wantForeign !== isForeign ? (wantForeign ? o.foreign : o.domestic) : null;
+  if (alt) {
+    steps = o.steps.map((s) => alt.steps.find((x) => x.key === s.key && !SPECIAL_STEPS.includes(s.key)) ?? s);
+    const keep = o.docs.filter((d) => ["insurance", "other", "bank_ownership"].includes(d));
+    docs = [...new Set([...alt.docs, ...keep])];
+  }
+  const fieldSteps = steps.filter((s) => !SPECIAL_STEPS.includes(s.key));
+  const out: FormStep[] = [...fieldSteps];
+  const title = (k: string) => o.steps.find((s) => s.key === k);
+  if (docs.length) out.push(title("documents") ?? { key: "documents", title: "מסמכים", titleEn: "Documents", fields: [] });
+  if (o.hasContract) out.push(title("agreement") ?? { key: "agreement", title: "הסכם", titleEn: "Agreement", fields: [] });
+  out.push(title("review") ?? { key: "review", title: "סקירה ושליחה", titleEn: "Review & submit", fields: [] });
+  return { steps: out, docs };
+}
+
+/** Document types whose certificate must carry a validity date. */
+export const DATED_DOCS = ["books", "withholding", "insurance", "w8"];

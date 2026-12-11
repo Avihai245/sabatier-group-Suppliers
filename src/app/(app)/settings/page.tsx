@@ -27,7 +27,6 @@ export default async function SettingsHub() {
     forms: `${forms} ${L("תבניות פעילות", "active templates")}`,
     outbox: `${outbox} ${L("הודעות", "messages")}`,
     jobs: lastJobs ? `${L("ריצה אחרונה", "Last run")}: ${lastJobs.createdAt.toLocaleString("en-GB")}` : L("טרם רץ", "Never run"),
-    branding: ctx.org.brandColor,
   };
   return (
     <div className="space-y-6">

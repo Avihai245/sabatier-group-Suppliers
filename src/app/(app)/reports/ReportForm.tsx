@@ -51,7 +51,7 @@ export function ReportForm({ params, types, ranges, depts, cats }: { params: P; 
             <option value="">{L("כל הקטגוריות", "All categories")}</option>{cats.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
           </select>
           <select className="sel" value={p.cur ?? ""} onChange={set("cur")} aria-label={L("מטבע", "Currency")}>
-            <option value="">{L("₪ ו־$", "₪ and $")}</option><option value="ILS">₪ ILS</option><option value="USD">$ USD</option>
+            <option value="">{L("כל המטבעות", "All currencies")}</option><option value="ILS">₪ ILS</option><option value="USD">$ USD</option>
           </select>
         </div>
       </div>

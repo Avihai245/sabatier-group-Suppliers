@@ -1,0 +1,142 @@
+"use client";
+import { useState } from "react";
+import { ActionForm, SubmitButton, ModalButton, ActionButton } from "@/components/ui/client";
+import { useI18n } from "@/i18n/client";
+import { inviteUserAction, updateUserAction, resendInviteAction, setUserStatusAction, viewAsRoleAction } from "./actions";
+
+export type URow = {
+  id: string; code: string; name: string; email: string; role: string; status: string; mfa: boolean; lastLogin: string | null;
+  approvalLimit: number | null; departments: string[]; delegateId: string | null; awayUntil: string | null; overrides: Record<string, boolean>;
+};
+type Opt = { key: string; label: string };
+type Common = { roles: Opt[]; depts: Opt[]; actions: (Opt & { note: string })[]; roleActions: Record<string, Record<string, boolean>>; roleLimits: Record<string, number | null>; people: Opt[]; authed: boolean; editable: boolean; isAdmin: boolean; meId: string };
+
+export function InviteUser({ roles, depts }: { roles: Opt[]; depts: Opt[] }) {
+  const { L, locale } = useI18n();
+  return (
+    <ModalButton label={L("הזמנת משתמש", "Invite user")} title={L("הזמנת משתמש", "Invite user")} variant="primary">
+      {(close) => (
+        <ActionForm action={inviteUserAction} onDone={close} className="space-y-3">
+          {(s) => (
+            <>
+              <label className="block"><span className="lbl">{L("שם מלא", "Full name")}</span><input name="name" required className="inp" />{s.fieldErrors?.name && <div className="err">{s.fieldErrors.name}</div>}</label>
+              <label className="block"><span className="lbl">{L("אימייל", "Email")}</span><input name="email" type="email" required className="inp ltr" />{s.fieldErrors?.email && <div className="err">{s.fieldErrors.email}</div>}</label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block"><span className="lbl">{L("תפקיד", "Role")}</span>
+                  <select name="role" defaultValue="viewer" className="sel inp">{roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>
+                  {s.fieldErrors?.role && <div className="err">{s.fieldErrors.role}</div>}
+                </label>
+                <label className="block"><span className="lbl">{L("שפה", "Language")}</span>
+                  <select name="locale" defaultValue={locale} className="sel inp"><option value="he">עברית</option><option value="en">English</option></select>
+                </label>
+              </div>
+              <label className="block"><span className="lbl">{L("תקרת אישור (₪) — ריק = לפי התפקיד", "Approval limit (₪) — empty = role default")}</span><input name="approvalLimit" inputMode="numeric" className="inp ltr" />{s.fieldErrors?.approvalLimit && <div className="err">{s.fieldErrors.approvalLimit}</div>}</label>
+              <fieldset><span className="lbl">{L("מחלקות", "Departments")}</span>
+                <div className="flex flex-wrap gap-2">{depts.map((d) => <label key={d.key} className="chip"><input type="checkbox" name="departments" value={d.key} className="chk" />{d.label}</label>)}</div>
+              </fieldset>
+              <div className="hint">{L("המשתמש יקבל מייל עם קישור להגדרת סיסמה. הזמנת מנהל מערכת דורשת אימות מחדש.", "The user receives an email link to set a password. Inviting an admin requires re-authentication.")}</div>
+              <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={close}>{L("ביטול", "Cancel")}</button><SubmitButton>{L("שליחת הזמנה", "Send invitation")}</SubmitButton></div>
+            </>
+          )}
+        </ActionForm>
+      )}
+    </ModalButton>
+  );
+}
+
+/** Role select in the table: submits immediately (re-auth enforced on the server). */
+export function RoleSelect({ u, roles, disabled }: { u: URow; roles: Opt[]; disabled: boolean }) {
+  const { L } = useI18n();
+  return (
+    <ActionForm action={updateUserAction}>
+      <input type="hidden" name="id" value={u.id} />
+      <select name="role" defaultValue={u.role} key={u.role} disabled={disabled} className="sel inp-sm min-w-[150px]" aria-label={L("תפקיד", "Role")} onChange={(e) => e.currentTarget.form?.requestSubmit()}>
+        {roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+      </select>
+    </ActionForm>
+  );
+}
+
+export function UserActions({ u, c }: { u: URow; c: Common }) {
+  const { L } = useI18n();
+  return (
+    <div className="flex justify-end gap-1.5 whitespace-nowrap">
+      {c.editable && <EditUser u={u} c={c} />}
+      {c.editable && u.status === "invited" && <ActionButton action={resendInviteAction} fields={{ id: u.id }} size="sm" variant="ghost">{L("שליחה חוזרת", "Resend")}</ActionButton>}
+      {c.editable && u.id !== c.meId && (u.status === "disabled"
+        ? <ActionButton action={setUserStatusAction} fields={{ id: u.id, status: "active" }} size="sm" variant="ghost">{L("הפעלה", "Enable")}</ActionButton>
+        : <ActionButton action={setUserStatusAction} fields={{ id: u.id, status: "disabled" }} size="sm" variant="ghost" confirm={L(`להשבית את ${u.name}? כל ההתחברויות ינותקו.`, `Disable ${u.name}? All sessions will be signed out.`)}>{L("השבתה", "Disable")}</ActionButton>)}
+      {c.isAdmin && u.role !== "admin" && <ActionButton action={viewAsRoleAction} fields={{ role: u.role }} size="sm" variant="ghost">{L("צפייה בתור", "View as")}</ActionButton>}
+    </div>
+  );
+}
+
+function EditUser({ u, c }: { u: URow; c: Common }) {
+  const { L } = useI18n();
+  const [ov, setOv] = useState<Record<string, boolean>>(u.overrides);
+  const [role, setRole] = useState(u.role);
+  const base = c.roleActions[role] ?? {};
+  const cycle = (a: string) => setOv((o) => {
+    const n = { ...o };
+    if (!(a in n)) n[a] = !base[a];
+    else delete n[a];
+    return n;
+  });
+  return (
+    <ModalButton label={L("עריכה", "Edit")} title={`${u.name} · ${u.code}`} size="sm" wide>
+      {(close) => (
+        <ActionForm action={updateUserAction} onDone={close} className="space-y-4">
+          {(s) => (
+            <>
+              <input type="hidden" name="id" value={u.id} />
+              <input type="hidden" name="deptsField" value="1" />
+              <input type="hidden" name="overrides" value={JSON.stringify(ov)} />
+              {!c.authed && <div className="notice notice-warn text-[13px]">{L("שינוי תפקיד, תקרת אישור או הרשאות אישיות דורש אימות מחדש — אמתו בראש העמוד לפני השמירה.", "Changing role, approval limit or personal permissions requires re-authentication — confirm at the top of the page first.")}</div>}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block"><span className="lbl">{L("שם", "Name")}</span><input name="name" defaultValue={u.name} className="inp" />{s.fieldErrors?.name && <div className="err">{s.fieldErrors.name}</div>}</label>
+                <label className="block"><span className="lbl">{L("תפקיד", "Role")}</span>
+                  <select name="role" value={role} onChange={(e) => setRole(e.target.value)} disabled={u.id === c.meId} className="sel inp">{c.roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>
+                  {u.id === c.meId && <input type="hidden" name="role" value={u.role} />}
+                  {s.fieldErrors?.role && <div className="err">{s.fieldErrors.role}</div>}
+                </label>
+                <label className="block"><span className="lbl">{L("תקרת אישור (₪)", "Approval limit (₪)")}</span>
+                  <input name="approvalLimit" defaultValue={u.approvalLimit ?? ""} inputMode="numeric" className="inp ltr" placeholder={c.roleLimits[role] == null ? L("ללא תקרה", "No limit") : String(c.roleLimits[role])} />
+                  {s.fieldErrors?.approvalLimit ? <div className="err">{s.fieldErrors.approvalLimit}</div> : <div className="hint">{L("ריק = ברירת המחדל של התפקיד", "Empty = role default")}</div>}
+                </label>
+                <fieldset><span className="lbl">{L("מחלקות", "Departments")}</span>
+                  <div className="flex flex-wrap gap-1.5">{c.depts.map((d) => <label key={d.key} className="chip"><input type="checkbox" name="departments" value={d.key} defaultChecked={u.departments.includes(d.key)} className="chk" />{d.label}</label>)}</div>
+                </fieldset>
+                <label className="block"><span className="lbl">{L("ממלא מקום", "Delegate")}</span>
+                  <select name="delegateId" defaultValue={u.delegateId ?? ""} className="sel inp"><option value="">—</option>{c.people.filter((p) => p.key !== u.id).map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select>
+                  {s.fieldErrors?.delegateId && <div className="err">{s.fieldErrors.delegateId}</div>}
+                </label>
+                <label className="block"><span className="lbl">{L("בחופשה עד", "Away until")}</span>
+                  <input type="date" name="awayUntil" defaultValue={u.awayUntil?.slice(0, 10) ?? ""} className="inp ltr" />
+                  {s.fieldErrors?.awayUntil ? <div className="err">{s.fieldErrors.awayUntil}</div> : <div className="hint">{L("בזמן החופשה אישורים חדשים מנותבים לממלא המקום", "While away, new approvals route to the delegate")}</div>}
+                </label>
+              </div>
+              <div>
+                <div className="lbl">{L("הרשאות פעולה אישיות · חריגה אישית גוברת על התפקיד", "Personal action permissions · an override wins over the role")}</div>
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {c.actions.map((a) => {
+                    const has = a.key in ov;
+                    const eff = has ? ov[a.key] : !!base[a.key];
+                    return (
+                      <button type="button" key={a.key} onClick={() => cycle(a.key)} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-start text-[13px] hover:bg-fill">
+                        <span className={`dot ${eff ? "dot-solid text-ok" : "dot-hollow text-ink-3"}`} />
+                        <span className="flex-1">{a.label}</span>
+                        <span className={`pill ${has ? (eff ? "pill-ok" : "pill-bad") : "pill-neutral"}`}>{has ? (eff ? L("מותר · אישי", "Allowed · personal") : L("חסום · אישי", "Denied · personal")) : L("מהתפקיד", "From role")}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="hint">{L("לחיצה מחליפה: מהתפקיד → היפוך אישי → מהתפקיד", "Click to toggle: from role → personal override → from role")}</div>
+              </div>
+              <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={close}>{L("ביטול", "Cancel")}</button><SubmitButton>{L("שמירה", "Save")}</SubmitButton></div>
+            </>
+          )}
+        </ActionForm>
+      )}
+    </ModalButton>
+  );
+}

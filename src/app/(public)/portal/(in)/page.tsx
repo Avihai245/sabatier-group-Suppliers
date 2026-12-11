@@ -54,7 +54,7 @@ export default async function PortalHome() {
           <h1 className="text-[24px] leading-tight md:text-[28px]">{greet}, {actor.split(" ")[0]}</h1>
           <div className="mt-1 text-[13.5px] text-ink-2">{sup.name} · {L("ספק של", "Supplier of")} {orgName(org, locale)}</div>
         </div>
-        {canSubmit && <ButtonLink href="/portal/new" variant="primary" size="lg" className="hidden md:inline-flex"><FilePlus2 size={16} strokeWidth={1.7} />{L("הגשת דרישת תשלום", "New payment request")}</ButtonLink>}
+        {canSubmit && <div className="hidden md:block"><ButtonLink href="/portal/new" variant="primary" size="lg"><FilePlus2 size={16} strokeWidth={1.7} />{L("הגשת דרישת תשלום", "New payment request")}</ButtonLink></div>}
       </section>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
@@ -66,7 +66,7 @@ export default async function PortalHome() {
       </div>
 
       {canSubmit ? (
-        <Link href="/portal/new" className="btn btn-primary btn-lg h-12 w-full md:hidden"><FilePlus2 size={17} strokeWidth={1.7} />{L("הגשת דרישת תשלום", "New payment request")}</Link>
+        <div className="md:hidden"><Link href="/portal/new" className="btn btn-primary btn-lg h-12 w-full"><FilePlus2 size={17} strokeWidth={1.7} />{L("הגשת דרישת תשלום", "New payment request")}</Link></div>
       ) : (
         <Notice tone="warn" title={L("לא ניתן להגיש דרישת תשלום כרגע", "You can't submit a payment request right now")}>
           {sup.status !== "active"

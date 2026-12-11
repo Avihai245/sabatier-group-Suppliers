@@ -19,7 +19,7 @@ async function loadClient(orgId: string, id: string) {
 }
 
 export async function createClient(_: ActionResult, fd: FormData): R {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L } = await getI18n();
     const O = ctx.org.id;
@@ -56,7 +56,7 @@ export async function createClient(_: ActionResult, fd: FormData): R {
 }
 
 export async function updateClient(_: ActionResult, fd: FormData): R {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L } = await getI18n();
     const c = await loadClient(ctx.org.id, str(fd, "id"));
@@ -78,7 +78,7 @@ export async function updateClient(_: ActionResult, fd: FormData): R {
 }
 
 export async function setClientStatus(_: ActionResult, fd: FormData): R {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L } = await getI18n();
     const c = await loadClient(ctx.org.id, str(fd, "id"));
@@ -93,7 +93,7 @@ export async function setClientStatus(_: ActionResult, fd: FormData): R {
 }
 
 export async function setPartner(_: ActionResult, fd: FormData): R {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L } = await getI18n();
     const c = await loadClient(ctx.org.id, str(fd, "id"));
@@ -115,7 +115,7 @@ export async function setPartner(_: ActionResult, fd: FormData): R {
 }
 
 export async function addClientField(_: ActionResult, fd: FormData): R {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L } = await getI18n();
     const O = ctx.org.id;
@@ -157,7 +157,7 @@ export async function addClientField(_: ActionResult, fd: FormData): R {
 }
 
 export async function saveClientValues(_: ActionResult, fd: FormData): R {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L } = await getI18n();
     const c = await loadClient(ctx.org.id, str(fd, "id"));
@@ -187,7 +187,7 @@ export async function saveClientValues(_: ActionResult, fd: FormData): R {
 }
 
 export async function updateMediaBudget(_: ActionResult, fd: FormData): R {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L, locale } = await getI18n();
     const O = ctx.org.id;
@@ -216,7 +216,7 @@ export async function updateMediaBudget(_: ActionResult, fd: FormData): R {
 }
 
 export async function linkSupplier(_: ActionResult, fd: FormData): R {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L } = await getI18n();
     const O = ctx.org.id;
@@ -239,7 +239,7 @@ export async function linkSupplier(_: ActionResult, fd: FormData): R {
 }
 
 export async function unlinkSupplier(_: ActionResult, fd: FormData): R {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L } = await getI18n();
     const b = await db.supplierBudget.findFirst({ where: { id: str(fd, "budgetId"), organizationId: ctx.org.id, clientId: { not: null } }, include: { supplier: true } });
@@ -251,8 +251,8 @@ export async function unlinkSupplier(_: ActionResult, fd: FormData): R {
 }
 
 export async function postClientMessage(_: ActionResult, fd: FormData): R {
-  return run(async () => {
-    const ctx = await requireAction(null, null);
+  return run(async (): Promise<ActionResult> => {
+    const ctx = await requireAction(null);
     if (ctx.screens.clients === "none") throw new Error("no access");
     const { L } = await getI18n();
     const c = await loadClient(ctx.org.id, str(fd, "clientId"));
@@ -265,7 +265,7 @@ export async function postClientMessage(_: ActionResult, fd: FormData): R {
 }
 
 export async function saveReminder(_: ActionResult, fd: FormData): R {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L } = await getI18n();
     const c = await loadClient(ctx.org.id, str(fd, "clientId"));
@@ -294,7 +294,7 @@ export async function saveReminder(_: ActionResult, fd: FormData): R {
 }
 
 export async function reminderOp(_: ActionResult, fd: FormData): R {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L } = await getI18n();
     const r = await db.clientReminder.findFirst({ where: { id: str(fd, "reminderId"), organizationId: ctx.org.id } });
@@ -312,7 +312,7 @@ export async function reminderOp(_: ActionResult, fd: FormData): R {
 }
 
 export async function syncCardcomNow(_: ActionResult, _fd: FormData): R {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L } = await getI18n();
     const h = await headers();

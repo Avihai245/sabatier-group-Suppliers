@@ -7,7 +7,7 @@ import { sees } from "@/lib/auth";
 import { actionCtx, assertReauth, mayEditOrg, mayClosePeriod } from "../_shared/guard";
 
 export async function saveOrgAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const { ctx, L } = await actionCtx(mayEditOrg);
     const fe: Record<string, string> = {};
     const name = str(fd, "name");
@@ -29,7 +29,7 @@ export async function saveOrgAction(_: ActionResult, fd: FormData): Promise<Acti
 }
 
 export async function closeMonthAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const { ctx, L } = await actionCtx(mayClosePeriod);
     const mode = str(fd, "mode");
     const org = await db.organization.findUniqueOrThrow({ where: { id: ctx.org.id } });
@@ -57,7 +57,7 @@ export async function closeMonthAction(_: ActionResult, fd: FormData): Promise<A
 type SourceAccount = { id: string; label: string; bank: string; branch: string; account: string; currency: string };
 
 export async function saveSourceAccountsAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const { ctx, L } = await actionCtx((c) => mayEditOrg(c) && sees(c, "bank"));
     await assertReauth(ctx);
     const rows = j<SourceAccount[]>(str(fd, "accounts"), []);
@@ -76,7 +76,7 @@ export async function saveSourceAccountsAction(_: ActionResult, fd: FormData): P
 }
 
 export async function setBudgetControlAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const { ctx, L } = await actionCtx(mayEditOrg);
     const on = str(fd, "on") === "on";
     await db.organization.update({ where: { id: ctx.org.id }, data: { budgetControl: on } });
@@ -87,7 +87,7 @@ export async function setBudgetControlAction(_: ActionResult, fd: FormData): Pro
 
 const NEXT_MODE: Record<string, string> = { system: "on", on: "off", off: "system" };
 export async function cycleSupplierBudgetAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const { ctx, L } = await actionCtx(mayEditOrg);
     const s = await db.supplier.findFirst({ where: { id: str(fd, "id"), organizationId: ctx.org.id } });
     if (!s) return { ok: false, error: L("ספק לא נמצא", "Supplier not found") };
@@ -99,7 +99,7 @@ export async function cycleSupplierBudgetAction(_: ActionResult, fd: FormData): 
 }
 
 export async function setMfaRequiredAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run(async (): Promise<ActionResult> => {
     const { ctx, L } = await actionCtx(mayEditOrg);
     await assertReauth(ctx);
     const on = bool(fd, "on") || str(fd, "on") === "on";

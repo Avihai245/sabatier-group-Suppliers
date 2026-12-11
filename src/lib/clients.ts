@@ -6,7 +6,7 @@ import { nextNumber } from "./numbering";
 import { notify } from "./notify";
 import { openException } from "./engine/requests";
 import { ym } from "./format";
-import type { Client, CardcomTransaction, SupplierBudget } from "@prisma/client";
+import type { Client, SupplierBudget } from "@prisma/client";
 
 export const WATCH_PCT = 25; // margin below this % is flagged "watch"; below 0 is a loss
 
@@ -123,7 +123,7 @@ export const emptyFin: Fin = { revenue: 0, cost: 0, margin: 0, marginPct: null, 
 
 /** Partner cut for a client given its revenue: % of revenue or a fixed monthly amount. */
 export function partnerCut(c: Pick<Client, "partnerId" | "feeType" | "fee">, revenue: number) {
-  if (!c.partnerId || !c.fee) return 0;
+  if (!c.partnerId || !c.fee || revenue <= 0) return 0; // the partner's share comes out of collected revenue
   return c.feeType === "fixed" ? c.fee : (revenue * c.fee) / 100;
 }
 
@@ -312,5 +312,3 @@ export async function importCampaignCsv(orgId: string, text: string, defaultMont
   for (const m of months) { assigned += (await applyAdRules(orgId, m)).assigned; await recomputeMediaSpent(orgId, m); }
   return { created, updated, skipped, assigned, months: [...months], errors };
 }
-
-export type CardcomRow = Pick<CardcomTransaction, "date" | "amount" | "status">;

@@ -105,7 +105,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <Kpi label={L("שולם בתקופה", "Paid in period")} value={money(paidSum)} sub={`${inRange.length} ${L("תשלומים", "payments")}`} />
         <Kpi label={L("זמן אישור ממוצע", "Avg approval time")} value={avgApproval == null ? "—" : `${num(avgApproval, 1)} ${L("ימים", "days")}`} tone={avgApproval != null && avgApproval > sla ? "warn" : undefined} sub={`${L("יעד SLA לשלב", "SLA per step")} ${sla} ${L("ימים", "days")}`} />
         <Kpi label={L("חשבוניות שהוגשו", "Invoices submitted")} value={num(submitted.length)} sub={`${approvalDays.length} ${L("אושרו", "approved")}`} />
-        <Kpi label={L("שיעור חריגות", "Exception rate")} value={pct(exRate, 0)} tone={exRate != null && exRate > 15 ? "warn" : undefined} sub={`${exceptions.length} ${L("חריגות נפתחו", "exceptions opened")}`} />
+        <Kpi label={L("שיעור חריגות", "Exception rate")} value={pct(exRate, 0)} tone={exRate != null && exRate > 15 ? "warn" : undefined} sub={`${submitted.filter((r) => reqWithEx.has(r.id)).length}/${submitted.length} ${L("חשבוניות עם חריגה", "invoices with an exception")} · ${exceptions.length} ${L("חריגות נפתחו", "opened")}`} />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">

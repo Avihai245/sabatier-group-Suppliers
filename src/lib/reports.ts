@@ -6,6 +6,7 @@ import { reqScope, supScope, toIls, OPEN, stepDurations, STEP_LABEL } from "./in
 import { ym, addMonths, monthLabel, date, daysBetween } from "./format";
 import { REQUEST_STATUS, DOC_STATUS, SUPPLIER_STATUS, DOC_TYPES, catLabel, deptLabel, label, pair } from "./status";
 import type { Locale } from "@/i18n";
+import { clientFinancials } from "./clients";
 
 export const REPORT_TYPES = ["payments", "open", "receipts", "documents", "profit", "media", "sla", "suppliers"] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
@@ -173,14 +174,14 @@ export async function buildReport(ctx: Ctx, p: ReportParams, locale: Locale): Pr
   }
 
   if (p.type === "profit") {
-    const [clients, tx, paid] = await Promise.all([
+    const months: string[] = [];
+    for (let m = ym(from); m < ym(to) || (m === ym(from) && months.length === 0); m = addMonths(m, 1)) months.push(m);
+    const [clients, fins] = await Promise.all([
       db.client.findMany({ where: { organizationId: O }, orderBy: { name: "asc" } }),
-      db.cardcomTransaction.findMany({ where: { organizationId: O, status: "ok", date: { gte: from, lt: to } } }),
-      db.paymentRequest.findMany({ where: { organizationId: O, status: "paid", paidAt: { gte: from, lt: to }, budgetId: { not: null } }, select: { budgetId: true, total: true, currency: true, rateAtPayment: true, rateAtApproval: true } }),
+      Promise.all(months.map((m) => clientFinancials(O, m))),
     ]);
-    const budgets = await db.supplierBudget.findMany({ where: { id: { in: paid.map((r) => r.budgetId!) } }, select: { id: true, clientId: true } });
-    const cost: Record<string, number> = {};
-    for (const r of paid) { const c = budgets.find((b) => b.id === r.budgetId)?.clientId; if (c) cost[c] = (cost[c] ?? 0) + toIls(r, rate); }
+    const revOf: Record<string, number> = {}, cost: Record<string, number> = {};
+    for (const f of fins) for (const [id, v] of Object.entries(f)) { revOf[id] = (revOf[id] ?? 0) + v.revenue; cost[id] = (cost[id] ?? 0) + v.cost; }
     const cols: Col[] = [
       { key: "number", he: "מזהה", en: "ID", kind: "ltr", width: 10 },
       { key: "client", he: "לקוח", en: "Client", kind: "text", width: 28 },
@@ -190,11 +191,11 @@ export async function buildReport(ctx: Ctx, p: ReportParams, locale: Locale): Pr
       { key: "pct", he: "שיעור", en: "Margin %", kind: "pct", width: 10 },
     ];
     const rows: Row[] = clients.map((c) => {
-      const rev = tx.filter((t) => t.clientId === c.id).reduce((a, t) => a + t.amount, 0), co = cost[c.id] ?? 0;
+      const rev = revOf[c.id] ?? 0, co = cost[c.id] ?? 0;
       return { number: c.number, client: c.name, revenue: Math.round(rev), cost: Math.round(co), margin: Math.round(rev - co), pct: rev ? Math.round(((rev - co) / rev) * 100) : null };
     }).filter((r) => Number(r.revenue) || Number(r.cost));
-    const tot = rows.reduce((a, r) => ({ revenue: a.revenue + Number(r.revenue), cost: a.cost + Number(r.cost) }), { revenue: 0, cost: 0 });
-    return { type: p.type, title, rangeLabel, cols, rows, totals: { number: L("סה״כ", "Total"), revenue: tot.revenue, cost: tot.cost, margin: tot.revenue - tot.cost, pct: tot.revenue ? Math.round(((tot.revenue - tot.cost) / tot.revenue) * 100) : null }, summary: `${rows.length} ${L("לקוחות", "clients")} · ${L("רווח", "margin")} ₪${(tot.revenue - tot.cost).toLocaleString("en-US")}`, note: L("הכנסה מקארדקום; עלות מתשלומי ספקים ששויכו לתקציב הלקוח", "Revenue from Cardcom; cost from supplier payments linked to the client's budgets") };
+    const tot = rows.reduce<{ revenue: number; cost: number }>((a, r) => ({ revenue: a.revenue + Number(r.revenue), cost: a.cost + Number(r.cost) }), { revenue: 0, cost: 0 });
+    return { type: p.type, title, rangeLabel, cols, rows, totals: { number: L("סה״כ", "Total"), revenue: tot.revenue, cost: tot.cost, margin: tot.revenue - tot.cost, pct: tot.revenue ? Math.round(((tot.revenue - tot.cost) / tot.revenue) * 100) : null }, summary: `${rows.length} ${L("לקוחות", "clients")} · ${L("רווח", "margin")} ₪${(tot.revenue - tot.cost).toLocaleString("en-US")}`, note: L("הכנסה מקארדקום; עלות ספקים לפי תקציב הלקוח (התקציב המחויב או בפועל, הגבוה מביניהם), כמו במסך הלקוחות", "Revenue from Cardcom; supplier cost per client budget (committed budget or actual, whichever is higher), as on the clients screen") };
   }
 
   if (p.type === "media") {

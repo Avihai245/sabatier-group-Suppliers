@@ -43,7 +43,7 @@ export function PortalShell({ org, supplier, badges, children }: Props) {
             <LangSwitch />
             <form action={portalLogout}><button className="btn btn-ghost btn-sm" type="submit"><LogOut size={15} strokeWidth={1.6} />{L("יציאה", "Sign out")}</button></form>
           </div>
-          <button type="button" className="btn btn-ghost btn-icon md:hidden" aria-label={L("תפריט", "Menu")} onClick={() => setMore(true)}><Menu size={18} strokeWidth={1.6} /></button>
+          <div className="md:hidden"><button type="button" className="btn btn-ghost btn-icon" aria-label={L("תפריט", "Menu")} onClick={() => setMore(true)}><Menu size={18} strokeWidth={1.6} /></button></div>
         </div>
         <nav className="mx-auto hidden max-w-5xl px-4 md:block md:px-6">
           <div className="tabs border-b-0">

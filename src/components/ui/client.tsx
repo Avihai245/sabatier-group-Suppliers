@@ -1,6 +1,6 @@
 "use client";
 // Client UI: toasts, action forms (server actions + toast + redirect), modals, confirm buttons.
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useActionState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useActionState, startTransition } from "react";
 import { useFormStatus, createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
@@ -37,7 +37,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 }
 
 export function SubmitButton({ children, variant = "primary", size, className, disabled, name, value, formNoValidate }: { children: React.ReactNode; variant?: "primary" | "secondary" | "ghost" | "danger" | "ok"; size?: "sm" | "lg"; className?: string; disabled?: boolean; name?: string; value?: string; formNoValidate?: boolean }) {
-  const { pending } = useFormStatus();
+  const { pending: formPending } = useFormStatus();
+  const ctxPending = useContext(FormPending);
+  const pending = formPending || ctxPending;
   return (
     <button type="submit" name={name} value={value} formNoValidate={formNoValidate} disabled={pending || disabled} className={clsx("btn", variant !== "secondary" && `btn-${variant}`, size && `btn-${size}`, className)}>
       {pending ? <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" /> : null}
@@ -47,13 +49,14 @@ export function SubmitButton({ children, variant = "primary", size, className, d
 }
 
 type FormAction = (prev: ActionResult, fd: FormData) => Promise<ActionResult>;
+const FormPending = createContext(false);
 
 /**
  * Wraps a server action: shows a toast on success/error, exposes field errors, optional redirect,
  * resets the form on success, and calls onDone (e.g. to close a modal).
  */
 export function ActionForm({ action, children, className, reset = false, onDone, successToast = true, id }: { action: FormAction; children: React.ReactNode | ((s: ActionResult) => React.ReactNode); className?: string; reset?: boolean; onDone?: (r: ActionResult) => void; successToast?: boolean; id?: string }) {
-  const [state, formAction] = useActionState(action, { ok: true } as ActionResult);
+  const [state, formAction, pending] = useActionState(action, { ok: true } as ActionResult);
   const toast = useToast();
   const router = useRouter();
   const ref = useRef<HTMLFormElement>(null);
@@ -64,7 +67,7 @@ export function ActionForm({ action, children, className, reset = false, onDone,
     seen.current = state;
     if (state.ok) {
       if (successToast && state.message) toast({ tone: "ok", title: state.message });
-      if (reset) ref.current?.reset();
+      if (reset || state.ok) ref.current?.reset(); // success clears the form (as React's form actions did); on error the user's input is kept
       onDone?.(state);
       if (state.redirect) router.push(state.redirect);
       else router.refresh();
@@ -73,8 +76,10 @@ export function ActionForm({ action, children, className, reset = false, onDone,
     }
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <form ref={ref} action={formAction} className={className} id={id} noValidate={false}>
-      {typeof children === "function" ? children(state) : children}
+    // Submitted via onSubmit (not the form `action` prop) so React does not auto-reset every field after a failed validation.
+    <form ref={ref} className={className} id={id} noValidate={false}
+      onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter); startTransition(() => formAction(fd)); }}>
+      <FormPending.Provider value={pending}>{typeof children === "function" ? children(state) : children}</FormPending.Provider>
     </form>
   );
 }
@@ -128,7 +133,9 @@ export function ActionButton({ action, fields = {}, children, variant = "seconda
 }
 
 function ConfirmSubmit({ confirm, children, variant, size, className, disabled }: { confirm?: string; children: React.ReactNode; variant: "primary" | "secondary" | "ghost" | "danger" | "ok"; size?: "sm" | "lg"; className?: string; disabled?: boolean }) {
-  const { pending } = useFormStatus();
+  const { pending: formPending } = useFormStatus();
+  const ctxPending = useContext(FormPending);
+  const pending = formPending || ctxPending;
   return (
     <button type="submit" disabled={pending || disabled} className={clsx("btn", variant !== "secondary" && `btn-${variant}`, size && `btn-${size}`, className)}
       onClick={(e) => { if (confirm && !window.confirm(confirm)) e.preventDefault(); }}>

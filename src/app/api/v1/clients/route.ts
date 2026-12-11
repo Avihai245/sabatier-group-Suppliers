@@ -31,7 +31,8 @@ export async function POST(req: Request) {
     if (r.status === 201 || r.status === 200) {
       await logIntegration(O, source, `client.created · ${name}`, `${r.status === 201 ? "נוצר" : "עודכן"} ${r.body.number}`, "ok", idem);
     } else {
-      await logIntegration(O, source, `client.created · ${name}`, `נדחה · ${r.body.missing ? "שדה חובה חסר: " + r.body.missing.join(", ") : r.body.message}`, "bad", idem);
+      const b = r.body as { missing?: string[]; message: string };
+      await logIntegration(O, source, `client.created · ${name}`, `נדחה · ${b.missing ? "שדה חובה חסר: " + b.missing.join(", ") : b.message}`, "bad", idem);
     }
     await idempotentStore(O, idem, r.status, r.body);
     return json(r.body, r.status);

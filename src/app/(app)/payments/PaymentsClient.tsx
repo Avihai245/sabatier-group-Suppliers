@@ -23,10 +23,10 @@ export function FilterBar({ values, statuses, depts, suppliers, months }: { valu
     router.push(`${path}?${u.toString()}`, { scroll: false });
   };
   const Sel = ({ k, opts, all }: { k: string; opts: Opt[]; all: string }) => (
-    <select className="sel inp-sm w-auto min-w-[130px]" value={values[k]} onChange={(e) => set(k, e.target.value)} aria-label={all}>
+    <div className="w-[150px] shrink-0"><select className="sel inp-sm" value={values[k]} onChange={(e) => set(k, e.target.value)} aria-label={all}>
       <option value="">{all}</option>
       {opts.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
-    </select>
+    </select></div>
   );
   const any = Object.entries(values).some(([k, v]) => v && k !== "sort");
   return (
@@ -39,13 +39,13 @@ export function FilterBar({ values, statuses, depts, suppliers, months }: { valu
       <Sel k="cur" opts={[{ v: "ILS", l: "ILS ₪" }, { v: "USD", l: "USD $" }]} all={L("כל המטבעות", "All currencies")} />
       <Sel k="sup" opts={suppliers} all={L("כל הספקים", "All suppliers")} />
       <Sel k="month" opts={months} all={L("כל החודשים", "All months")} />
-      <select className="sel inp-sm w-auto" value={values.sort} onChange={(e) => set("sort", e.target.value)} aria-label={L("מיון", "Sort")}>
+      <div className="w-[150px] shrink-0"><select className="sel inp-sm" value={values.sort} onChange={(e) => set("sort", e.target.value)} aria-label={L("מיון", "Sort")}>
         <option value="">{L("מיון: חדש קודם", "Sort: newest")}</option>
         <option value="oldest">{L("ישן קודם", "Oldest first")}</option>
         <option value="amount_desc">{L("סכום: מהגבוה", "Amount: high → low")}</option>
         <option value="amount_asc">{L("סכום: מהנמוך", "Amount: low → high")}</option>
         <option value="due">{L("מועד תשלום", "Due date")}</option>
-      </select>
+      </select></div>
       {any && <button type="button" className="btn btn-ghost btn-sm" onClick={() => router.push(`${path}?view=${sp.get("view") ?? "all"}`)}>{L("ניקוי", "Clear")}</button>}
     </div>
   );
@@ -91,12 +91,12 @@ export function RequestsTable({ rows, canBulk, canExport, exportBase }: { rows: 
             {rows.map((r) => (
               <tr key={r.id} className={clsx("row-link", s.sel.includes(r.id) && "sel-row")} onClick={(e) => { if ((e.target as HTMLElement).closest("input,a,button")) return; router.push(`/payments/${r.id}`); }}>
                 <td><input type="checkbox" className="chk" checked={s.sel.includes(r.id)} onChange={() => s.toggle(r.id)} aria-label={r.number} /></td>
-                <td><Link href={`/payments/${r.id}`} className="ltr num text-[12.5px] hover:text-accent">{r.number}</Link>{r.kind === "credit" && <span className="pill pill-info ms-1.5">{L("זיכוי", "Credit")}</span>}</td>
+                <td className="whitespace-nowrap"><Link href={`/payments/${r.id}`} className="ltr num text-[12.5px] hover:text-accent">{r.number}</Link>{r.kind === "credit" && <span className="pill pill-info ms-1.5">{L("זיכוי", "Credit")}</span>}</td>
                 <td className="max-w-[260px]">
                   <div className="truncate font-medium">{r.supplier}</div>
                   {r.flag && <div className={clsx("truncate text-[12px]", r.flagBlock ? "text-bad-ink" : "text-warn-ink")}>{r.flag}{r.flagCount > 1 ? ` +${r.flagCount - 1}` : ""}</div>}
                 </td>
-                <td><span className="ltr num">{r.invoice}</span></td>
+                <td className="whitespace-nowrap"><span className="ltr num">{r.invoice}</span></td>
                 <td className="whitespace-nowrap text-ink-2">{r.month}</td>
                 <td className="num text-end font-medium whitespace-nowrap">{r.amount}</td>
                 <td className="text-ink-2">{r.dept}</td>

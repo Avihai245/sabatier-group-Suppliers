@@ -42,10 +42,15 @@ export async function approvalStageStatus(requestId: string) {
   return s ? STEP_STATUS[s.kind] ?? "finance" : "approved";
 }
 
+/** Isolate masked account fragments (e.g. "••••2210") in a label so RTL text does not flip them. */
+export function isoMasked(label: string) {
+  return label.replace(/•+\d+/g, (m) => `\u2066${m}\u2069`);
+}
+
 export function maskAccount(acc: string | null | undefined) {
   if (!acc) return "—";
   const d = acc.replace(/\s/g, "");
-  return "••••" + d.slice(-4);
+  return "\u2066••••" + d.slice(-4) + "\u2069"; // LTR-isolated so it does not flip inside RTL text
 }
 
 /** Create the "tax invoice / receipt" requirement for a payment and email the supplier a direct upload link. */

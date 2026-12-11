@@ -77,8 +77,8 @@ export async function checkPortalOtp(email: string, purpose: string, code: strin
 }
 
 /** How many codes were sent to this address recently (throttles code requests). */
-export async function recentOtps(email: string, minutes = 15) {
-  return db.portalOtp.count({ where: { email: email.toLowerCase(), createdAt: { gt: new Date(Date.now() - minutes * 60000) } } });
+export async function recentOtps(email: string, refId: string | null, minutes = 15) {
+  return db.portalOtp.count({ where: { email: email.toLowerCase(), purpose: "login", refId, createdAt: { gt: new Date(Date.now() - minutes * 60000) } } });
 }
 
 /** After a fresh OTP for the bank change: a 15-minute, single-use grant bound to this supplier (server-side row + cookie). */

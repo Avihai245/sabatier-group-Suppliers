@@ -5,13 +5,13 @@ import { db } from "@/lib/db";
 import { getI18n } from "@/i18n";
 import { money, monthLabel, ym, addMonths, date, daysBetween } from "@/lib/format";
 import { Card, Kpi, PageHeader, ButtonLink, Empty, Denied, Pill, Notice, clsx } from "@/components/ui";
-import { compact } from "@/components/charts";
 import { deptLabel } from "@/lib/status";
 import { reqScope, deptLimit, toIls, amtIls, IN_APPROVAL, READY } from "@/lib/insight";
 
 type Kind = "approved" | "expected" | "overdue" | "paid";
 type Item = { id: string; day: string; kind: Kind; label: string; sub: string; ils: number; amount: number; currency: string; href?: string };
 
+const compact = (n: number) => (Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : Math.abs(n) >= 1e3 ? Math.round(n / 1e3) + "K" : String(Math.round(n)));
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
@@ -96,7 +96,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         <Kpi label={L("תזרים 14 יום", "14-day outflow")} value={money(flow14)} sub={`${upcoming.length} ${L("מועדים כולל באיחור", "due dates incl. overdue")}`} tone={upcomingList.some((u) => u.kind === "overdue") ? "warn" : undefined} />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
+      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1.8fr)_minmax(340px,1fr)]">
         <Card title={monthLabel(month, locale)} pad={false}
           actions={<div className="flex items-center gap-1">
             <Link className="btn btn-ghost btn-sm btn-icon" href={href({ m: addMonths(month, -1) })} scroll={false} aria-label={L("חודש קודם", "Previous month")}><Prev size={16} strokeWidth={1.6} /></Link>
@@ -118,7 +118,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                 <Link key={i} href={href({ m: month, d: key })} scroll={false} aria-current={isSel ? "date" : undefined}
                   className={clsx("group min-h-[96px] border-b border-e border-line p-1.5 transition-colors hover:bg-fill/60", isSel && "bg-accent-50 ring-1 ring-inset ring-[var(--accent)]")}>
                   <div className="mb-1 flex items-center justify-between gap-1">
-                    <span className={clsx("num grid h-6 min-w-6 place-items-center rounded-full px-1 text-[12px]", isToday ? "bg-accent-solid font-semibold text-white" : "text-ink-2")} style={isToday ? { background: "var(--accent-solid)" } : undefined}>{d}</span>
+                    <span className={clsx("num grid h-6 min-w-6 place-items-center rounded-full px-1 text-[12px]", isToday ? "font-semibold text-white" : "text-ink-2")} style={isToday ? { background: "var(--accent-solid)" } : undefined}>{d}</span>
                     {sum > 0 && <span className="num text-[10.5px] text-ink-3">₪{compact(sum)}</span>}
                   </div>
                   <div className="space-y-0.5">
@@ -137,7 +137,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           </div>
         </Card>
 
-        <div className="space-y-4">
+        <div className="grid content-start gap-4 lg:grid-cols-2 2xl:grid-cols-1">
           <Card title={selected ? `${L("מועדים ב־", "Due on ")}${date(selected)}` : L("בחרו יום", "Pick a day")} subtitle={selItems.length ? money(selItems.filter((x) => x.kind !== "paid").reduce((s, x) => s + x.ils, 0)) + " " + L("לתשלום", "to pay") : undefined} pad={false}>
             {!selected ? <Empty title={L("לחצו על יום בלוח", "Click a day in the grid")} body={L("יוצגו כל התשלומים של אותו יום.", "All payments of that day will be listed.")} /> :
               selItems.length === 0 ? <Empty title={L("אין מועדי תשלום ביום זה", "Nothing due on this day")} /> : (

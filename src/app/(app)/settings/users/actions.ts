@@ -1,0 +1,149 @@
+"use server";
+import { db, j } from "@/lib/db";
+import { audit, diff } from "@/lib/audit";
+import { run, str, numv, type ActionResult } from "@/lib/action";
+import { token } from "@/lib/auth";
+import { nextCode } from "../_shared/codes";
+import { sendMail, appUrl, btn } from "@/lib/mail";
+import { ROLES, ACTIONS, ROLE_LABELS, type Role } from "@/lib/perms";
+import { DEPARTMENTS } from "@/lib/status";
+import { redirect } from "next/navigation";
+import { viewAs } from "@/app/actions/prefs";
+import { actionCtx, assertReauth, mayManageUsers } from "../_shared/guard";
+import type { Organization, User } from "@prisma/client";
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+async function sendInvite(org: Organization, u: User, inviterName: string) {
+  const link = appUrl(`/invite/${u.inviteToken}`);
+  const [he, en] = ROLE_LABELS[u.role as Role] ?? [u.role, u.role];
+  await sendMail(org.id, u.email, `הוזמנת ל־Payrail · ${org.name} · You're invited`,
+    `<p>שלום ${u.name}, ${inviterName} הזמין/ה אותך למערכת Payrail של ${org.name} בתפקיד ${he}.</p><p>Hello ${u.name}, ${inviterName} invited you to ${org.nameEn || org.name}'s Payrail as ${en}.</p>${btn(link, "הגדרת סיסמה וכניסה · Set password & sign in")}<p style="font-size:12px;color:#78838f">${link}</p>`, "user-invite");
+}
+
+const parseDepts = (fd: FormData) => fd.getAll("departments").map(String).filter((d) => DEPARTMENTS.some((x) => x[0] === d));
+
+export async function inviteUserAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async (): Promise<ActionResult> => {
+    const { ctx, L } = await actionCtx(mayManageUsers);
+    const name = str(fd, "name"), email = str(fd, "email").toLowerCase(), role = str(fd, "role") as Role;
+    const fe: Record<string, string> = {};
+    if (!name) fe.name = L("שדה חובה", "Required");
+    if (!EMAIL.test(email)) fe.email = L("אימייל לא תקין", "Invalid email");
+    if (!ROLES.includes(role)) fe.role = L("בחרו תפקיד", "Choose a role");
+    const limit = numv(fd, "approvalLimit");
+    if (!isNaN(limit) && limit < 0) fe.approvalLimit = L("סכום לא תקין", "Invalid amount");
+    if (Object.keys(fe).length) return { ok: false, error: L("יש לתקן את השדות המסומנים", "Fix the highlighted fields"), fieldErrors: fe };
+    if (role === "admin") await assertReauth(ctx);
+    const exists = await db.user.findFirst({ where: { organizationId: ctx.org.id, email } });
+    if (exists) return { ok: false, error: L("משתמש עם אימייל זה כבר קיים", "A user with this email already exists"), fieldErrors: { email: L("כבר קיים", "Already exists") } };
+    const u = await db.user.create({
+      data: {
+        organizationId: ctx.org.id, code: await nextCode(ctx.org.id, "USR"), name, email, role, status: "invited", inviteToken: token(24),
+        departments: JSON.stringify(parseDepts(fd)), approvalLimit: isNaN(limit) ? null : limit, locale: str(fd, "locale") === "en" ? "en" : "he",
+      },
+    });
+    await sendInvite(ctx.org, u, ctx.user.name);
+    await audit(ctx, { action: "user.invited", entityType: "User", entityId: u.id, entityLabel: `${u.name} <${u.email}>`, after: { role, departments: j(u.departments, []), approvalLimit: u.approvalLimit } });
+    return { ok: true, message: L(`${u.code} · הזמנה נשלחה ל־${email}`, `${u.code} · invitation sent to ${email}`) };
+  });
+}
+
+export async function resendInviteAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async (): Promise<ActionResult> => {
+    const { ctx, L } = await actionCtx(mayManageUsers);
+    const u = await db.user.findFirst({ where: { id: str(fd, "id"), organizationId: ctx.org.id, status: "invited" } });
+    if (!u) return { ok: false, error: L("ההזמנה אינה פעילה", "Invitation is not pending") };
+    const fresh = await db.user.update({ where: { id: u.id }, data: { inviteToken: token(24) } }); // old link stops working
+    await sendInvite(ctx.org, fresh, ctx.user.name);
+    await audit(ctx, { action: "user.invite_resent", entityType: "User", entityId: u.id, entityLabel: `${u.name} <${u.email}>` });
+    return { ok: true, message: L(`ההזמנה נשלחה שוב ל־${u.email}`, `Invitation re-sent to ${u.email}`) };
+  });
+}
+
+export async function setUserStatusAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async (): Promise<ActionResult> => {
+    const { ctx, L } = await actionCtx(mayManageUsers);
+    const u = await db.user.findFirst({ where: { id: str(fd, "id"), organizationId: ctx.org.id } });
+    if (!u) return { ok: false, error: L("משתמש לא נמצא", "User not found") };
+    const to = str(fd, "status") === "disabled" ? "disabled" : u.passwordHash ? "active" : "invited";
+    if (u.id === ctx.user.id) return { ok: false, error: L("אי אפשר להשבית את עצמך", "You can't disable yourself") };
+    if (to === "disabled" && u.role === "admin") {
+      const admins = await db.user.count({ where: { organizationId: ctx.org.id, role: "admin", status: "active" } });
+      if (admins <= 1) return { ok: false, error: L("חייב להישאר לפחות מנהל מערכת פעיל אחד", "At least one active admin must remain") };
+    }
+    await db.user.update({ where: { id: u.id }, data: { status: to } });
+    if (to === "disabled") await db.session.deleteMany({ where: { userId: u.id } });
+    await audit(ctx, { action: to === "disabled" ? "user.disabled" : "user.enabled", entityType: "User", entityId: u.id, entityLabel: `${u.name} <${u.email}>`, before: { status: u.status }, after: { status: to } });
+    return { ok: true, message: to === "disabled" ? L(`${u.name} הושבת/ה — כל ההתחברויות נותקו`, `${u.name} disabled — all sessions signed out`) : L(`${u.name} הופעל/ה מחדש`, `${u.name} re-enabled`) };
+  });
+}
+
+/** Edit a user. Role / approval limit / personal overrides are permission changes → re-auth required. */
+export async function updateUserAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async (): Promise<ActionResult> => {
+    const { ctx, L } = await actionCtx(mayManageUsers);
+    const u = await db.user.findFirst({ where: { id: str(fd, "id"), organizationId: ctx.org.id } });
+    if (!u) return { ok: false, error: L("משתמש לא נמצא", "User not found") };
+    const fe: Record<string, string> = {};
+    const data: Record<string, unknown> = {};
+    if (fd.has("name")) { const n = str(fd, "name"); if (!n) fe.name = L("שדה חובה", "Required"); else data.name = n; }
+    if (fd.has("role")) {
+      const role = str(fd, "role") as Role;
+      if (!ROLES.includes(role)) fe.role = L("תפקיד לא תקין", "Invalid role");
+      else data.role = role;
+    }
+    if (fd.has("approvalLimit")) {
+      const raw = str(fd, "approvalLimit"), lim = numv(fd, "approvalLimit");
+      if (raw && (isNaN(lim) || lim < 0)) fe.approvalLimit = L("סכום לא תקין", "Invalid amount");
+      else data.approvalLimit = raw ? lim : null;
+    }
+    if (fd.has("deptsField")) data.departments = JSON.stringify(parseDepts(fd));
+    if (fd.has("delegateId")) {
+      const d = str(fd, "delegateId");
+      if (d && d === u.id) fe.delegateId = L("ממלא מקום לא יכול להיות המשתמש עצמו", "A user can't delegate to themselves");
+      else if (d && !(await db.user.findFirst({ where: { id: d, organizationId: ctx.org.id, status: "active" } }))) fe.delegateId = L("משתמש לא פעיל", "Not an active user");
+      else data.delegateId = d || null;
+    }
+    if (fd.has("awayUntil")) {
+      const a = str(fd, "awayUntil");
+      const dt = a ? new Date(`${a}T23:59:59`) : null;
+      if (dt && isNaN(dt.getTime())) fe.awayUntil = L("תאריך לא תקין", "Invalid date");
+      else data.awayUntil = dt;
+      if (dt && !(data.delegateId ?? u.delegateId)) fe.delegateId = L("בחופשה נדרש ממלא מקום", "A delegate is required while away");
+    }
+    if (fd.has("overrides")) {
+      const o = j<Record<string, unknown>>(str(fd, "overrides"), {});
+      const clean: Record<string, boolean> = {};
+      for (const a of ACTIONS) if (typeof o[a] === "boolean") clean[a] = o[a] as boolean;
+      data.permOverrides = JSON.stringify(clean);
+    }
+    if (Object.keys(fe).length) return { ok: false, error: L("יש לתקן את השדות המסומנים", "Fix the highlighted fields"), fieldErrors: fe };
+
+    const d = diff(u as unknown as Record<string, unknown>, data);
+    if (!d.changed) return { ok: true, message: L("אין שינויים", "No changes") };
+    const permChange = ["role", "approvalLimit", "permOverrides"].some((k) => k in d.after);
+    if (permChange) await assertReauth(ctx);
+    if ("role" in d.after && u.id === ctx.user.id) return { ok: false, error: L("אי אפשר לשנות את התפקיד של עצמך", "You can't change your own role") };
+    if ("role" in d.after && u.role === "admin" && u.status === "active") {
+      const admins = await db.user.count({ where: { organizationId: ctx.org.id, role: "admin", status: "active" } });
+      if (admins <= 1) return { ok: false, error: L("חייב להישאר לפחות מנהל מערכת פעיל אחד", "At least one active admin must remain") };
+    }
+    await db.user.update({ where: { id: u.id }, data });
+    await audit(ctx, { action: permChange ? "user.permissions" : "user.updated", entityType: "User", entityId: u.id, entityLabel: `${u.name} <${u.email}>`, before: d.before, after: d.after });
+    return { ok: true, message: L(`${u.name} עודכן/ה`, `${u.name} updated`) };
+  });
+}
+
+/** Admin "view as": simulate this user's role (navigation, screens, sensitive data). */
+export async function viewAsRoleAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async (): Promise<ActionResult> => {
+    const { ctx, L } = await actionCtx((c) => c.realRole === "admin");
+    const role = str(fd, "role");
+    if (!ROLES.includes(role as Role)) return { ok: false, error: L("תפקיד לא תקין", "Invalid role") };
+    await viewAs(role);
+    void ctx;
+    // server-side redirect: the current settings page may be hidden for the simulated role (client would unmount)
+    redirect("/");
+  });
+}

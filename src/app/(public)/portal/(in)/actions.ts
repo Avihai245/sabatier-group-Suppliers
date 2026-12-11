@@ -47,7 +47,7 @@ export type DraftInvoice = { docId: string; name: string; size: number; extracte
 
 /** Store the uploaded invoice once (draft Document), extract its fields and report an early duplicate-file hit. */
 export async function extractDraftInvoice(fd: FormData): Promise<ActionResult<DraftInvoice>> {
-  return run(async () => {
+  return run<DraftInvoice>(async () => {
     const { sup, L, actor } = await portalCtx();
     const file = fileFrom(fd, "file");
     if (!file) return { ok: false, error: L("לא נבחר קובץ", "No file selected") };
@@ -70,7 +70,7 @@ export async function extractDraftInvoice(fd: FormData): Promise<ActionResult<Dr
 }
 
 export async function submitPortalRequest(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run<unknown>(async () => {
     const { sup, org, L, locale, actor } = await portalCtx();
     const fe: Record<string, string> = {};
     const docId = str(fd, "docId");
@@ -124,7 +124,7 @@ async function ownRequest(supplierId: string, id: string) {
 }
 
 export async function sendPortalMessage(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run<unknown>(async () => {
     const { sup, L, actor } = await portalCtx();
     const r = await ownRequest(sup.id, str(fd, "requestId"));
     if (!r) return { ok: false, error: L("הדרישה לא נמצאה", "Request not found") };
@@ -140,7 +140,7 @@ export async function sendPortalMessage(_: ActionResult, fd: FormData): Promise<
 }
 
 export async function resubmitPortalRequest(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run<unknown>(async () => {
     const { sup, org, L, locale, actor } = await portalCtx();
     const r = await ownRequest(sup.id, str(fd, "requestId"));
     if (!r) return { ok: false, error: L("הדרישה לא נמצאה", "Request not found") };
@@ -174,7 +174,7 @@ export async function resubmitPortalRequest(_: ActionResult, fd: FormData): Prom
 // ───────────── Payments: receipt upload ─────────────
 
 export async function uploadPaymentReceipt(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run<unknown>(async () => {
     const { sup, L, actor } = await portalCtx();
     const p = await db.payment.findFirst({ where: { id: str(fd, "paymentId"), request: { supplierId: sup.id } }, include: { request: true } });
     if (!p) return { ok: false, error: L("התשלום לא נמצא", "Payment not found") };
@@ -206,7 +206,7 @@ export async function uploadPaymentReceipt(_: ActionResult, fd: FormData): Promi
 // ───────────── Documents & certificates ─────────────
 
 export async function uploadCertificate(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run<unknown>(async () => {
     const { sup, L, actor } = await portalCtx();
     const fe: Record<string, string> = {};
     const replaceId = str(fd, "replaceId");
@@ -241,17 +241,17 @@ export async function uploadCertificate(_: ActionResult, fd: FormData): Promise<
 // ───────────── Bank details change (fresh OTP → new account pending verification) ─────────────
 
 export async function sendBankCode(_: ActionResult, _fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run<unknown>(async () => {
     const { sup, L, actorEmail } = await portalCtx();
     if (!actorEmail) return { ok: false, error: L("אין כתובת אימייל רשומה לאימות", "No email address on file for verification") };
-    if ((await recentOtps(actorEmail)) >= 5) return { ok: false, error: L("נשלחו יותר מדי קודים. נסו שוב בעוד כמה דקות.", "Too many codes sent. Try again in a few minutes.") };
+    if ((await recentOtps(actorEmail, `bank:${sup.id}`)) >= 5) return { ok: false, error: L("נשלחו יותר מדי קודים. נסו שוב בעוד כמה דקות.", "Too many codes sent. Try again in a few minutes.") };
     await sendOtp(sup.organizationId, actorEmail, "login", { supplierId: sup.id, refId: `bank:${sup.id}` });
     return { ok: true, message: L("קוד אימות נשלח למייל", "Verification code emailed"), data: { step: "code" } };
   });
 }
 
 export async function verifyBankCode(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run<unknown>(async () => {
     const { sup, L, actorEmail } = await portalCtx();
     const otp = await checkPortalOtp(actorEmail, "login", str(fd, "code"), `bank:${sup.id}`);
     if (!otp || otp.supplierId !== sup.id) return { ok: false, fieldErrors: { code: L("הקוד שגוי או שפג תוקפו", "The code is wrong or has expired") } };
@@ -261,7 +261,7 @@ export async function verifyBankCode(_: ActionResult, fd: FormData): Promise<Act
 }
 
 export async function submitBankChange(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run<unknown>(async () => {
     const { sup, L, actor } = await portalCtx();
     const grant = await hasBankGrant(sup.id);
     if (!grant) return { ok: false, error: L("נדרש אימות מחדש בקוד לפני שינוי פרטי בנק", "A fresh verification code is required before changing bank details"), data: { step: "start" } };
@@ -304,7 +304,7 @@ export async function submitBankChange(_: ActionResult, fd: FormData): Promise<A
 // ───────────── Profile & contacts ─────────────
 
 export async function updatePortalProfile(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run<unknown>(async () => {
     const { sup, L, actor } = await portalCtx();
     const phone = str(fd, "phone").slice(0, 40), address = str(fd, "address").slice(0, 200), contactName = str(fd, "contactName").slice(0, 80);
     const fe: Record<string, string> = {};
@@ -321,7 +321,7 @@ export async function updatePortalProfile(_: ActionResult, fd: FormData): Promis
 }
 
 export async function savePortalContact(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run<unknown>(async () => {
     const { sup, L, actor } = await portalCtx();
     const id = str(fd, "contactId");
     const existing = id ? await db.supplierContact.findFirst({ where: { id, supplierId: sup.id } }) : null;
@@ -342,7 +342,7 @@ export async function savePortalContact(_: ActionResult, fd: FormData): Promise<
 }
 
 export async function removePortalContact(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return run(async () => {
+  return run<unknown>(async () => {
     const { sup, L, actor, contact } = await portalCtx();
     const c = await db.supplierContact.findFirst({ where: { id: str(fd, "contactId"), supplierId: sup.id } });
     if (!c) return { ok: false, error: L("איש הקשר לא נמצא", "Contact not found") };

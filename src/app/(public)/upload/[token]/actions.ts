@@ -1,0 +1,63 @@
+"use server";
+import { db } from "@/lib/db";
+import { getI18n } from "@/i18n";
+import { run, str, numv, dateOrNull, type ActionResult } from "@/lib/action";
+import { audit } from "@/lib/audit";
+import { saveUpload, fileFrom } from "@/lib/files";
+import { nextNumber } from "@/lib/numbering";
+import { notify } from "@/lib/notify";
+import { recordReceipt } from "@/lib/receipts";
+import { resolveUpload } from "./lib";
+
+const OK_TYPES = ["application/pdf", "image/jpeg", "image/jpg", "image/png"];
+
+export async function supplierUploadAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  const { L } = await getI18n();
+  return run(async () => {
+    const u = await resolveUpload(str(fd, "token"));
+    if (!u || !u.open) return { ok: false, error: L("הקישור אינו תקף עוד", "This link is no longer valid") };
+    const { dr } = u;
+    const fe: Record<string, string> = {};
+    const supNo = str(fd, "supplierNo").toUpperCase().replace(/\s/g, "");
+    const norm = (s: string) => s.replace(/^SUP-?0*/i, "");
+    if (!supNo) fe.supplierNo = L("שדה חובה", "Required");
+    else if (supNo !== dr.supplier.number && norm(supNo) !== norm(dr.supplier.number)) fe.supplierNo = L("מספר הספק אינו תואם לקישור", "Supplier number does not match this link");
+    const paymentId = str(fd, "paymentId");
+    const pay = paymentId ? u.pays.find((p) => p.id === paymentId) : null;
+    if (paymentId && !pay) fe.paymentId = L("תשלום לא מוכר", "Unknown payment");
+    if (!paymentId && u.pays.length && dr.type !== "tax_invoice") fe.paymentId = L("יש לבחור תשלום", "Choose a payment");
+    const docNo = str(fd, "docNo");
+    if (!docNo) fe.docNo = L("שדה חובה", "Required");
+    const docDate = dateOrNull(fd, "docDate");
+    if (!docDate) fe.docDate = L("תאריך לא תקין", "Invalid date");
+    else if (docDate.getTime() > Date.now() + 86400000) fe.docDate = L("תאריך עתידי", "Date is in the future");
+    const amount = numv(fd, "amount");
+    if (!(amount > 0)) fe.amount = L("סכום חיובי נדרש", "Positive amount required");
+    const file = fileFrom(fd, "file");
+    if (!file) fe.file = L("יש לצרף קובץ", "Attach a file");
+    else if (file.size > 10 * 1024 * 1024) fe.file = L("הקובץ גדול מ־10MB", "File is larger than 10MB");
+    else if (!OK_TYPES.includes(file.type)) fe.file = L("רק PDF, JPG או PNG", "PDF, JPG or PNG only");
+    const month = str(fd, "month"), year = str(fd, "year");
+    if (!/^\d{2}$/.test(month) || !/^\d{4}$/.test(year)) fe.month = L("יש לבחור חודש ושנה", "Choose month and year");
+    if (Object.keys(fe).length) return { ok: false, error: L("יש לתקן את השדות המסומנים", "Fix the highlighted fields"), fieldErrors: fe };
+
+    const saved = await saveUpload(file!, "receipts");
+    const period = `${year}-${month}`;
+    const actor = `${dr.supplier.contactName ?? dr.supplier.name} (${L("ספק", "supplier")})`;
+    let docId: string | null;
+    if (pay) {
+      const res = await recordReceipt({ paymentId: pay.id, docNo, docDate, amount, file: saved, type: dr.type === "tax_invoice" ? "tax_invoice" : "tax_invoice_receipt", uploadedBy: actor });
+      docId = res.docId;
+    } else {
+      const d = await db.document.create({ data: { organizationId: dr.organizationId, code: await nextNumber(dr.organizationId, "DOC"), supplierId: dr.supplierId, type: dr.type, name: saved.name, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, uploadedBy: actor } });
+      docId = d.id;
+    }
+    // this link's own request is fulfilled when it is for this payment / period (or has no payment yet)
+    if (dr.status === "pending" && (!dr.paymentId || dr.paymentId === pay?.id || dr.period === period)) {
+      await db.documentRequest.update({ where: { id: dr.id }, data: { status: "fulfilled", documentId: docId, paymentId: dr.paymentId ?? pay?.id ?? null } });
+    }
+    await audit(null, { orgId: dr.organizationId, actorName: actor, action: "receipt.received", entityType: pay ? "Payment" : "Supplier", entityId: pay?.id ?? dr.supplierId, entityLabel: pay?.number ?? dr.supplier.number, after: { docNo, period, amount, source: "upload-link" }, source: "portal" });
+    if (dr.createdById) await notify([dr.createdById], { kind: "doc", title: `${dr.supplier.name} העלה/תה חשבונית מס / קבלה ${docNo}`, body: pay ? `${pay.number} · ${period}` : period, link: "/receipts" });
+    return { ok: true, data: { docNo, payment: pay?.number ?? "", period } };
+  });
+}

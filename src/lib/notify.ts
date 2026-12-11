@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "./db";
 import { sendMail, appUrl, btn } from "./mail";
+import { postSlack } from "./slack";
 
 export type NotifyKind = "approval" | "exception" | "bank" | "paid" | "doc" | "client" | "contract" | "budget" | "system";
 
@@ -9,6 +10,8 @@ export async function notify(userIds: (string | null | undefined)[], n: { kind: 
   const ids = [...new Set(userIds.filter(Boolean) as string[])];
   if (!ids.length) return;
   const users = await db.user.findMany({ where: { id: { in: ids }, status: "active" }, include: { notifPrefs: true } });
+  // Slack: one post per event to the org channel when any recipient opted in (no-op without a webhook URL)
+  if (users[0] && users.some((u) => u.notifPrefs.find((p) => p.event === n.kind)?.slack)) void postSlack(users[0].organizationId, n).catch(() => {});
   for (const u of users) {
     const pref = u.notifPrefs.find((p) => p.event === n.kind);
     if (!pref || pref.app) await db.notification.create({ data: { userId: u.id, kind: n.kind, title: n.title, body: n.body, link: n.link } });

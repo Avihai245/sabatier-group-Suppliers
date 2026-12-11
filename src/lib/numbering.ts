@@ -28,9 +28,25 @@ export async function nextNumber(orgId: string, kind: Kind) {
     const counters = j<Record<string, number>>(org.counters, {});
     const y = new Date().getFullYear();
     const key = ["PAY", "CON", "BAT"].includes(kind) ? `${kind}-${y}` : kind;
-    const n = (counters[key] ?? 0) + 1;
+    let n = (counters[key] ?? 0) + 1;
+    // Never hand out a number that already exists (seeded rows may predate the counter) — continue after the highest one.
+    const existing = await existingNumbers(tx, orgId, kind);
+    if (existing) {
+      const prefix = FORMAT[kind](0, y).replace(/0+$/, "");
+      n = Math.max(n, 1 + Math.max(0, ...existing.filter((x) => x.startsWith(prefix)).map((x) => Number(x.slice(prefix.length)) || 0)));
+    }
     counters[key] = n;
     await tx.organization.update({ where: { id: orgId }, data: { counters: JSON.stringify(counters) } });
     return FORMAT[kind](n, y);
   });
+}
+
+type Tx = Parameters<Parameters<typeof db.$transaction>[0]>[0];
+async function existingNumbers(tx: Tx, organizationId: string, kind: Kind): Promise<string[] | null> {
+  const w = { where: { organizationId }, select: { number: true } } as const;
+  const rows: { number: string }[] | null =
+    kind === "SUP" ? await tx.supplier.findMany(w) : kind === "PAY" ? await tx.paymentRequest.findMany(w) : kind === "CON" ? await tx.contract.findMany(w)
+      : kind === "BAT" ? await tx.paymentBatch.findMany(w) : kind === "TRN" ? await tx.payment.findMany(w) : kind === "EXC" ? await tx.exception.findMany(w)
+        : kind === "CL" ? await tx.client.findMany(w) : null;
+  return rows ? rows.map((r) => r.number) : null;
 }

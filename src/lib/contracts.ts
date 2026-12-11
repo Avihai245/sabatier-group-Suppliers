@@ -249,7 +249,9 @@ export async function createContractFromTemplate(o: { orgId: string; supplierId:
   for (const s of signers) resolved.push({ ...s, ...(await resolveSigner(s.role, sup, o.orgId, o.createdById)) });
   if (resolved[0].role === "supplier" && !resolved[0].email) throw new Error("לספק אין כתובת אימייל — לא ניתן לשלוח לחתימה · Supplier has no email");
 
-  const number = await nextNumber(o.orgId, "CON");
+  // numbers are per-org sequential; skip any number already taken (e.g. imported / seeded contracts)
+  let number = await nextNumber(o.orgId, "CON");
+  for (let i = 0; i < 500 && (await db.contract.count({ where: { organizationId: o.orgId, number } })); i++) number = await nextNumber(o.orgId, "CON");
   const from = new Date(); from.setHours(0, 0, 0, 0);
   const contract = await db.contract.create({
     data: {
@@ -375,13 +377,14 @@ async function stampFinal(c: Contract & { signatures: Signature[]; supplier: Sup
     try { images.set(s.id, await doc.embedPng(Buffer.from(s.imageData.split(",")[1], "base64"))); } catch { /* skip broken image */ }
   }
 
+  const captions: { page: (typeof pages)[number]; text: string; x: number; y: number }[] = [];
   for (const f of fields) {
     const s = byRole(f.signer);
     const page = pages[Math.min(Math.max(0, f.page), pages.length - 1)];
     if (!page || !s) continue;
     if (generated) {
       // replace our dashed placeholder by a clean signing line
-      page.drawRectangle({ x: f.x, y: f.y, width: f.w, height: f.h, color: rgb(1, 1, 1) });
+      page.drawRectangle({ x: f.x - 1.2, y: f.y - 1.2, width: f.w + 2.4, height: f.h + 2.4, color: rgb(1, 1, 1) });
       page.drawLine({ start: { x: f.x, y: f.y }, end: { x: f.x + f.w, y: f.y }, thickness: 0.6, color: rgb(0.55, 0.6, 0.66) });
     }
     if (f.type === "signature") {
@@ -395,8 +398,8 @@ async function stampFinal(c: Contract & { signatures: Signature[]; supplier: Sup
         const size = fitText(t, bold, f.w - 6, Math.min(16, f.h * 0.6));
         page.drawText(t, { x: f.x + 3, y: f.y + (f.h - size) / 2, size, font: bold, color: rgb(...INK) });
       }
-      const cap = `${dmyhm(s.signedAt)} · ${s.id.slice(-8)}`;
-      page.drawText(cap, { x: f.x + 1, y: f.y - 7, size: 5.5, font: regular, color: rgb(...GRAY) });
+      // drawn after all fields so a neighbouring field's cover cannot hide it
+      captions.push({ page, text: `${dmyhm(s.signedAt)} · ${s.id.slice(-8)}`, x: f.x + 1, y: f.y - 7 });
       continue;
     }
     const value = f.type === "name" ? (s.typedName || s.name)
@@ -410,6 +413,7 @@ async function stampFinal(c: Contract & { signatures: Signature[]; supplier: Sup
     const w = regular.widthOfTextAtSize(t, size);
     page.drawText(t, { x: rtl ? f.x + f.w - w - 3 : f.x + 3, y: f.y + (f.h - size) / 2 + 1, size, font: regular, color: rgb(...INK) });
   }
+  for (const k of captions) k.page.drawText(k.text, { x: k.x, y: k.y, size: 5.5, font: regular, color: rgb(...GRAY) });
 
   // ── audit trail page(s) ──
   const [PW, PH] = A4, M = 50, W = PW - M * 2;
