@@ -1,7 +1,8 @@
 "use client";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import * as Icons from "lucide-react";
+import { Bell } from "lucide-react";
+import { ICONS } from "@/components/iconMap";
 import clsx from "clsx";
 import { useI18n } from "@/i18n/client";
 import { useToast, ActionForm, SubmitButton } from "@/components/ui/client";
@@ -12,7 +13,7 @@ type N = { id: string; kind: string; title: string; body: string | null; link: s
 
 function KindIcon({ kind }: { kind: string }) {
   const ev = NOTIF_EVENTS.find((e) => e.key === kind) ?? NOTIF_EVENTS[NOTIF_EVENTS.length - 1];
-  const C = (Icons as unknown as Record<string, React.ComponentType<{ size?: number; strokeWidth?: number }>>)[ev.icon] ?? Icons.Bell;
+  const C = ICONS[ev.icon] ?? Bell;
   const bg = { ok: "bg-ok-bg text-ok-ink", warn: "bg-warn-bg text-warn-ink", bad: "bg-bad-bg text-bad-ink", info: "bg-accent-100 text-accent" }[ev.tone];
   return <span className={clsx("grid h-9 w-9 shrink-0 place-items-center rounded-[10px]", bg)}><C size={16} strokeWidth={1.6} /></span>;
 }

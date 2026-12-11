@@ -73,6 +73,7 @@ model User {
   notifPrefs    NotificationPref[]
 
   @@unique([organizationId, email])
+  @@index([organizationId])
 }
 
 model Session {
@@ -87,6 +88,7 @@ model Session {
   expiresAt   DateTime
   reauthAt    DateTime? // last re-authentication for sensitive actions
   createdAt   DateTime @default(now())
+  @@index([userId])
 }
 
 model RoleConfig {
@@ -146,6 +148,8 @@ model Supplier {
   recurring    RecurringCommitment[]
 
   @@unique([organizationId, number])
+  @@index([organizationId, status])
+  @@index([ownerId])
 }
 
 model SupplierContact {
@@ -158,6 +162,7 @@ model SupplierContact {
   phone      String?
   isPrimary  Boolean  @default(false)
   notify     Boolean  @default(true)
+  @@index([supplierId])
 }
 
 model BankAccount {
@@ -182,6 +187,7 @@ model BankAccount {
   verifyMethod  String? // JSON {docOk, phoneOk, note}
   documentId    String?
   createdAt     DateTime  @default(now())
+  @@index([supplierId, status])
 }
 
 model Document {
@@ -206,6 +212,11 @@ model Document {
   uploadedBy       String?
   version          Int       @default(1)
   createdAt        DateTime  @default(now())
+  @@index([organizationId, status])
+  @@index([supplierId])
+  @@index([contractId])
+  @@index([paymentRequestId])
+  @@index([clientId])
 }
 
 model DocumentRequest {
@@ -224,6 +235,7 @@ model DocumentRequest {
   documentId  String?
   createdById String?
   createdAt   DateTime  @default(now())
+  @@index([supplierId, status])
 }
 
 model FormTemplate {
@@ -271,6 +283,8 @@ model Invitation {
   submittedAt        DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
+  @@index([organizationId, status])
+  @@index([supplierId])
 }
 
 model ContractTemplate {
@@ -312,6 +326,8 @@ model Contract {
   updatedAt    DateTime  @updatedAt
 
   signatures Signature[]
+  @@index([organizationId, status])
+  @@index([supplierId])
 }
 
 model Signature {
@@ -334,6 +350,8 @@ model Signature {
   otpVerified Boolean   @default(false)
   declineReason String?
   createdAt   DateTime  @default(now())
+  @@index([contractId])
+  @@index([userId, status])
 }
 
 model PaymentRequest {
@@ -377,6 +395,10 @@ model PaymentRequest {
   payments Payment[]
 
   @@unique([organizationId, number])
+  @@index([organizationId, status])
+  @@index([supplierId])
+  @@index([createdById])
+  @@index([batchId])
 }
 
 model ApprovalStep {
@@ -397,6 +419,8 @@ model ApprovalStep {
   escalated     Boolean   @default(false)
   reason        String? // why the step exists (rule name)
   emailToken    String?   @unique // one-time approve-from-email link
+  @@index([requestId])
+  @@index([approverId, decision])
 }
 
 model PaymentBatch {
@@ -413,6 +437,7 @@ model PaymentBatch {
   createdAt     DateTime  @default(now())
 
   payments Payment[]
+  @@index([organizationId, status])
 }
 
 model Payment {
@@ -442,6 +467,9 @@ model Payment {
   receiptReminders Int    @default(0)
   receiptNextAt DateTime?
   createdAt     DateTime  @default(now())
+  @@index([organizationId, status])
+  @@index([requestId])
+  @@index([batchId])
 }
 
 model Exception {
@@ -466,6 +494,9 @@ model Exception {
   closedAt      DateTime?
   closedById    String?
   createdAt     DateTime  @default(now())
+  @@index([organizationId, status])
+  @@index([supplierId])
+  @@index([requestId])
 }
 
 model Message {
@@ -479,6 +510,7 @@ model Message {
   fromSupplier Boolean  @default(false)
   text         String
   createdAt    DateTime @default(now())
+  @@index([organizationId, entityId])
 }
 
 model AuditEvent {
@@ -498,6 +530,7 @@ model AuditEvent {
   createdAt      DateTime @default(now())
 
   @@index([organizationId, createdAt])
+  @@index([entityId])
 }
 
 model Notification {
@@ -510,6 +543,8 @@ model Notification {
   link      String?
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
+
+  @@index([userId, read])
 }
 
 model NotificationPref {
@@ -535,6 +570,7 @@ model EmailOutbox {
   kind      String?
   sentAt    DateTime?
   createdAt DateTime  @default(now())
+  @@index([status])
 }
 
 model AutomationRule {
@@ -566,6 +602,7 @@ model RecurringCommitment {
   startMonth  String // YYYY-MM
   endMonth    String?
   createdAt   DateTime  @default(now())
+  @@index([organizationId])
 }
 
 // ───────────── Clients, partners, media ─────────────
@@ -603,6 +640,8 @@ model Client {
   updatedAt      DateTime  @updatedAt
 
   @@unique([organizationId, number])
+  @@index([organizationId, status])
+  @@index([partnerId])
 }
 
 model ClientField {
@@ -623,6 +662,7 @@ model ClientStatusLog {
   status    String
   byName    String
   createdAt DateTime @default(now())
+  @@index([clientId])
 }
 
 model ClientReminder {
@@ -636,6 +676,7 @@ model ClientReminder {
   kind      String    @default("future_charge") // future_charge | collection | renewal | pricing
   done      Boolean   @default(false)
   createdAt DateTime  @default(now())
+  @@index([clientId])
 }
 
 model CardcomTransaction {
@@ -650,6 +691,7 @@ model CardcomTransaction {
   doc       String?
   note      String?
   createdAt DateTime @default(now())
+  @@index([organizationId, clientId])
 }
 
 model SupplierBudget {
@@ -664,6 +706,8 @@ model SupplierBudget {
   used       Float    @default(0)
   status     String   @default("open") // open | closed
   createdAt  DateTime @default(now())
+  @@index([organizationId, status])
+  @@index([supplierId])
 }
 
 model AdConnection {
@@ -692,6 +736,7 @@ model Campaign {
   how       String? // rule | manual
   live      Boolean  @default(true)
   createdAt DateTime @default(now())
+  @@index([organizationId, clientId])
 }
 
 model AdRule {
@@ -726,6 +771,7 @@ model MediaBudgetLog {
   note      String?
   scope     String   @default("month") // month | onward
   createdAt DateTime @default(now())
+  @@index([clientId])
 }
 
 model MediaMonthClose {
@@ -774,6 +820,7 @@ model WebhookDelivery {
   nextAt     DateTime?
   lastError  String?
   createdAt  DateTime @default(now())
+  @@index([webhookId, status])
 }
 
 model IntegrationLog {
@@ -801,6 +848,7 @@ model PortalSession {
   supplierId String
   expiresAt  DateTime
   createdAt  DateTime @default(now())
+  @@index([supplierId])
 }
 
 model PortalOtp {

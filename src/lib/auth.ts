@@ -2,6 +2,7 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { db, j } from "./db";
@@ -81,8 +82,9 @@ async function loadRoleConfig(orgId: string, role: Role) {
   };
 }
 
-/** Current session context or null (no redirect). */
-export async function getCtx(): Promise<Ctx | null> {
+/** Current session context or null (no redirect). Memoized per request, so the layout and the page share one lookup. */
+export const getCtx = cache(loadCtx);
+async function loadCtx(): Promise<Ctx | null> {
   const c = await cookies();
   const t = c.get(SESSION_COOKIE)?.value;
   if (!t) return null;

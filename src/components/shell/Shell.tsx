@@ -3,7 +3,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import clsx from "clsx";
-import * as Icons from "lucide-react";
+import { Menu, Sparkles, Bell, Languages, SunMoon, UserCog, LogOut, Search as SearchIcon, Circle } from "lucide-react";
+import { ICONS } from "@/components/iconMap";
 import type { NavGroup, NavItem } from "./nav";
 import { useI18n } from "@/i18n/client";
 import { setLang, setTheme, logout, viewAs } from "@/app/actions/prefs";
@@ -21,7 +22,7 @@ type Props = {
 };
 
 function Icon({ name, className }: { name: string; className?: string }) {
-  const C = (Icons as unknown as Record<string, React.ComponentType<{ className?: string; strokeWidth?: number; size?: number }>>)[name] ?? Icons.Circle;
+  const C = ICONS[name] ?? Circle;
   return <C className={className} strokeWidth={1.6} size={17} />;
 }
 
@@ -82,7 +83,7 @@ export function Shell({ groups, bottom, counts, user, org, roles, canAi, childre
       )}
       <div className="lg:ps-[248px]">
         <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line px-3 backdrop-blur-md sm:px-5" style={{ background: "color-mix(in srgb, var(--canvas) 82%, transparent)" }}>
-          <button className="btn btn-ghost btn-icon lg:hidden" onClick={() => setOpen(true)} aria-label="menu"><Icons.Menu size={18} strokeWidth={1.6} /></button>
+          <button className="btn btn-ghost btn-icon lg:hidden" onClick={() => setOpen(true)} aria-label="menu"><Menu size={18} strokeWidth={1.6} /></button>
           <Search />
           <div className="flex-1" />
           {user.realRole === "admin" && user.role !== "admin" && (
@@ -90,13 +91,13 @@ export function Shell({ groups, bottom, counts, user, org, roles, canAi, childre
           )}
           {canAi && (
             <button className="btn btn-ghost btn-sm hidden sm:inline-flex" onClick={() => setChat(true)}>
-              <Icons.Sparkles size={15} strokeWidth={1.6} className="text-accent" /> {L("שאל את Payrail", "Ask Payrail")}
+              <Sparkles size={15} strokeWidth={1.6} className="text-accent" /> {L("שאל את Payrail", "Ask Payrail")}
             </button>
           )}
           <LangToggle />
           <ThemeToggle />
           <Link href="/notifications" className="btn btn-ghost btn-icon relative" aria-label={L("התראות", "Notifications")}>
-            <Icons.Bell size={17} strokeWidth={1.6} />
+            <Bell size={17} strokeWidth={1.6} />
             {counts.unread > 0 && <span className="num absolute -top-0.5 end-0.5 min-w-[17px] rounded-full bg-bad px-1 text-center text-[10px] leading-[17px] text-white">{counts.unread}</span>}
           </Link>
           <UserMenu user={user} roles={roles} />
@@ -126,7 +127,7 @@ function LangToggle() {
   const [p, start] = useTransition();
   return (
     <button className="btn btn-ghost btn-sm" disabled={p} aria-label="language" onClick={() => start(async () => { await setLang(locale === "en" ? "he" : "en"); router.refresh(); })}>
-      <Icons.Languages size={15} strokeWidth={1.6} /> {locale === "en" ? "עב" : "EN"}
+      <Languages size={15} strokeWidth={1.6} /> {locale === "en" ? "עב" : "EN"}
     </button>
   );
 }
@@ -141,7 +142,7 @@ function ThemeToggle() {
       document.documentElement.dataset.theme = next;
       await setTheme(next); router.refresh();
     })}>
-      <Icons.SunMoon size={17} strokeWidth={1.6} />
+      <SunMoon size={17} strokeWidth={1.6} />
     </button>
   );
 }
@@ -172,7 +173,7 @@ function UserMenu({ user, roles }: { user: Props["user"]; roles: Props["roles"] 
             <div className="ltr text-[12px] text-ink-3">{user.email}</div>
           </div>
           <div className="my-1 border-t border-line" />
-          <Link href="/settings/profile" className="flex h-9 items-center gap-2 rounded-lg px-2.5 text-[13.5px] hover:bg-fill"><Icons.UserCog size={16} strokeWidth={1.6} />{L("פרופיל ואבטחה (MFA)", "Profile & security (MFA)")}</Link>
+          <Link href="/settings/profile" className="flex h-9 items-center gap-2 rounded-lg px-2.5 text-[13.5px] hover:bg-fill"><UserCog size={16} strokeWidth={1.6} />{L("פרופיל ואבטחה (MFA)", "Profile & security (MFA)")}</Link>
           {user.realRole === "admin" && (
             <div className="px-2.5 py-2">
               <div className="lbl">{L("צפייה בתור תפקיד", "View as role")}</div>
@@ -182,7 +183,7 @@ function UserMenu({ user, roles }: { user: Props["user"]; roles: Props["roles"] 
             </div>
           )}
           <div className="my-1 border-t border-line" />
-          <form action={logout}><button className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-[13.5px] text-bad-ink hover:bg-fill"><Icons.LogOut size={16} strokeWidth={1.6} />{L("יציאה", "Sign out")}</button></form>
+          <form action={logout}><button className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-[13.5px] text-bad-ink hover:bg-fill"><LogOut size={16} strokeWidth={1.6} />{L("יציאה", "Sign out")}</button></form>
         </div>
       )}
     </div>
@@ -214,7 +215,7 @@ function Search() {
   const go = (h: Hit) => { setQ(""); setHits([]); inputRef.current?.blur(); router.push(h.href); };
   return (
     <div className="relative w-full max-w-[420px]">
-      <Icons.Search size={15} strokeWidth={1.6} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink-3" />
+      <SearchIcon size={15} strokeWidth={1.6} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink-3" />
       <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setFocus(true)} onBlur={() => setTimeout(() => setFocus(false), 150)}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") { e.preventDefault(); setIdx((i) => Math.min(i + 1, hits.length - 1)); }

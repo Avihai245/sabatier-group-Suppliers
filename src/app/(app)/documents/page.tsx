@@ -35,7 +35,13 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
     db.auditEvent.findFirst({ where: { organizationId: O, action: "documents.scan" }, orderBy: { createdAt: "desc" } }),
   ]);
   const supById = new Map(suppliers.map((s) => [s.id, s]));
-  const lastNotice = (supId: string, type: string) => notices.filter((n) => n.supplierId === supId && n.type === type).reduce<Date | null>((m, n) => { const d = n.lastReminderAt ?? n.createdAt; return !m || d > m ? d : m; }, null);
+  // Latest reminder per supplier+type, built once (was a filter over all notices for every row).
+  const noticeMap = new Map<string, Date>();
+  for (const n of notices) {
+    const k = `${n.supplierId}:${n.type}`; const d = n.lastReminderAt ?? n.createdAt; const m = noticeMap.get(k);
+    if (!m || d > m) noticeMap.set(k, d);
+  }
+  const lastNotice = (supId: string, type: string) => noticeMap.get(`${supId}:${type}`) ?? null;
 
   const rows: Row[] = [];
   for (const d of latestPerType(docs)) {
@@ -44,9 +50,10 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
     const status = validityStatus(d, rules.lead);
     rows.push({ key: d.id, supplierId: s.id, supplierName: s.name, supplierNumber: s.number, supplierStatus: s.status, type: d.type, name: d.name, required: d.required, validUntil: d.validUntil, left: daysLeft(d.validUntil), status, docId: d.id, version: d.version, lastNotice: lastNotice(s.id, d.type), blocking: d.required && status === "expired" });
   }
+  const present = new Set(rows.filter((r) => r.status !== "rejected").map((r) => `${r.supplierId}:${r.type}`));
   for (const s of suppliers.filter((x) => ["active", "hold", "signature"].includes(x.status))) {
     for (const t of reqTypes[s.entityType ?? ""] ?? []) {
-      if (rows.some((r) => r.supplierId === s.id && r.type === t && r.status !== "rejected")) continue;
+      if (present.has(`${s.id}:${t}`)) continue;
       rows.push({ key: `${s.id}:${t}`, supplierId: s.id, supplierName: s.name, supplierNumber: s.number, supplierStatus: s.status, type: t, name: pair(DOC_TYPES, t, locale), required: true, validUntil: null, left: null, status: "missing", docId: null, version: 0, lastNotice: lastNotice(s.id, t), blocking: true });
     }
   }
