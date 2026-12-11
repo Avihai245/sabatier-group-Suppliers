@@ -20,7 +20,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!lines.length) return new NextResponse(type === "swift" ? "no USD transfers in this batch" : "no ILS transfers in this batch", { status: 404 });
   const missing = lines.filter((l) => !l.account);
   if (missing.length) return new NextResponse(`missing verified bank account: ${missing.map((m) => m.requestNumber).join(", ")}`, { status: 409 });
-  const text = type === "swift" ? swiftText(head(ctx, full, true), lines) : masavText(head(ctx, full), lines);
+  const text = type === "swift" ? swiftText(head(ctx, full, true, "USD"), lines) : masavText(head(ctx, full, false, "ILS"), lines);
   if (preview) return new NextResponse(text, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   if (full.b.status === "draft" || full.b.status === "exported") {
     await db.paymentBatch.update({ where: { id: full.b.id }, data: { status: full.b.status === "draft" ? "exported" : full.b.status, exportedAt: new Date() } });

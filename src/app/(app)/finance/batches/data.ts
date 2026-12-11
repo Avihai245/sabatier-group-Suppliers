@@ -27,6 +27,8 @@ export function bankLines(full: NonNullable<Awaited<ReturnType<typeof loadBatchF
   });
 }
 
-export function head(ctx: Ctx, full: NonNullable<Awaited<ReturnType<typeof loadBatchFull>>>, latin = false): BatchHead {
-  return { number: full.b.number, name: full.b.name, executeDate: full.b.executeDate, orgName: latin ? ctx.org.nameEn || ctx.org.name : ctx.org.name, orgLegalId: ctx.org.legalId, source: full.source };
+export function head(ctx: Ctx, full: NonNullable<Awaited<ReturnType<typeof loadBatchFull>>>, latin = false, currency = "ILS"): BatchHead {
+  // Each file is debited from a source account in its own currency: the batch's chosen account if it matches, else the org's first one in that currency.
+  const source = full.source?.currency === currency ? full.source : (full.accounts.find((a) => a.currency === currency) ?? full.source);
+  return { number: full.b.number, name: full.b.name, executeDate: full.b.executeDate, orgName: latin ? ctx.org.nameEn || ctx.org.name : ctx.org.name, orgLegalId: ctx.org.legalId, source };
 }

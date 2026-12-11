@@ -56,11 +56,18 @@ export function visual(text: string) {
       runs.push({ rtl: false, s: ch });
     } else last.s += ch;
   }
-  // neutrals at the end of an LTR run that precede Hebrew belong to the RTL flow
+  // neutrals at the end of an LTR run that precede Hebrew (or end the line) belong to the RTL flow,
+  // e.g. the full stop in "עד 11.12.2027." must sit to the left of the date
+  if (runs.length && !runs[runs.length - 1].rtl) runs.push({ rtl: true, s: "" });
   for (let i = 0; i < runs.length - 1; i++) {
     if (!runs[i].rtl && runs[i + 1].rtl) {
-      const m = runs[i].s.match(/[^A-Za-z0-9@.%/:-]+$/);
+      const m = runs[i].s.match(/[^A-Za-z0-9@%/-]+$/);
       if (m) { runs[i].s = runs[i].s.slice(0, -m[0].length); runs[i + 1].s = m[0] + runs[i + 1].s; }
+    }
+    // a currency sign directly before a number stays attached to it ("₪8,500")
+    if (runs[i].rtl && !runs[i + 1].rtl && /^[0-9]/.test(runs[i + 1].s)) {
+      const m = runs[i].s.match(/[₪$€£]$/);
+      if (m) { runs[i].s = runs[i].s.slice(0, -1); runs[i + 1].s = m[0] + runs[i + 1].s; }
     }
   }
   const mirror: Record<string, string> = { "(": ")", ")": "(", "[": "]", "]": "[", "<": ">", ">": "<", "«": "»", "»": "«" };
