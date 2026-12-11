@@ -54,14 +54,19 @@ const STEP_STATUS: Record<string, string> = { manager: "manager", legal: "manage
 const KIND_ROLE: Record<string, string> = { manager: "dept", finance: "finmgr", cfo: "cfo", ceo: "ceo", legal: "legal" };
 
 /** Find the approver for a step: department manager by department, else by role; vacation → delegate. */
-async function resolveApprover(orgId: string, kind: string, department: string | null) {
+async function resolveApprover(orgId: string, kind: string, department: string | null, excludeId?: string | null) {
   const role = KIND_ROLE[kind] ?? kind;
-  const users = await db.user.findMany({ where: { organizationId: orgId, role, status: "active" }, orderBy: { createdAt: "asc" } });
+  // The person who entered the request never approves it (segregation of duties): pick a colleague in the same role,
+  // else the role above (dept → finance manager → CFO), else an admin.
+  const ok = (x: User) => x.id !== excludeId;
+  const users = (await db.user.findMany({ where: { organizationId: orgId, role, status: "active" }, orderBy: { createdAt: "asc" } })).filter(ok);
   let u: User | undefined = users.find((x) => department && j<string[]>(x.departments, []).includes(department)) ?? users[0];
-  if (!u) u = (await db.user.findFirst({ where: { organizationId: orgId, role: "admin", status: "active" } })) ?? undefined;
+  const above: Record<string, string> = { dept: "finmgr", finmgr: "cfo", cfo: "ceo" };
+  if (!u && above[role]) u = (await db.user.findMany({ where: { organizationId: orgId, role: above[role], status: "active" }, orderBy: { createdAt: "asc" } })).find(ok);
+  if (!u) u = (await db.user.findMany({ where: { organizationId: orgId, role: "admin", status: "active" }, orderBy: { createdAt: "asc" } })).find(ok);
   if (u?.awayUntil && u.awayUntil > new Date() && u.delegateId) {
     const d = await db.user.findUnique({ where: { id: u.delegateId } });
-    if (d && d.status === "active") return { user: d, note: `delegate:${u.name}` };
+    if (d && d.status === "active" && d.id !== excludeId) return { user: d, note: `delegate:${u.name}` };
   }
   return { user: u ?? null, note: null as string | null };
 }
@@ -94,7 +99,7 @@ export async function buildChain(requestId: string) {
   await db.approvalStep.deleteMany({ where: { requestId } });
   let i = 0;
   for (const p of plan) {
-    const { user, note } = await resolveApprover(r.organizationId, p.kind, r.department);
+    const { user, note } = await resolveApprover(r.organizationId, p.kind, r.department, r.createdById);
     // approval limit: if the approver cannot approve this amount, escalate by adding CFO
     if (p.kind === "manager" && user?.approvalLimit != null && Number(facts.total_amount) > user.approvalLimit && !plan.some((x) => x.kind === "cfo")) {
       plan.push({ kind: "cfo", reason: "approval_limit" });
@@ -152,6 +157,9 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   const eligible = isAdmin || mayDecideStep(step, actor, role, r.department);
   if (!eligible) throw new Error("השלב הנוכחי אינו בסמכותך · This step is not assigned to you");
   if (ctx && !ctx.actions.approve && !isAdmin) throw new Error("אין הרשאת אישור · Missing approve permission");
+  // Segregation of duties: whoever entered a request on the supplier's behalf may not approve it (admin override aside).
+  if (decision === "approved" && r.createdById && r.createdById === actor.id && !(isAdmin && opts.override))
+    throw new Error("לא ניתן לאשר דרישה שהזנת בעצמך · You can't approve a request you entered");
   if ((decision === "rejected" || decision === "changes") && !comment.trim()) throw new Error("נימוק נדרש · A reason is required");
 
   const ils = r.currency === "USD" ? r.total * r.organization.usdRate : r.total;
@@ -208,14 +216,14 @@ export async function tellSupplier(requestId: string, subject: string, body: str
   if (r.supplier.email) await sendMail(r.organizationId, r.supplier.email, subject, `<p>${body}</p>${btn(appUrl("/portal"), "לפורטל הספקים · Supplier portal")}`, "supplier");
 }
 
-/** Budget usage is consumed on submission and released if the request is rejected / returned / cancelled. */
+/** Budget usage is consumed on submission and released if the request is rejected / returned / cancelled (credit notes never consume). */
 export async function consumeBudget(requestId: string) {
   const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId } });
-  if (r.budgetId) await db.supplierBudget.update({ where: { id: r.budgetId }, data: { used: { increment: r.amountBeforeVat } } });
+  if (r.budgetId && r.kind !== "credit") await db.supplierBudget.update({ where: { id: r.budgetId }, data: { used: { increment: r.amountBeforeVat } } });
 }
 export async function releaseBudget(requestId: string) {
   const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId } });
-  if (r.budgetId) {
+  if (r.budgetId && r.kind !== "credit") {
     const b = await db.supplierBudget.findUnique({ where: { id: r.budgetId } });
     if (b) await db.supplierBudget.update({ where: { id: b.id }, data: { used: Math.max(0, b.used - r.amountBeforeVat) } });
   }

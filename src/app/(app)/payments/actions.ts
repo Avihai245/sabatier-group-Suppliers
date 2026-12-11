@@ -82,6 +82,8 @@ export async function bulkApproveAction(_: ActionResult, fd: FormData): Promise<
 export async function messageAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
   return act(async (L) => {
     const ctx = await requireAction(null);
+    // read-only roles (viewer) see the thread but do not write to the supplier or the team
+    if (!(["payments", "approvals", "finance"] as const).some((x) => ctx.screens[x] === "full")) throw new Error(L("אין הרשאה לשלוח הודעות", "You can't send messages"));
     const r = await loadReq(ctx.org.id, str(fd, "id"));
     const channel = str(fd, "channel") === "supplier" ? "supplier" : "internal";
     const text = str(fd, "text");
@@ -103,6 +105,7 @@ export async function messageAction(_: ActionResult, fd: FormData): Promise<Acti
 export async function remindAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
   return act(async (L) => {
     const ctx = await requireAction(null);
+    if (!(["payments", "approvals", "finance"] as const).some((x) => ctx.screens[x] === "full")) throw new Error(L("אין הרשאה", "Permission denied"));
     const r = await loadReq(ctx.org.id, str(fd, "id"));
     const step = await currentStep(r.id);
     if (!step?.approverId) return { ok: false, error: L("אין מאשר משויך לשלב הנוכחי", "No approver assigned to the current step") };

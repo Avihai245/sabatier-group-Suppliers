@@ -2,6 +2,7 @@
 import "server-only";
 import { db, j } from "../db";
 import { addMonths } from "../format";
+import { SUPPLIER_STATUS, label } from "../status";
 
 export type Flag = { code: string; severity: "block" | "warn"; he: string; en: string; ref?: string };
 
@@ -32,7 +33,7 @@ export async function validateRequest(i: ValidateInput): Promise<Flag[]> {
 
   // 1 · supplier must be active
   if (sup.status !== "active")
-    flags.push({ code: "supplier_inactive", severity: "block", he: `הספק אינו פעיל (${sup.status}). פנו לאיש הקשר בחברה.`, en: `Supplier is not active (${sup.status}). Contact your company representative.` });
+    flags.push({ code: "supplier_inactive", severity: "block", he: `הספק אינו פעיל (${label(SUPPLIER_STATUS, sup.status, "he")}). פנו לאיש הקשר בחברה.`, en: `Supplier is not active (${label(SUPPLIER_STATUS, sup.status, "en")}). Contact your company representative.` });
 
   // 2 · duplicate invoice number for the same supplier
   const dupInv = await db.paymentRequest.findFirst({ where: { supplierId: sup.id, invoiceNumber: i.invoiceNumber.trim(), status: { notIn: EXCLUDED }, kind: "invoice", ...notThis } });
@@ -95,8 +96,8 @@ export async function validateRequest(i: ValidateInput): Promise<Flag[]> {
   const recent = sup.bankAccounts.find((b) => b.status === "active" && b.verifiedAt && Date.now() - b.verifiedAt.getTime() < 30 * 86400000 && sup.bankAccounts.some((x) => x.status === "history"));
   if (recent) flags.push({ code: "bank_recent", severity: "warn", he: "חשבון הבנק שונה ב־30 הימים האחרונים", en: "Bank account changed in the last 30 days" });
 
-  // 11 · same amount + supplier + month as another request
-  const twin = await db.paymentRequest.findFirst({ where: { supplierId: sup.id, total: i.total, billingMonth: i.billingMonth, status: { notIn: EXCLUDED }, ...notThis, NOT: { invoiceNumber: i.invoiceNumber.trim() } } });
+  // 11 · same amount + supplier + month as another invoice (a credit note of the same amount is not a twin)
+  const twin = await db.paymentRequest.findFirst({ where: { supplierId: sup.id, total: i.total, billingMonth: i.billingMonth, status: { notIn: EXCLUDED }, kind: "invoice", ...notThis, NOT: { invoiceNumber: i.invoiceNumber.trim() } } });
   if (twin) flags.push({ code: "twin", severity: "warn", he: `סכום וחודש זהים לדרישה ${twin.number}`, en: `Same amount and month as ${twin.number}`, ref: twin.id });
 
   // 12 · budget control (submission only against an open project budget, up to its remaining balance)

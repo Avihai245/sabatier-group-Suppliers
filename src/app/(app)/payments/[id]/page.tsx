@@ -106,7 +106,10 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const step = r.steps.find((x) => x.decision === "pending");
   const inApproval = ["manager", "finance"].includes(r.status) && !!step;
   const isAdmin = ctx.role === "admin";
-  const eligible = inApproval && (isAdmin || mayDecideStep(step!, ctx.user, ctx.role, r.department)) && (can(ctx, "approve") || isAdmin);
+  // read-only roles (viewer) see the request but don't message the supplier or nudge approvers
+  const mayNudge = canEdit(ctx, "payments") || canEdit(ctx, "approvals") || canEdit(ctx, "finance");
+  const ownEntry = !!r.createdById && r.createdById === ctx.user.id;
+  const eligible = inApproval && !(ownEntry && !isAdmin) && (isAdmin || mayDecideStep(step!, ctx.user, ctx.role, r.department)) && (can(ctx, "approve") || isAdmin);
   const limitHit = eligible && !isAdmin && ctx.approvalLimit != null && ctx.approvalLimit > 0 && me > ctx.approvalLimit;
   const blockNote = [...stored.filter((f) => f.severity === "block"), ...liveBlocks].map((f) => (locale === "en" ? f.en : f.he)).join(" · ");
   const canPay = canEdit(ctx, "finance") && (can(ctx, "pay") || ctx.realRole === "admin");
@@ -193,7 +196,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
           </Card>
 
           <Card title={L("תקשורת", "Communication")}>
-            <Thread id={r.id} supplierName={s.name} canWrite={canView(ctx, "payments")} messages={messages.map((m) => ({ id: m.id, channel: m.channel, who: m.authorName, initials: initials(m.authorName), role: m.fromSupplier ? L("ספק", "Supplier") : userRole(m.authorUserId), when: ago(m.createdAt, locale), text: m.text, fromSupplier: m.fromSupplier }))} />
+            <Thread id={r.id} supplierName={s.name} canWrite={mayNudge} messages={messages.map((m) => ({ id: m.id, channel: m.channel, who: m.authorName, initials: initials(m.authorName), role: m.fromSupplier ? L("ספק", "Supplier") : userRole(m.authorUserId), when: ago(m.createdAt, locale), text: m.text, fromSupplier: m.fromSupplier }))} />
           </Card>
         </div>
 
@@ -219,8 +222,10 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
             ) : inApproval ? (
               <div className="space-y-3 text-[13.5px]">
                 <div className="flex items-center gap-3"><Avatar name={step!.approverName ?? "?"} /><div><div className="font-medium">{L("ממתין ל", "Waiting on ")}{step!.approverName ?? userRole(null)}</div><div className="text-[12.5px] text-ink-3">{stepTitle[step!.kind] ?? step!.kind}{step!.slaDueAt && <> · SLA {date(step!.slaDueAt)}{step!.slaDueAt < new Date() && <span className="text-bad-ink"> · {L("חריגת SLA", "SLA breached")}</span>}</>}</div></div></div>
-                <div className="text-ink-2">{L("השלב הנוכחי אינו בסמכותך. אפשר לשלוח תזכורת למאשר.", "The current step isn't yours. You can send the approver a reminder.")}</div>
-                <ActionButton action={remindAction} fields={{ id: r.id }}>{L("שליחת תזכורת", "Send reminder")}</ActionButton>
+                {mayNudge ? <>
+                  <div className="text-ink-2">{L("השלב הנוכחי אינו בסמכותך. אפשר לשלוח תזכורת למאשר.", "The current step isn't yours. You can send the approver a reminder.")}</div>
+                  <ActionButton action={remindAction} fields={{ id: r.id }}>{L("שליחת תזכורת", "Send reminder")}</ActionButton>
+                </> : <div className="text-ink-2">{L("השלב הנוכחי אינו בסמכותך.", "The current step isn't yours.")}</div>}
               </div>
             ) : r.status === "changes" ? (
               <div className="space-y-2 text-[13.5px] text-ink-2">
@@ -243,7 +248,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
                       : <div className="flex flex-wrap gap-2"><PayButton ids={[r.id]} title={r.number} supplier={s.name} sum={money(remaining, r.currency)} remaining={remaining} currency={r.currency} size="lg" />{r.status === "scheduled" && <FailButton id={r.id} number={r.number} />}</div>
                 )}
                 {r.status === "failed" && canPay && <ActionButton action={retryAction} fields={{ id: r.id }} variant="primary">{L("החזרה לתור התשלום", "Re-queue for payment")}</ActionButton>}
-                <ButtonLink href="/finance" size="sm" variant="ghost">{L("פתיחה בחדר הכספים", "Open in finance")}</ButtonLink>
+                {canView(ctx, "finance") && <ButtonLink href="/finance" size="sm" variant="ghost">{L("פתיחה בחדר הכספים", "Open in finance")}</ButtonLink>}
               </div>
             ) : (
               <div className="text-[13.5px] text-ink-2">{r.status === "paid" ? L(`שולמה ב־${date(r.paidAt)}. אין פעולה נדרשת.`, `Paid on ${date(r.paidAt)}. No action needed.`) : L("אין פעולה נדרשת ממך.", "No action needed from you.")}</div>

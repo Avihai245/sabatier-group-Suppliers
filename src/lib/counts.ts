@@ -13,7 +13,7 @@ export async function navCounts(ctx: Ctx) {
     db.contract.count({ where: { organizationId: org, status: { in: ["pending_company", "pending_supplier"] } } }),
     db.document.count({ where: { organizationId: org, required: true, validUntil: { lte: soon } } }),
     db.paymentRequest.count({ where: { organizationId: org, status: { in: ["submitted", "review", "manager", "finance", "changes", "exception"] } } }),
-    db.paymentRequest.count({ where: { organizationId: org, status: { in: ["approved", "scheduled", "failed"] } } }),
+    db.paymentRequest.count({ where: { organizationId: org, kind: "invoice", status: { in: ["approved", "scheduled", "failed"] } } }),
     db.payment.count({ where: { organizationId: org, status: "paid", receiptStatus: "missing" } }),
     db.campaign.count({ where: { organizationId: org, clientId: null } }),
     db.notification.count({ where: { userId: ctx.user.id, read: false } }),

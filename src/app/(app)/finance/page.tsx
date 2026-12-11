@@ -22,7 +22,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const endToday = new Date(startToday.getTime() + 86400000);
   const monthStart = new Date(startToday.getFullYear(), startToday.getMonth(), 1);
   const reqs = await db.paymentRequest.findMany({
-    where: { organizationId: O, OR: [{ status: { in: ["finance", "approved", "scheduled", "failed"] } }, { status: "paid", paidAt: { gte: monthStart } }] },
+    // an approved credit note is not paid out — it waits to be offset against an invoice on the request screen
+    where: { organizationId: O, OR: [{ status: "finance" }, { kind: "invoice", status: { in: ["approved", "scheduled", "failed"] } }, { kind: "invoice", status: "paid", paidAt: { gte: monthStart } }] },
     include: { supplier: { include: { bankAccounts: { where: { status: "active" } } } }, steps: { where: { decision: "approved" }, select: { decidedById: true } }, payments: { where: { status: "planned" }, include: { batch: true } } },
     orderBy: [{ dueDate: "asc" }],
   });

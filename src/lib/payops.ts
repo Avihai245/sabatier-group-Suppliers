@@ -80,6 +80,7 @@ export async function markPaidCore(ctx: Ctx, requestId: string, i: PayInput) {
   const r = await db.paymentRequest.findFirst({ where: { id: requestId, organizationId: ctx.org.id }, include: { supplier: true } });
   if (!r) throw new Error("הדרישה לא נמצאה · Request not found");
   if (!["approved", "scheduled"].includes(r.status)) throw new Error(`לא ניתן לסמן כשולם בסטטוס זה (${r.status}) · Cannot mark paid in this status`);
+  if (r.kind === "credit") throw new Error("חשבונית זיכוי אינה משולמת — יש לקזז אותה מול דרישה פתוחה · A credit note is not paid out — offset it against an open request");
   await assertSeparation(r.id, ctx.user.id);
   const blockers = await paymentBlockers(r.id);
   if (blockers.length) throw new Error(`לא ניתן לשלם: ${blockers.map((b) => b.he).join(", ")} · Cannot pay: ${blockers.map((b) => b.en).join(", ")}`);

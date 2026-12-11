@@ -98,7 +98,8 @@ export default async function SupplierProfile({ params, searchParams }: { params
       blocked: s.status === "blocked" && to === "active" && ctx.role !== "admin" ? L("מנהל מערכת בלבד", "Admin only") : undefined,
     }))
     : [];
-  const canRequest = s.status === "active";
+  const mayRequest = canEdit(ctx, "payments");
+  const canRequest = s.status === "active" && mayRequest;
   const onboardingOpen = inv && ["invited", "onboarding", "missing", "expired"].includes(s.status) && !["approved", "cancelled"].includes(inv.status);
 
   // ───── review panel ─────
@@ -171,7 +172,7 @@ export default async function SupplierProfile({ params, searchParams }: { params
             {onboardingOpen && can(ctx, "invite") && edit && <ActionButton action={resendInvitationAction} fields={{ id: inv!.id }} size="sm">{L("שליחת ההזמנה שוב", "Resend invitation")}</ActionButton>}
             <StatusButtons id={s.id} options={statusOpts} />
             {canRequest ? <ButtonLink href={`/payments/new?supplier=${s.id}`} size="sm" variant="primary">{L("דרישת תשלום בשם הספק", "Payment request on behalf")}</ButtonLink>
-              : <span className="inline-flex items-center gap-1.5"><button className="btn btn-sm" disabled>{L("דרישת תשלום", "Payment request")}</button><span className="text-[12px] text-ink-3">{L("רק לספק פעיל", "Active suppliers only")}</span></span>}
+              : mayRequest && <span className="inline-flex items-center gap-1.5"><button className="btn btn-sm" disabled>{L("דרישת תשלום", "Payment request")}</button><span className="text-[12px] text-ink-3">{L("רק לספק פעיל", "Active suppliers only")}</span></span>}
           </>
         }
       />

@@ -64,10 +64,12 @@ export async function submitPaymentRequest(i: RequestInput, ctx: Ctx | null): Pr
   if (i.file) saved = await saveUpload(i.file, "invoices");
   const fileHash = saved?.sha256 ?? i.fileHash ?? null;
 
-  const flags = await validateRequest({
+  let flags = await validateRequest({
     orgId: i.orgId, supplierId: sup.id, invoiceNumber: i.invoiceNumber, billingMonth: i.billingMonth,
     amountBeforeVat: i.amountBeforeVat, vatAmount: vat, total, currency, fileHash, budgetId: i.budgetId,
   });
+  // a credit note gives money back: budget control does not apply to it
+  if (i.kind === "credit") flags = flags.filter((f) => !f.code.startsWith("budget"));
   if (hasBlock(flags)) {
     const dupFile = flags.find((f) => f.code === "duplicate_file");
     if (dupFile) await openException({ orgId: i.orgId, type: "duplicate_file", severity: "high", title: `ניסיון הגשה חוזרת של קובץ · ${sup.name}`, titleEn: `Repeat file submission attempt · ${sup.name}`, detail: dupFile.he, detailEn: dupFile.en, supplierId: sup.id, requestId: dupFile.ref, amount: total, currency });

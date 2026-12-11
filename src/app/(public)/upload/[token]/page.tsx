@@ -25,6 +25,8 @@ export default async function SupplierUpload({ params }: { params: Promise<{ tok
   const linked = dr.paymentId ? pays.find((p) => p.id === dr.paymentId) : null;
   const preselect = (linked && linked.receiptStatus === "missing" ? linked : missing.find((p) => p.request.billingMonth === dr.period) ?? missing[0])?.id ?? "";
   const docType = pair(DOC_TYPES, dr.type, locale);
+  // requested from the request screen before any payment: no payment to pick, and no "you were paid" wording
+  const beforePay = dr.type === "tax_invoice" && !dr.paymentId;
   return (
     <div className="mx-auto min-h-screen max-w-md px-4 pb-12 pt-6">
       <header className="mb-5 flex items-center gap-3">
@@ -35,8 +37,10 @@ export default async function SupplierUpload({ params }: { params: Promise<{ tok
       </header>
       <UploadForm
         token={token} open={u.open} supplierName={dr.supplier.name} orgName={orgName} docType={docType}
-        intro={L(`קיבלת תשלום מ${orgName}. להשלמת הרישום בהנהלת החשבונות נדרשת ${docType} עבור התשלום ועבור חודש החיוב.`, `You received a payment from ${orgName}. To complete the accounting record we need a ${docType.toLowerCase()} for the payment and billing month.`)}
-        payments={pays.map((p) => ({ id: p.id, label: `${p.number} · ${date(p.paidAt)} · ${money(p.amount, p.currency)} · ${monthLabel(p.request.billingMonth, locale)}${p.receiptStatus === "received" ? ` · ${L("התקבל", "received")}` : ""}`, received: p.receiptStatus === "received", amount: p.amount, month: p.request.billingMonth }))}
+        intro={beforePay
+          ? L(`${orgName} מבקשת ${docType} עבור דרישת התשלום ${dr.note ?? ""} (חודש חיוב ${monthLabel(dr.period ?? "", "he")}). המסמך נדרש לפני ביצוע התשלום.`, `${orgName} asks for a ${docType.toLowerCase()} for payment request ${dr.note ?? ""} (billing month ${monthLabel(dr.period ?? "", "en")}). It is needed before the payment is made.`)
+          : L(`קיבלת תשלום מ${orgName}. להשלמת הרישום בהנהלת החשבונות נדרשת ${docType} עבור התשלום ועבור חודש החיוב.`, `You received a payment from ${orgName}. To complete the accounting record we need a ${docType.toLowerCase()} for the payment and billing month.`)}
+        payments={(beforePay ? [] : pays).map((p) => ({ id: p.id, label: `${p.number} · ${date(p.paidAt)} · ${money(p.amount, p.currency)} · ${monthLabel(p.request.billingMonth, locale)}${p.receiptStatus === "received" ? ` · ${L("התקבל", "received")}` : ""}`, received: p.receiptStatus === "received", amount: p.amount, month: p.request.billingMonth }))}
         preselect={preselect} month={pm} year={py}
       />
       <div className="mt-6 text-center text-[12px] text-ink-3">{L("המסמך נשמר בתיק הספק ומקושר אוטומטית לתשלום ולחודש החיוב", "The document is filed with the supplier and linked automatically to the payment and billing month")}</div>

@@ -8,7 +8,7 @@ import { sendMail } from "./mail";
 export async function sendOtp(orgId: string, email: string, purpose: "login" | "sign" | "invite", opts: { supplierId?: string; refId?: string } = {}) {
   const code = String(crypto.randomInt(100000, 1000000));
   await db.portalOtp.create({ data: { email: email.toLowerCase(), purpose, supplierId: opts.supplierId, refId: opts.refId, codeHash: sha256(code), expiresAt: new Date(Date.now() + 10 * 60000) } });
-  await sendMail(orgId, email, `קוד אימות · Verification code: ${code}`, `<p>קוד האימות שלך · Your code:</p><p style="font-size:26px;letter-spacing:6px;font-weight:700">${code}</p><p>בתוקף ל־10 דקות · Valid for 10 minutes.</p>`, "otp");
+  await sendMail(orgId, email, "קוד האימות שלך · Your verification code", `<p>קוד האימות שלך · Your code:</p><p style="font-size:26px;letter-spacing:6px;font-weight:700">${code}</p><p>בתוקף ל־10 דקות · Valid for 10 minutes.</p>`, "otp");
   return code;
 }
 

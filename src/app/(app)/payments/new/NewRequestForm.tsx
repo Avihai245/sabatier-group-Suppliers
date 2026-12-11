@@ -48,7 +48,7 @@ export function NewRequestForm({ suppliers, preselect, kind, vatRate, lockedMont
 
               {sup?.budgetOn && (
                 <label className="block">
-                  <span className="lbl">{L("פרויקט ותקציב", "Project budget")} *</span>
+                  <span className="lbl">{L("פרויקט ותקציב", "Project budget")}{kind === "credit" ? "" : " *"}</span>
                   <select name="budgetId" className="sel" value={budgetId} onChange={(e) => setBudgetId(e.target.value)} aria-invalid={!!fe.budgetId}>
                     <option value="">{budget.length ? L("בחירת תקציב…", "Choose a budget…") : L("אין תקציב פתוח לספק", "No open budget for this supplier")}</option>
                     {budget.map((x) => <option key={x.id} value={x.id}>{x.label} · {L("יתרה", "remaining")} {fmt(x.rest)}</option>)}
