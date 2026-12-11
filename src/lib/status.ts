@@ -57,7 +57,7 @@ export const REQUEST_TRANSITIONS: Record<string, string[]> = {
   manager: ["finance", "approved", "changes", "rejected", "exception"],
   finance: ["approved", "changes", "rejected", "exception", "finance"],
   changes: ["submitted", "cancelled"],
-  approved: ["scheduled", "hold", "paid"],
+  approved: ["scheduled", "hold", "paid", "credited"],
   scheduled: ["paid", "failed", "hold", "approved"],
   failed: ["scheduled", "exception", "approved"],
   hold: ["approved", "scheduled", "cancelled"],
