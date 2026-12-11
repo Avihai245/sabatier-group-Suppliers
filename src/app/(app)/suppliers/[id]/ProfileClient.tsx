@@ -70,6 +70,7 @@ export function StatusButtons({ id, options }: { id: string; options: { to: stri
 
 export function ReviewButtons({ id }: { id: string }) {
   const { L } = useI18n();
+  // eslint-disable-next-line react/display-name
   const reasonForm = (decision: string, cta: string, hint: string, variant: "primary" | "danger") => (close: () => void) => (
     <ActionForm action={reviewDecisionAction} onDone={close} className="space-y-3">
       {(st) => (

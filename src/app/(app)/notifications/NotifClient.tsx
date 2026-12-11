@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import * as Icons from "lucide-react";
 import clsx from "clsx";
 import { useI18n } from "@/i18n/client";
-import { useToast } from "@/components/ui/client";
-import { markRead, setPref, setDigest } from "./actions";
+import { useToast, ActionForm, SubmitButton } from "@/components/ui/client";
+import { markRead, setPref, setDigest, saveSlackWebhook } from "./actions";
 import { NOTIF_EVENTS } from "./events";
 
 type N = { id: string; kind: string; title: string; body: string | null; link: string | null; read: boolean; when: string };
@@ -106,5 +106,20 @@ export function PrefMatrix({ prefs, digest, slackReady }: { prefs: Pref[]; diges
         </div>
       </div>
     </div>
+  );
+}
+
+export function SlackForm({ current }: { current: string }) {
+  const { L } = useI18n();
+  return (
+    <ActionForm action={saveSlackWebhook} className="space-y-2">
+      {(s) => (<>
+        <label className="block"><span className="lbl">{L("כתובת Incoming Webhook", "Incoming webhook URL")}</span>
+          <input name="url" type="url" className="inp ltr" placeholder="https://hooks.slack.com/services/…" defaultValue={current} aria-invalid={!!s.fieldErrors?.url} />
+          {s.fieldErrors?.url ? <div className="err">{s.fieldErrors.url}</div> : <div className="hint">{L("יוצרים ב־Slack: Apps ← Incoming Webhooks ← Add to channel. שדה ריק מסיר את החיבור.", "Create it in Slack: Apps → Incoming Webhooks → Add to channel. Leave empty to disconnect.")}</div>}
+        </label>
+        <SubmitButton size="sm">{L("שמירה", "Save")}</SubmitButton>
+      </>)}
+    </ActionForm>
   );
 }

@@ -4,11 +4,12 @@ import { db } from "@/lib/db";
 import { getI18n } from "@/i18n";
 import { ago } from "@/lib/format";
 import { Card, PageHeader, Empty, Pill } from "@/components/ui";
-import { ActionButton, ActionForm, SubmitButton } from "@/components/ui/client";
+import { ActionButton } from "@/components/ui/client";
 import { getSlackWebhook } from "@/lib/slack";
 import { NOTIF_EVENTS } from "./events";
+import { SlackForm } from "./NotifClient";
 import { NotifList, PrefMatrix } from "./NotifClient";
-import { markAllRead, saveSlackWebhook, testSlack } from "./actions";
+import { markAllRead, testSlack } from "./actions";
 
 export default async function NotificationsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const ctx = await requireUser();
@@ -71,15 +72,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
             actions={slack ? <Pill tone="ok" shape="solid">{L("מחובר", "Connected")}</Pill> : <Pill tone="neutral" shape="hollow">{L("לא מוגדר", "Not configured")}</Pill>}>
             {admin ? (
               <div className="space-y-3">
-                <ActionForm action={saveSlackWebhook} className="space-y-2">
-                  {(s) => (<>
-                    <label className="block"><span className="lbl">{L("כתובת Incoming Webhook", "Incoming webhook URL")}</span>
-                      <input name="url" type="url" className="inp ltr" placeholder="https://hooks.slack.com/services/…" defaultValue={slack ?? ""} aria-invalid={!!s.fieldErrors?.url} />
-                      {s.fieldErrors?.url ? <div className="err">{s.fieldErrors.url}</div> : <div className="hint">{L("יוצרים ב־Slack: Apps ← Incoming Webhooks ← Add to channel. שדה ריק מסיר את החיבור.", "Create it in Slack: Apps → Incoming Webhooks → Add to channel. Leave empty to disconnect.")}</div>}
-                    </label>
-                    <SubmitButton size="sm">{L("שמירה", "Save")}</SubmitButton>
-                  </>)}
-                </ActionForm>
+                <SlackForm current={slack ?? ""} />
                 {slack && <ActionButton action={testSlack} size="sm">{L("שליחת הודעת בדיקה", "Send test message")}</ActionButton>}
               </div>
             ) : (
