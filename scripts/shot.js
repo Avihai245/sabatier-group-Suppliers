@@ -1,0 +1,10 @@
+const {chromium}=require('playwright');
+(async()=>{const [,, url, out, email='dana@sabatier.demo', lang] = process.argv;
+const b=await chromium.launch();const ctx=await b.newContext({viewport:{width:1440,height:1000}});
+if(lang) await ctx.addCookies([{name:'lang',value:lang,url:'http://localhost:3000'}]);
+const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
+await p.goto('http://localhost:3000/login');await p.fill('input[name=email]',email);await p.fill('input[name=password]','Payrail2026!');
+await Promise.all([p.waitForURL(u=>!u.pathname.startsWith('/login'),{timeout:60000}),p.click('button[type=submit]')]);
+if(lang) await ctx.addCookies([{name:'lang',value:lang,url:'http://localhost:3000'}]);
+await p.goto('http://localhost:3000'+url,{waitUntil:'networkidle',timeout:90000});await p.waitForTimeout(800);
+await p.screenshot({path:out,fullPage:true});console.log('title',await p.title(),'errors',JSON.stringify(errs.slice(0,5)));await b.close();})();
