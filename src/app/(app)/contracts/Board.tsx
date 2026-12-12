@@ -5,6 +5,8 @@ import { RemindButton, ResendButton } from "./[id]/ContractActions";
 import { STAGES, DELIVERY, stageOf, currentOf, deliveryOf, sentAtOf, sorted, type TContract } from "./tracking";
 
 type LFn = (he: string, en: string) => string;
+/** Cards rendered per column (newest first); the count stays exact and the rest are in the contracts list. */
+const CAP = 40;
 const TONE = { ok: "bg-ok", bad: "bg-bad", warn: "bg-warn", info: "bg-accent", neutral: "bg-[var(--ink-3)]" } as const;
 
 /** Kanban board of every contract by where its signatures stand. Columns are derived from real signing events. */
@@ -25,7 +27,7 @@ export function Board({ contracts, L, locale, edit, userId, canSign }: { contrac
             </header>
             <div className="flex max-h-[68vh] flex-col gap-2 overflow-y-auto p-2">
               {col.items.length === 0 && <div className="px-2 py-6 text-center text-[12.5px] text-ink-3">{L("אין חוזים בשלב זה", "Nothing here")}</div>}
-              {col.items.map((c) => {
+              {col.items.slice(0, CAP).map((c) => {
                 const sigs = sorted(c);
                 const cur = currentOf(c);
                 const d = cur ? deliveryOf(c, cur) : null;
@@ -65,6 +67,7 @@ export function Board({ contracts, L, locale, edit, userId, canSign }: { contrac
                   </article>
                 );
               })}
+              {col.items.length > CAP && <Link href="/contracts" className="px-2 py-2 text-center text-[12.5px] text-ink-3 hover:text-accent">{L(`ועוד ${col.items.length - CAP} — לרשימת החוזים`, `${col.items.length - CAP} more — open the contracts list`)}</Link>}
             </div>
           </section>
         ))}

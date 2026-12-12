@@ -16,7 +16,10 @@ export async function loadBatchFull(ctx: Ctx, id: string) {
 }
 
 export function bankLines(full: NonNullable<Awaited<ReturnType<typeof loadBatchFull>>>, currency: "ILS" | "USD"): BankLine[] {
-  return full.b.payments.filter((p) => p.status !== "failed" && p.currency === currency).map((p) => {
+  // while the batch is still open, a line goes to the bank only if its transfer is still planned and the request still
+  // belongs to this batch (never one already paid elsewhere); a paid batch re-downloads what it paid
+  const open = ["draft", "exported"].includes(full.b.status);
+  return full.b.payments.filter((p) => p.status !== "failed" && p.currency === currency && (!open || (p.status === "planned" && p.request.batchId === full.b.id && p.request.status === "scheduled"))).map((p) => {
     const s = p.request.supplier;
     const a = s.bankAccounts.find((x) => x.status === "active");
     return {

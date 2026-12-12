@@ -91,11 +91,29 @@ export async function createBatchAction(_: ActionResult, fd: FormData): Promise<
     const number = await nextNumber(ctx.org.id, "BAT");
     const name = str(fd, "name") || `${L("תשלומי ספקים", "Supplier payments")} · ${exec.toLocaleDateString("en-GB")}`;
     const batch = await db.paymentBatch.create({ data: { organizationId: ctx.org.id, number, name, executeDate: exec, sourceAccount: accounts.find((a) => a.currency === "ILS")?.id ?? accounts[0]?.id ?? null, status: "draft", createdById: ctx.user.id } });
+    // Each request joins the batch in one short transaction, and only from the state checked above (still approved, in
+    // no batch, no planned transfer, same amounts and credit). Of two batches created at once, or a batch and a credit
+    // applied at the same moment, exactly one gets the request; the other skips it.
+    const added: typeof ok = [];
     for (const r of ok) {
       assertMove(r.status, "scheduled");
-      await db.payment.create({ data: { organizationId: ctx.org.id, number: await nextNumber(ctx.org.id, "TRN"), requestId: r.id, batchId: batch.id, status: "planned", amount: remainingOf(r), currency: r.currency, rate: r.currency === "USD" ? ctx.org.usdRate : null, sourceAccount: (accounts.find((a) => a.currency === r.currency) ?? accounts[0])?.id ?? null } });
-      await db.paymentRequest.update({ where: { id: r.id }, data: { status: "scheduled", batchId: batch.id } });
+      const trn = await nextNumber(ctx.org.id, "TRN");
+      const joined = await db.$transaction(async (tx) => {
+        const claim = await tx.paymentRequest.updateMany({
+          where: { id: r.id, status: "approved", batchId: null, paidAmount: r.paidAmount, netAmount: r.netAmount, creditApplied: r.creditApplied, payments: { none: { status: "planned" } } },
+          data: { status: "scheduled", batchId: batch.id },
+        });
+        if (claim.count !== 1) return false;
+        await tx.payment.create({ data: { organizationId: ctx.org.id, number: trn, requestId: r.id, batchId: batch.id, status: "planned", amount: remainingOf(r), currency: r.currency, rate: r.currency === "USD" ? ctx.org.usdRate : null, sourceAccount: (accounts.find((a) => a.currency === r.currency) ?? accounts[0])?.id ?? null } });
+        return true;
+      });
+      if (joined) added.push(r); else skipped.push(`${r.number} (${L("השתנתה בינתיים", "changed meanwhile")})`);
     }
+    if (!added.length) {
+      await db.paymentBatch.delete({ where: { id: batch.id } }).catch(() => {});
+      return { ok: false, error: L(`אין דרישות שניתן לשייך: ${skipped.join(" · ")}`, `Nothing can be batched: ${skipped.join(" · ")}`) };
+    }
+    ok.length = 0; ok.push(...added);
     await audit(ctx, { action: "batch.created", entityType: "PaymentBatch", entityId: batch.id, entityLabel: number, after: { name, requests: ok.map((r) => r.number), skipped } });
     return { ok: true, message: L(`${number} נוצר עם ${ok.length} תשלומים`, `${number} created with ${ok.length} payments`) + (skipped.length ? L(` · דולגו: ${skipped.join(", ")}`, ` · skipped: ${skipped.join(", ")}`) : ""), redirect: `/finance/batches/${batch.id}` };
   });

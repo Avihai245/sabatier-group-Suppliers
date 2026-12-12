@@ -167,6 +167,10 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   // Segregation of duties: whoever entered a request on the supplier's behalf may not approve it (admin override aside).
   if (decision === "approved" && r.createdById && r.createdById === actor.id && !(isAdmin && opts.override))
     throw new Error("לא ניתן לאשר דרישה שהזנת בעצמך · You can't approve a request you entered");
+  // Segregation of duties: one person decides one step of a request (a delegation can't merge two steps into one hand)
+  if (decision === "approved" && !(isAdmin && opts.override && comment.trim())
+    && (await db.approvalStep.findFirst({ where: { requestId: r.id, id: { not: step.id }, decidedById: actor.id, decision: "approved" } })))
+    throw new Error("כבר אישרת שלב אחר בדרישה זו — נדרש מאשר נוסף · You already approved another step of this request — another approver is needed");
   if ((decision === "rejected" || decision === "changes") && !comment.trim()) throw new Error("נימוק נדרש · A reason is required");
 
   const ils = r.currency === "USD" ? r.total * r.organization.usdRate : r.total;

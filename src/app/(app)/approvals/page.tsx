@@ -35,7 +35,7 @@ export default async function ApprovalsPage() {
     const r = s.request;
     const flags = parseFlags(r.flags);
     const ils = r.currency === "USD" ? r.total * rate : r.total;
-    const overLimit = ctx.role !== "admin" && ctx.approvalLimit != null && ctx.approvalLimit > 0 && ils > ctx.approvalLimit;
+    const overLimit = ctx.role !== "admin" && ctx.approvalLimit != null && ils > ctx.approvalLimit;
     return {
       id: r.id, number: r.number, supplier: r.supplier.name, invoice: r.invoiceNumber, dept: deptLabel(r.department, locale), desc: r.description ?? "", month: monthLabel(r.billingMonth, locale),
       amount: money(r.total, r.currency), stage: kindLabel[s.kind] ?? s.kind, waiting: ago(r.submittedAt ?? r.createdAt, locale), due: date(r.dueDate),

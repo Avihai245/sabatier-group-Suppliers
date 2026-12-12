@@ -4,7 +4,7 @@ Every capability of the system, how it was verified, and the result. Evidence so
 
 - **smoke**: `npm run qa:smoke` (47 screens × 9 roles, public pages, unauthenticated access, API refusals).
 - **esign**: `npm run qa:esign` (38 end-to-end checks of the e-signature feature).
-- **perms**: `npm run qa:perms` (24 end-to-end checks of users and per-user screen access).
+- **perms**: `npm run qa:perms` (25 end-to-end checks of users and per-user screen access).
 - **C1–C5**: council members (C1 suppliers & portal, C2 payments & finance, C3 clients / insight / settings / integrations / users, C4 security, C5 performance & stability). Their round-1 and round-2 findings and verdicts are in [PRODUCTION-SIGNOFF.md](PRODUCTION-SIGNOFF.md).
 
 All automated suites run against a production build (`next build` + `next start`) on freshly seeded demo data.
@@ -54,7 +54,7 @@ Status key: **PASS** = verified working end to end. **PASS\*** = works, with a k
 | 2.12 | Roles matrix (screens / sensitive data / actions per role), personal action overrides, approval limits, delegate and away dates | smoke, C3 | PASS |
 | 2.13 | Permission changes need password re-auth and are written to the audit log | perms | PASS |
 | 2.14 | "View as" a role (admin) | smoke, C3 | PASS |
-| 2.15 | MFA (TOTP) enrol, sign-in, disable; cannot be re-enrolled from a half-signed-in session; attempt limits | C3, C4 | see sign-off |
+| 2.15 | MFA (TOTP) enrol, sign-in, disable; cannot be re-enrolled from a half-signed-in session; attempt limits | C3, C4 (rounds 1–3) | PASS |
 
 ## 3. Suppliers and supplier portal
 
@@ -65,12 +65,12 @@ Status key: **PASS** = verified working end to end. **PASS\*** = works, with a k
 | 3.3 | Manual create with check-digit and duplicate checks; bank account → pending + dual control | C1 | PASS |
 | 3.4 | Invite wizard and CSV import (validation, duplicates, invite mode) | C1 | PASS |
 | 3.5 | Public onboarding wizard: 7 steps, autosave, resume on another device, documents, signature, Hebrew/English, mobile | C1 | PASS |
-| 3.6 | Onboarding with "documents later": link stays open; supplier moves to review when documents arrive | C1 (round 2) | see sign-off |
+| 3.6 | Onboarding with "documents later": link stays open; supplier moves to review when documents arrive | C1 (rounds 2–3) | PASS |
 | 3.7 | Internal review: return for completion, approve, reject | C1 | PASS |
 | 3.8 | Supplier profile: 9 tabs, edit, contacts, notes, documents, budgets, recurring commitments, send contract | C1, smoke | PASS |
 | 3.9 | Bank-account change with dual control (enterer ≠ verifier, re-auth, checklist; verifier who changed the supplier's contacts is refused) | C1, C2, C4 | PASS |
 | 3.10 | Certificates (`/documents`): validity, expiry scan, requests, notify; new versions | C1 | PASS |
-| 3.11 | Portal certificate uploads wait for internal approve / reject | C1 (round 2) | see sign-off |
+| 3.11 | Portal certificate uploads wait for internal approve / reject | C1 (round 3: approved version takes over "required") | PASS |
 | 3.12 | Upload content check (magic bytes) on every upload path | C1, C4 | PASS |
 | 3.13 | Supplier portal: e-mail OTP login, dashboard, requests with invoice extraction, receipts, messages, profile, bank change, mobile; no access to other suppliers' data | C1 | PASS |
 
@@ -82,7 +82,7 @@ Status key: **PASS** = verified working end to end. **PASS\*** = works, with a k
 | 4.2 | New request: upload, numbering, VAT, withholding, due date; validation (duplicates, holds, expired documents, budgets, locked month, currency ILS/USD, total mismatch) | C2 | PASS |
 | 4.3 | Approval chain from workflow rules (fast lane, CFO > 50k, CEO > 100k, legal, USD conversion), limits, segregation of duties | C2 | PASS |
 | 4.4 | Approve / reject / return, bulk approve, approve from e-mail link (single use, expiry, token rotated on escalation) | C2 | PASS |
-| 4.5 | SLA reminders and escalation (daily jobs) | C2 | see sign-off |
+| 4.5 | SLA reminders and escalation (daily jobs) | C2 | PASS\* (escalated approver gets an in-app notice, not a new e-mail link) |
 | 4.6 | Finance desk: pay, partial pay, hold / release, failed / retry; **concurrent submissions record one payment** | C2 | see sign-off |
 | 4.7 | Batches: create, MASAV / SWIFT files, mark batch paid | C2 | PASS\* (MASAV institute codes must be configured) |
 | 4.8 | Credit notes: offset partial and full; a fully credited invoice owes nothing | C2 | see sign-off |
@@ -97,7 +97,7 @@ Status key: **PASS** = verified working end to end. **PASS\*** = works, with a k
 | 5.2 | Clients: create, edit, status log, custom fields, reminders, linked suppliers, profitability | C3 | PASS |
 | 5.3 | Partners | C3 | PASS |
 | 5.4 | Ads: CSV import, campaign assignment, rules | C3 | PASS |
-| 5.5 | Media budgets: named-user secured area (screen, client file, dashboard, report) | C3 | see sign-off |
+| 5.5 | Media budgets: named-user secured area (screen, client file, dashboard, report) | C3 (round 3; client-page media cards gated) | PASS |
 | 5.6 | Analytics, calendar, forecast with saved scenarios | C3 | PASS |
 | 5.7 | Report builder: 8 report types × CSV / Excel / PDF, role-scoped, formula guard | C3 | PASS |
 | 5.8 | Notifications and preferences; AI assistant (permission-scoped, audited) | C3 | PASS |
@@ -110,8 +110,8 @@ Status key: **PASS** = verified working end to end. **PASS\*** = works, with a k
 | 6.1 | Organization, branding (logo content-checked) | C3 | PASS |
 | 6.2 | Workflow rules with 90-day simulation | C3 | PASS |
 | 6.3 | Form builder for onboarding (versioned per invitation) | C3 | PASS |
-| 6.4 | Public API (Bearer key, idempotency safe under concurrency), outbound webhooks (HMAC, retries), integration log | C3 | see sign-off |
-| 6.5 | Cardcom webhook (secret mandatory in production, positive amounts only) | C3, C4 | see sign-off |
+| 6.4 | Public API (Bearer key, idempotency safe under concurrency), outbound webhooks (HMAC, retries), integration log | C3, C4 | PASS\* (webhook targets: condition G6) |
+| 6.5 | Cardcom webhook (secret mandatory in production, positive amounts only) | C3, C4 | PASS\* (`?secret=` accepted for Cardcom) |
 | 6.6 | Outbox (administrators only; redacted copies when SMTP is configured) | C3, C4 | PASS |
 | 6.7 | Daily jobs (UI and `POST /api/cron` with secret), idempotent | C3, C5 | PASS |
 | 6.8 | Audit log with filters and CSV export | C3 | PASS |

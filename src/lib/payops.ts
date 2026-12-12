@@ -115,7 +115,8 @@ export async function markPaidCore(ctx: Ctx, requestId: string, i: PayInput) {
   const pay = await db.$transaction(async (tx) => {
     const paid = await (async () => {
     const claim = await tx.paymentRequest.updateMany({
-      where: { id: r.id, status: r.status, paidAmount: r.paidAmount },
+      // also guarded on the credit state: a credit applied meanwhile changes what is owed, so this payment is refused
+      where: { id: r.id, status: r.status, paidAmount: r.paidAmount, creditApplied: r.creditApplied, netAmount: r.netAmount },
       data: full ? { paidAmount, status: "paid", paidAt: i.date, rateAtPayment: rate, holdReason: null } : { paidAmount, rateAtPayment: rate },
     });
     if (claim.count !== 1) throw new Error(ALREADY);

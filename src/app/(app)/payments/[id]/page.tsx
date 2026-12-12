@@ -110,7 +110,9 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const mayNudge = canEdit(ctx, "payments") || canEdit(ctx, "approvals") || canEdit(ctx, "finance");
   const ownEntry = !!r.createdById && r.createdById === ctx.user.id;
   const eligible = inApproval && !(ownEntry && !isAdmin) && (isAdmin || mayDecideStep(step!, ctx.user, ctx.role, r.department)) && (can(ctx, "approve") || isAdmin);
-  const limitHit = eligible && !isAdmin && ctx.approvalLimit != null && ctx.approvalLimit > 0 && me > ctx.approvalLimit;
+  // as on the server: limit 0 means no approval rights, and a later CFO / CEO step covers the amount
+  const covered = !!step && r.steps.some((x) => x.decision === "pending" && x.order > step.order && ["cfo", "ceo"].includes(x.kind));
+  const limitHit = eligible && !isAdmin && ctx.approvalLimit != null && me > ctx.approvalLimit && !covered;
   const blockNote = [...stored.filter((f) => f.severity === "block"), ...liveBlocks].map((f) => (locale === "en" ? f.en : f.he)).join(" · ");
   const canPay = canEdit(ctx, "finance") && (can(ctx, "pay") || ctx.realRole === "admin");
   const iApproved = r.steps.some((x) => x.decidedById === ctx.user.id && x.decision === "approved");

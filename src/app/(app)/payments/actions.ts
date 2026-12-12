@@ -199,7 +199,7 @@ export async function applyCreditAction(_: ActionResult, fd: FormData): Promise<
     await db.$transaction(async (tx) => {
       const used = await tx.paymentRequest.updateMany({ where: { id: c.id, status: "approved" }, data: { status: "credited", description: `${c.description ?? ""}${c.description ? " · " : ""}→ ${r.number}` } });
       const inv = await tx.paymentRequest.updateMany({
-        where: { id: r.id, netAmount: r.netAmount, creditApplied: r.creditApplied, paidAmount: r.paidAmount, status: r.status, batchId: null },
+        where: { id: r.id, netAmount: r.netAmount, creditApplied: r.creditApplied, paidAmount: r.paidAmount, status: r.status, batchId: null, payments: { none: { status: "planned" } } },
         data: { netAmount: net, creditApplied: Math.round((r.creditApplied + c.total) * 100) / 100, ...(settled ? { status: "paid", paidAt: new Date(), holdReason: null } : {}), description: `${r.description ?? ""}${r.description ? " · " : ""}${L("קוזז זיכוי", "credit applied")} ${c.number}` },
       });
       if (used.count !== 1 || inv.count !== 1) throw new Error(L("הדרישה או הזיכוי השתנו בינתיים — רעננו ונסו שוב", "The request or the credit changed meanwhile — refresh and try again"));

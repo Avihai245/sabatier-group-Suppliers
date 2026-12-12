@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Pager, pageOf } from "@/components/Pager";
 import { requireUser, canView, canEdit, can } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getI18n } from "@/i18n";
@@ -12,7 +13,7 @@ import { Tracking, TRACK_FILTERS } from "./Tracking";
 
 const STATUS_FILTERS = ["all", "pending", "active", "renew", "expired", "declined"] as const;
 
-export default async function ContractsPage({ searchParams }: { searchParams: Promise<{ tab?: string; status?: string; q?: string; d?: string; new?: string }> }) {
+export default async function ContractsPage({ searchParams }: { searchParams: Promise<{ tab?: string; status?: string; q?: string; d?: string; new?: string; page?: string }> }) {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
   if (!canView(ctx, "contracts")) return <Denied screen={L("חוזים", "Contracts")} locale={locale} />;
@@ -50,6 +51,9 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
     if (q && !`${c.number} ${c.title} ${c.supplier.name} ${c.supplier.number}`.toLowerCase().includes(q.toLowerCase())) return false;
     return true;
   });
+  const PAGE = 50;
+  const page = Math.min(pageOf(sp.page), Math.max(1, Math.ceil(rows.length / PAGE)));
+  const pageRows = rows.slice((page - 1) * PAGE, page * PAGE);
   const usedBy = (id: string) => new Set(contracts.filter((c) => c.templateId === id).map((c) => c.supplierId)).size;
   const signerLine = (t: (typeof templates)[number]) => templateSigners(t).map((s) => s.label || (locale === "en" ? SIGNER_ROLES[s.role][1] : SIGNER_ROLES[s.role][0])).join(" → ") || "—";
   const tplOpts = templates.map((t) => ({ id: t.id, label: locale === "en" ? t.nameEn || t.name : t.name, months: t.validityMonths, signers: signerLine(t), prefill: prefillFields(t).map((f) => ({ id: f.id, type: f.type, label: f.label || (f.type === "checkbox" ? L("תיבת סימון", "Checkbox") : L("טקסט", "Text")), required: f.required !== false })) }));
@@ -111,7 +115,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
                     <th>{L("חתימות", "Signatures")}</th><th>{L("תוקף", "Validity")}</th><th className="text-end">{L("שווי", "Value")}</th>
                   </tr></thead>
                   <tbody>
-                    {rows.map((c) => {
+                    {pageRows.map((c) => {
                       const sigs = [...c.signatures].sort((a, b) => a.order - b.order);
                       const done = sigs.filter((s) => s.status === "signed").length;
                       const left = c.validTo ? daysBetween(now, c.validTo) : null;
@@ -141,6 +145,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
                     })}
                   </tbody>
                 </table>
+                <Pager page={page} total={rows.length} size={PAGE} href={(n) => qs({ page: String(n) })} prev={L("הקודם", "Previous")} next={L("הבא", "Next")} />
               </div>
             )}
           </div>
@@ -148,7 +153,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
       ) : tab === "board" ? (
         <Board contracts={contracts} L={L} locale={locale} edit={edit} userId={ctx.user.id} canSign={can(ctx, "sign")} />
       ) : tab === "tracking" ? (
-        <Tracking contracts={contracts} mails={mails} without={without} filter={track} q={q} L={L} locale={locale} edit={edit} roleLabel={roleLabel} />
+        <Tracking contracts={contracts} mails={mails} without={without} filter={track} q={q} page={pageOf(sp.page)} L={L} locale={locale} edit={edit} roleLabel={roleLabel} />
       ) : (
         templates.length === 0 ? (
           <Card><Empty title={L("אין תבניות חוזה", "No contract templates")} body={L("העלו PDF או כתבו נוסח — ואז גררו עליו שדות חתימה.", "Upload a PDF or write the text — then drag signature fields onto it.")} action={edit ? <ButtonLink href="/contracts/templates/new" variant="primary">{L("תבנית חדשה", "New template")}</ButtonLink> : undefined} /></Card>

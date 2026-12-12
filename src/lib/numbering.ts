@@ -21,27 +21,37 @@ const FORMAT: Record<Kind, (n: number, y: number) => string> = {
   USR: (n) => `USR-${String(n).padStart(4, "0")}`,
 };
 
-/** Organization-scoped sequential identifiers (spec §2: ids are generated per organization). */
+/**
+ * Organization-scoped sequential identifiers (spec §2: ids are generated per organization).
+ *
+ * One atomic statement per number (`UPDATE … RETURNING` on a counter row): no interactive transaction, so concurrent
+ * writers never hold SQLite's write lock across round trips. The first use of a key in an organization seeds its counter
+ * after the highest number already on file (seeded or imported rows), or the legacy counter, whichever is higher.
+ */
 export async function nextNumber(orgId: string, kind: Kind) {
-  return db.$transaction(async (tx) => {
-    const org = await tx.organization.findUniqueOrThrow({ where: { id: orgId } });
-    const counters = j<Record<string, number>>(org.counters, {});
-    const y = new Date().getFullYear();
-    const key = ["PAY", "CON", "BAT"].includes(kind) ? `${kind}-${y}` : kind;
-    let n = (counters[key] ?? 0) + 1;
-    // Never hand out a number that already exists (seeded rows may predate the counter) — continue after the highest one.
-    const existing = await existingNumbers(tx, orgId, kind);
-    if (existing) {
-      const prefix = FORMAT[kind](0, y).replace(/0+$/, "");
-      n = Math.max(n, 1 + Math.max(0, ...existing.filter((x) => x.startsWith(prefix)).map((x) => Number(x.slice(prefix.length)) || 0)));
-    }
-    counters[key] = n;
-    await tx.organization.update({ where: { id: orgId }, data: { counters: JSON.stringify(counters) } });
-    return FORMAT[kind](n, y);
-  });
+  const y = new Date().getFullYear();
+  const key = ["PAY", "CON", "BAT"].includes(kind) ? `${kind}-${y}` : kind;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const rows = await db.$queryRaw<{ value: number | bigint }[]>`UPDATE "NumberCounter" SET "value" = "value" + 1 WHERE "organizationId" = ${orgId} AND "key" = ${key} RETURNING "value"`;
+    if (rows.length) return FORMAT[kind](Number(rows[0].value), y);
+    const floor = await currentFloor(orgId, kind, key, y);
+    await db.$executeRaw`INSERT INTO "NumberCounter" ("organizationId", "key", "value") VALUES (${orgId}, ${key}, ${floor}) ON CONFLICT DO NOTHING`;
+  }
+  throw new Error("numbering: counter could not be allocated");
 }
 
-type Tx = Parameters<Parameters<typeof db.$transaction>[0]>[0];
+async function currentFloor(orgId: string, kind: Kind, key: string, y: number) {
+  const org = await db.organization.findUniqueOrThrow({ where: { id: orgId }, select: { counters: true } });
+  let n = j<Record<string, number>>(org.counters, {})[key] ?? 0;
+  const existing = await existingNumbers(db, orgId, kind);
+  if (existing) {
+    const prefix = FORMAT[kind](0, y).replace(/0+$/, "");
+    n = Math.max(n, ...existing.filter((x) => x.startsWith(prefix)).map((x) => Number(x.slice(prefix.length)) || 0));
+  }
+  return n;
+}
+
+type Tx = Pick<typeof db, "supplier" | "paymentRequest" | "contract" | "paymentBatch" | "payment" | "exception" | "client" | "user" | "bankAccount" | "document" | "formTemplate" | "invitation" | "contractTemplate" | "automationRule" | "partner">;
 async function existingNumbers(tx: Tx, organizationId: string, kind: Kind): Promise<string[] | null> {
   const w = { where: { organizationId }, select: { number: true } } as const;
   const c = { where: { organizationId }, select: { code: true } } as const;

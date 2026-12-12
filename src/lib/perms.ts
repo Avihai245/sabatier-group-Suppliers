@@ -71,3 +71,14 @@ export function restrictActions(actions: Record<string, boolean>, screenOverride
   if (screenOverrides.payments === "none") out.approve = false; // approving means reading the request
   return out;
 }
+
+/** Powers that move money or control who may: only an administrator grants them (roles, personal overrides). */
+export const FIN_POWERS = ["manageUsers", "manageRules", "pay", "batch", "verifyBank"] as const;
+/**
+ * A role configuration is privileged when it opens settings or the audit log, grants a financial power, or approves
+ * with no ceiling. Only a real administrator assigns such roles or edits the users who hold them.
+ */
+export function privilegedConfig(role: string, screens: Record<string, string>, actions: Record<string, boolean>, limit: number | null | undefined) {
+  if (role === "admin") return true;
+  return ["settings", "audit"].some((s) => screens[s] && screens[s] !== "none") || FIN_POWERS.some((a) => !!actions[a]) || (!!actions.approve && (limit === null || limit === undefined));
+}

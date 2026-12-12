@@ -205,6 +205,9 @@ const DENIED = /אין לך הרשאה|אין הרשאה|Permission denied|don't
       await d.page.getByRole("button", { name: /הזמנת משתמש|Invite user/ }).click();
       const dlg = d.page.locator("dialog[open], [role=dialog]").last();
       await dlg.locator("input[name=name]").fill("Evil Admin"); await dlg.locator("input[name=email]").fill(evil);
+      // the dialog does not offer roles a non-admin may not grant; forge the option to prove the server refuses it too
+      if (await dlg.locator('select[name=role] option[value="admin"]').count()) throw new Error("admin offered in the invite dialog to a non-admin");
+      await dlg.locator("select[name=role]").evaluate((el) => { const o = document.createElement("option"); o.value = "admin"; o.textContent = "admin"; el.appendChild(o); });
       await dlg.locator("select[name=role]").selectOption("admin");
       await dlg.locator("button[type=submit]").last().click();
       await d.page.waitForSelector(".err, [role=alert], .notice-bad", { timeout: 15000 }).catch(() => {});
@@ -215,7 +218,9 @@ const DENIED = /אין לך הרשאה|אין הרשאה|Permission denied|don't
       const noam = await db.user.findFirst({ where: { email: "noam@sabatier.demo" } });
       await d.page.goto(BASE + "/settings/users?q=noam", { waitUntil: "networkidle" });
       const sel = d.page.locator(`td[data-user="noam@sabatier.demo"]`).locator("xpath=..").locator("select[name=role]");
-      if (await sel.count()) { await sel.selectOption("admin"); await d.page.waitForTimeout(1500); }
+      // the admin option is not even offered to a non-admin; if it is, choosing it must still be refused
+      if (await sel.count() && (await sel.locator('option[value="admin"]').count())) { await sel.selectOption("admin"); await d.page.waitForTimeout(1500); }
+      if (await d.page.locator('dialog[open] select[name=role] option[value="admin"], [role=dialog] select[name=role] option[value="admin"]').count()) throw new Error("admin offered to a non-admin");
       if ((await db.user.findUnique({ where: { id: noam.id } })).role === "admin") throw new Error("noam promoted to admin by a non-admin");
       await d.ctx.close();
     } finally {

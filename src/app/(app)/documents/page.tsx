@@ -6,8 +6,10 @@ import { date, dateTime, ago } from "@/lib/format";
 import { DOC_STATUS, DOC_TYPES, SUPPLIER_STATUS, pair, label } from "@/lib/status";
 import { PageHeader, Card, Kpi, StatusPill, Empty, ButtonLink, Pill, Denied, clsx } from "@/components/ui";
 import { getDocRules, validityStatus, latestPerType, requiredTypesByEntity, daysLeft, CERT_TYPES } from "@/lib/docscan";
+import { Pager, pageOf } from "@/components/Pager";
 import { NotifyButton, RequestButton, UploadButton, RulesForm, ScanButton } from "./DocActions";
 
+const PAGE = 50;
 const VIEWS = ["all", "attention", "expiring", "expired", "missing", "valid"] as const;
 type View = (typeof VIEWS)[number];
 
@@ -16,7 +18,7 @@ type Row = {
   required: boolean; validUntil: Date | null; left: number | null; status: string; docId: string | null; version: number; lastNotice: Date | null; blocking: boolean;
 };
 
-export default async function DocumentsPage({ searchParams }: { searchParams: Promise<{ view?: string; q?: string }> }) {
+export default async function DocumentsPage({ searchParams }: { searchParams: Promise<{ view?: string; q?: string; page?: string }> }) {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
   if (!canView(ctx, "documents")) return <Denied screen={L("אישורים ותוקף", "Certificates")} locale={locale} />;
@@ -28,7 +30,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
 
   const [rules, docs, suppliers, reqTypes, notices, lastScan] = await Promise.all([
     getDocRules(O),
-    db.document.findMany({ where: { organizationId: O, supplierId: { not: null }, type: { in: [...CERT_TYPES] } } }),
+    db.document.findMany({ where: { organizationId: O, supplierId: { not: null }, type: { in: [...CERT_TYPES] } }, select: { id: true, supplierId: true, type: true, name: true, required: true, validUntil: true, status: true, version: true, createdAt: true } }),
     db.supplier.findMany({ where: { organizationId: O, status: { notIn: ["archived", "invited", "expired"] } }, select: { id: true, name: true, number: true, status: true, entityType: true } }),
     requiredTypesByEntity(O),
     db.documentRequest.findMany({ where: { organizationId: O, type: { in: [...CERT_TYPES] } }, select: { supplierId: true, type: true, status: true, lastReminderAt: true, createdAt: true } }),
@@ -68,6 +70,10 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
     .filter((r) => !q || `${r.supplierName} ${r.supplierNumber} ${r.name} ${pair(DOC_TYPES, r.type, locale)}`.toLowerCase().includes(q))
     .sort((a, b) => rank(a) - rank(b) || (a.left ?? 9999) - (b.left ?? 9999) || a.supplierName.localeCompare(b.supplierName));
 
+  // one page of rows is rendered (each row carries its own action dialogs): the rest are a click away
+  const page = Math.min(pageOf(sp.page), Math.max(1, Math.ceil(shown.length / PAGE)));
+  const pageRows = shown.slice((page - 1) * PAGE, page * PAGE);
+  const pageHref = (n: number) => `/documents?${new URLSearchParams({ ...(view !== "all" ? { view } : {}), ...(sp.q ? { q: sp.q } : {}), page: String(n) })}`;
   const expiring = rows.filter((r) => r.status === "expiring");
   const expiredBlocking = rows.filter((r) => r.status === "expired" && r.required);
   const missing = rows.filter((r) => r.status === "missing");
@@ -136,7 +142,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                 <th>{L("נותרו", "Days left")}</th><th>{L("סטטוס", "Status")}</th><th>{L("התראה לספק", "Last notice")}</th><th className="text-end">{edit ? L("פעולות", "Actions") : ""}</th>
               </tr></thead>
               <tbody>
-                {shown.map((r) => (
+                {pageRows.map((r) => (
                   <tr key={r.key}>
                     <td>
                       <Link href={`/suppliers/${r.supplierId}`} className="block hover:text-accent">
@@ -169,6 +175,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                 ))}
               </tbody>
             </table>
+            <Pager page={page} total={shown.length} size={PAGE} href={pageHref} prev={L("הקודם", "Previous")} next={L("הבא", "Next")} />
           </div>
         )}
       </div>

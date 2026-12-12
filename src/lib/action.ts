@@ -16,7 +16,12 @@ export async function run<T>(fn: () => Promise<ActionResult<T> | void>): Promise
     // Next.js redirects are thrown — let them through
     if (e && typeof e === "object" && "digest" in e && String((e as { digest: string }).digest).startsWith("NEXT_REDIRECT")) throw e;
     const msg = e instanceof Error ? e.message : String(e);
-    if (process.env.NODE_ENV !== "production") console.error("[action]", msg);
+    // infrastructure failures (database, engine, timeouts) are logged in every environment and shown as a clean message;
+    // business-rule refusals are thrown deliberately and shown as they are
+    const infra = (e instanceof Error && /^Prisma|^PrismaClient/.test(e.constructor?.name ?? "")) || (e && typeof e === "object" && "code" in e && /^P\d{4}$/.test(String((e as { code: unknown }).code)))
+      || /socket timeout|database (is )?locked|SQLITE_BUSY|Transaction API error|timed out/i.test(msg);
+    if (infra || process.env.NODE_ENV !== "production") console.error("[action]", infra ? e : msg);
+    if (infra) return { ok: false, error: "המערכת עמוסה כרגע — נסו שוב בעוד רגע · The system is busy — please try again in a moment" };
     return { ok: false, error: msg };
   }
 }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Pager, pageOf } from "@/components/Pager";
 import { headers } from "next/headers";
 import { requireUser, canView, canEdit, sees } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 const SRC = ["all", "direct", "in", "out", "joint"] as const;
 
-export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ src?: string }> }) {
+export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ src?: string; page?: string }> }) {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
   if (!canView(ctx, "clients")) return <Denied screen={L("לקוחות", "Clients")} locale={locale} />;
@@ -42,7 +43,10 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
   const pName = (id: string | null) => partners.find((p) => p.id === id)?.name ?? "";
   const srcOf = (c: (typeof clients)[number]) => (c.partnerId ? c.partnerDir || "in" : "direct");
   const counts = Object.fromEntries(SRC.map((s) => [s, s === "all" ? clients.length : clients.filter((c) => srcOf(c) === s).length]));
-  const rows = clients.filter((c) => src === "all" || srcOf(c) === src);
+  const allRows = clients.filter((c) => src === "all" || srcOf(c) === src);
+  const PAGE = 50;
+  const page = Math.min(pageOf(sp.page), Math.max(1, Math.ceil(allRows.length / PAGE)));
+  const rows = allRows.slice((page - 1) * PAGE, page * PAGE);
 
   const live = clients.filter((c) => c.status !== "inactive");
   const F = (id: string) => fin[id] ?? emptyFin;
@@ -153,6 +157,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                 })}
               </tbody>
             </table>
+            <Pager page={page} total={allRows.length} size={PAGE} href={(n) => `/clients?${src !== "all" ? `src=${src}&` : ""}page=${n}`} prev={L("הקודם", "Previous")} next={L("הבא", "Next")} />
           </div>
         )}
       </div>

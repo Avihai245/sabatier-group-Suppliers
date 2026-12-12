@@ -5,7 +5,7 @@ import { getI18n } from "@/i18n";
 import { PageHeader, Denied, Pill, Avatar, Notice, Card } from "@/components/ui";
 import { ago, money, date } from "@/lib/format";
 import { DEPARTMENTS, deptLabel } from "@/lib/status";
-import { ACTIONS, ROLES, SCREENS, ROLE_DEFAULTS, ROLE_LABELS, type Role } from "@/lib/perms";
+import { ACTIONS, ROLES, SCREENS, ROLE_DEFAULTS, ROLE_LABELS, privilegedConfig, type Role } from "@/lib/perms";
 import { mayViewSettings, mayManageUsers } from "../_shared/guard";
 import { ACTION_LABELS, SCREEN_LABELS } from "../_shared/labels";
 import { ReauthBox } from "../_shared/client";
@@ -26,6 +26,8 @@ export default async function UsersSettings({ searchParams }: { searchParams: Pr
   const users = all.filter((u) => (status === "all" || u.status === status) && (!q || `${u.name} ${u.email} ${u.code}`.toLowerCase().includes(q.toLowerCase())));
   const roleLabel = (r: string) => { const rc = configs.find((c) => c.role === r); const d = ROLE_LABELS[r as Role] ?? [r, r]; return locale === "en" ? rc?.labelEn ?? d[1] : rc?.labelHe ?? d[0]; };
   const roleActions = Object.fromEntries(ROLES.map((r) => [r, { ...ROLE_DEFAULTS[r].actions, ...j(configs.find((c) => c.role === r)?.actions, {}) }]));
+  const realAdminHere = ctx.realRole === "admin" && ctx.role === "admin";
+  const roleScreensMap = Object.fromEntries(ROLES.map((r) => [r, { ...ROLE_DEFAULTS[r].screens, ...j<Record<string, string>>(configs.find((c) => c.role === r)?.screens, {}) }])) as Record<string, Record<string, string>>;
   const roleLimits = Object.fromEntries(ROLES.map((r) => { const rc = configs.find((c) => c.role === r); return [r, rc ? rc.approvalLimit : ROLE_DEFAULTS[r].approvalLimit]; }));
   const byId = new Map(all.map((u) => [u.id, u]));
   const now = new Date();
@@ -34,7 +36,9 @@ export default async function UsersSettings({ searchParams }: { searchParams: Pr
     approvalLimit: u.approvalLimit, departments: j<string[]>(u.departments, []), delegateId: u.delegateId, awayUntil: u.awayUntil?.toISOString() ?? null, overrides: j(u.permOverrides, {}), screens: j(u.screenOverrides, {}),
   }));
   const common = {
-    roles: ROLES.map((r) => ({ key: r, label: roleLabel(r) })),
+    // a user manager who is not an administrator is offered only the roles they may grant
+    roles: ROLES.filter((r) => realAdminHere || !privilegedConfig(r, roleScreensMap[r], roleActions[r], roleLimits[r])).map((r) => ({ key: r, label: roleLabel(r) })),
+    allRoles: ROLES.map((r) => ({ key: r, label: roleLabel(r) })),
     depts: DEPARTMENTS.map(([k, he, en]) => ({ key: k, label: locale === "en" ? en : he })),
     actions: ACTIONS.map((a) => ({ key: a, label: locale === "en" ? ACTION_LABELS[a][1] : ACTION_LABELS[a][0], note: "" })),
     screens: SCREENS.map((s) => ({ key: s, label: locale === "en" ? SCREEN_LABELS[s][1] : SCREEN_LABELS[s][0] })),
@@ -83,7 +87,7 @@ export default async function UsersSettings({ searchParams }: { searchParams: Pr
                         <div className="min-w-0"><div className="font-medium">{u.name}{u.id === ctx.user.id && <span className="text-ink-3"> · {L("את/ה", "you")}</span>}</div><div className="ltr text-[12px] text-ink-3">{u.email} · {u.code}</div></div>
                       </div>
                     </td>
-                    <td>{editable && u.id !== ctx.user.id ? <RoleSelect u={u} roles={common.roles} disabled={!authed} /> : roleLabel(u.role)}</td>
+                    <td>{editable && u.id !== ctx.user.id && common.roles.some((r) => r.key === u.role) ? <RoleSelect u={u} roles={common.roles} disabled={!authed} /> : roleLabel(u.role)}</td>
                     <td>{u.mfa ? <Pill tone="ok" shape="solid">MFA</Pill> : <Pill tone={ctx.org.mfaRequired && (roleActions[u.role]?.pay || roleActions[u.role]?.verifyBank || u.role === "admin") ? "bad" : "warn"} shape="hollow">{L("ללא MFA", "No MFA")}</Pill>}</td>
                     <td>{statusPill(u.status)}</td>
                     <td className="text-[12.5px] text-ink-2">{u.lastLogin ? ago(u.lastLogin, locale) : "—"}</td>

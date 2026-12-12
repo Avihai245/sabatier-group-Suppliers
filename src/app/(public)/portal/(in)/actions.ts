@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { notify, usersByRole } from "@/lib/notify";
 import { nextNumber } from "@/lib/numbering";
-import { saveUpload, fileFrom } from "@/lib/files";
+import { saveUpload, fileFrom, DOCS_ONLY } from "@/lib/files";
 import { sendOtp } from "@/lib/otp";
 import { extractInvoice, type Extracted } from "@/lib/extract";
 import { submitPaymentRequest, resubmitRequest, openException } from "@/lib/engine/requests";
@@ -52,7 +52,7 @@ export async function extractDraftInvoice(fd: FormData): Promise<ActionResult<Dr
     const file = fileFrom(fd, "file");
     if (!file) return { ok: false, error: L("לא נבחר קובץ", "No file selected") };
     let saved;
-    try { saved = await saveUpload(file, "invoices"); } catch (e) {
+    try { saved = await saveUpload(file, "invoices", DOCS_ONLY); } catch (e) {
       const m = String((e as Error).message);
       return { ok: false, error: m.includes("large") ? L("הקובץ גדול מ־10MB", "File is larger than 10MB") : m.includes("type") ? L("סוג קובץ לא נתמך — PDF, JPG או PNG", "Unsupported file type — PDF, JPG or PNG") : m };
     }
@@ -195,7 +195,7 @@ export async function uploadPaymentReceipt(_: ActionResult, fd: FormData): Promi
     if (!isFinite(amount) || amount <= 0) fe.amount = L("נדרש סכום", "Amount is required");
     if (Object.keys(fe).length) return { ok: false, fieldErrors: fe };
     let saved;
-    try { saved = await saveUpload(file!, "receipts"); } catch { return { ok: false, fieldErrors: { file: L("קובץ לא נתמך (PDF/JPG/PNG עד 10MB)", "Unsupported file (PDF/JPG/PNG up to 10MB)") } }; }
+    try { saved = await saveUpload(file!, "receipts", DOCS_ONLY); } catch { return { ok: false, fieldErrors: { file: L("קובץ לא נתמך (PDF/JPG/PNG עד 10MB)", "Unsupported file (PDF/JPG/PNG up to 10MB)") } }; }
     const doc = await db.document.create({ data: { organizationId: sup.organizationId, code: await nextNumber(sup.organizationId, "DOC"), supplierId: sup.id, paymentId: p.id, paymentRequestId: p.requestId, type, name: saved.name, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, status: "valid", uploadedBy: actor } });
     await db.payment.update({ where: { id: p.id }, data: { receiptStatus: "received", receiptDocNo: docNo, receiptDate: docDate, receiptAmount: r2(amount), receiptDocId: doc.id } });
     await db.documentRequest.updateMany({ where: { supplierId: sup.id, status: "pending", paymentId: p.id }, data: { status: "fulfilled", documentId: doc.id } });
@@ -227,7 +227,7 @@ export async function uploadCertificate(_: ActionResult, fd: FormData): Promise<
     if (!validUntil && ["books", "withholding", "insurance"].includes(type)) fe.validUntil = L("נדרש תאריך תוקף לאישור זה", "This certificate needs a validity date");
     if (Object.keys(fe).length) return { ok: false, fieldErrors: fe };
     let saved;
-    try { saved = await saveUpload(file!, "docs"); } catch { return { ok: false, fieldErrors: { file: L("קובץ לא נתמך (PDF/JPG/PNG עד 10MB)", "Unsupported file (PDF/JPG/PNG up to 10MB)") } }; }
+    try { saved = await saveUpload(file!, "docs", DOCS_ONLY); } catch { return { ok: false, fieldErrors: { file: L("קובץ לא נתמך (PDF/JPG/PNG עד 10MB)", "Unsupported file (PDF/JPG/PNG up to 10MB)") } }; }
     const last = await db.document.findFirst({ where: { supplierId: sup.id, type }, orderBy: { version: "desc" } });
     // stays non-gating while pending; on approval it takes over "required" from the version it replaces
     const name = prev?.name ?? last?.name ?? DOC_TYPES[type][0];
@@ -286,9 +286,10 @@ export async function submitBankChange(_: ActionResult, fd: FormData): Promise<A
     if (!file) fe.file = L("יש לצרף אישור בעלות על החשבון", "Attach proof of account ownership");
     const same = await db.bankAccount.findFirst({ where: { supplierId: sup.id, status: "active", accountNumber, bankCode: bankCode || undefined, branch: branch || undefined } });
     if (same) fe.accountNumber = L("זה החשבון הפעיל הנוכחי", "This is already the active account");
+    if (await db.bankAccount.count({ where: { supplierId: sup.id, status: "pending" } })) return { ok: false, error: L("כבר ממתינה בקשה לשינוי חשבון בנק — נעדכן אתכם כשתיבדק", "A bank change request is already pending — we'll let you know once it is checked") };
     if (Object.keys(fe).length) return { ok: false, fieldErrors: fe };
     let saved;
-    try { saved = await saveUpload(file!, "bank"); } catch { return { ok: false, fieldErrors: { file: L("קובץ לא נתמך (PDF/JPG/PNG עד 10MB)", "Unsupported file (PDF/JPG/PNG up to 10MB)") } }; }
+    try { saved = await saveUpload(file!, "bank", DOCS_ONLY); } catch { return { ok: false, fieldErrors: { file: L("קובץ לא נתמך (PDF/JPG/PNG עד 10MB)", "Unsupported file (PDF/JPG/PNG up to 10MB)") } }; }
     const doc = await db.document.create({ data: { organizationId: sup.organizationId, code: await nextNumber(sup.organizationId, "DOC"), supplierId: sup.id, type: "bank_ownership", name: saved.name, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, status: "pending", uploadedBy: actor } });
     const acc = await db.bankAccount.create({
       data: { supplierId: sup.id, code: await nextNumber(sup.organizationId, "BNK"), bankName, bankCode: bankCode || null, branch: branch || null, accountNumber, iban: iban || null, swift: swift || null, holderName, currency: sup.currency, status: "pending", enteredBy: "supplier", enteredByName: actor, documentId: doc.id },

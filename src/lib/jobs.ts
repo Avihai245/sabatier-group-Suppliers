@@ -3,6 +3,7 @@
 // Every job is idempotent: one-off side effects (reminders, exceptions, digests) are guarded by
 // IdempotencyKey markers ("job:<org>:<kind>:<ref>"), so running the jobs twice never duplicates them.
 import "server-only";
+import crypto from "crypto";
 import { db, j } from "./db";
 import { notify } from "./notify";
 import { sendMail, appUrl, btn, esc } from "./mail";
@@ -249,8 +250,33 @@ async function webhooksJob(): Promise<{ name: string; affected: number; note?: s
   return { name: "webhooks", affected };
 }
 
-/** Run all daily jobs for an org. Each job is isolated: a failure is reported and the others still run. */
+const LEASE_MS = 30 * 60 * 1000;
+/** One run at a time per organization: an atomic lease row (expires on its own if a run dies). */
+async function takeLease(orgId: string, holder: string) {
+  const now = Date.now(), until = now + LEASE_MS;
+  const rows = await db.$queryRaw<{ holder: string }[]>`INSERT INTO "JobLease" ("organizationId", "name", "holder", "until") VALUES (${orgId}, 'daily', ${holder}, ${until})
+    ON CONFLICT ("organizationId", "name") DO UPDATE SET "holder" = excluded."holder", "until" = excluded."until" WHERE "JobLease"."until" < ${now} RETURNING "holder"`;
+  return rows.length > 0 && rows[0].holder === holder;
+}
+async function releaseLease(orgId: string, holder: string) {
+  await db.$executeRaw`DELETE FROM "JobLease" WHERE "organizationId" = ${orgId} AND "name" = 'daily' AND "holder" = ${holder}`;
+}
+
+/**
+ * Run all daily jobs for an org. Each job is isolated: a failure is reported and the others still run. Overlapping
+ * calls (two schedulers, a manual run during the nightly one) do not run twice: the second reports "already running".
+ */
 export async function runDailyJobs(orgId: string): Promise<JobReport> {
+  const holder = crypto.randomUUID();
+  if (!(await takeLease(orgId, holder))) return [{ name: "lock", affected: 0, note: "already running — skipped" }];
+  try {
+    return await runJobsLocked(orgId);
+  } finally {
+    await releaseLease(orgId, holder).catch(() => {});
+  }
+}
+
+async function runJobsLocked(orgId: string): Promise<JobReport> {
   const org = await db.organization.findUniqueOrThrow({ where: { id: orgId } });
   const jobs: [string, () => Promise<{ name: string; affected: number; note?: string }>][] = [
     ["sla", () => slaJob(orgId, org.slaDays || 2)],

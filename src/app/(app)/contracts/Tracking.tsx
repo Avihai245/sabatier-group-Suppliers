@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Pager } from "@/components/Pager";
 import { dateTime, ago } from "@/lib/format";
 import { Pill, Empty, Card, ButtonLink, Kpi } from "@/components/ui";
 import { DELIVERY, RECEIVED, deliveryOf, sentAtOf, sorted, type TContract, type Delivery } from "./tracking";
@@ -9,12 +10,15 @@ type Mail = { id: string; to: string; subject: string; status: string; error: st
 type Sup = { id: string; name: string; number: string; email: string | null; status: string };
 
 /** Who was sent which contract, whether it reached them, whether they opened it, and whether they signed. */
-export function Tracking({ contracts, mails, without, filter, q, L, locale, edit, roleLabel }: { contracts: TContract[]; mails: Mail[]; without: Sup[]; filter: string; q: string; L: LFn; locale: "he" | "en"; edit: boolean; roleLabel: (r: string) => string }) {
+export function Tracking({ contracts, mails, without, filter, q, page: pageIn = 1, L, locale, edit, roleLabel }: { contracts: TContract[]; mails: Mail[]; without: Sup[]; filter: string; q: string; page?: number; L: LFn; locale: "he" | "en"; edit: boolean; roleLabel: (r: string) => string }) {
   const all = contracts.flatMap((c) => sorted(c).map((s) => ({ c, s, d: deliveryOf(c, s) as Delivery, sent: sentAtOf(c, s) })));
   const count = (f: (d: Delivery) => boolean) => all.filter((r) => f(r.d)).length;
   const match = (d: Delivery) => filter === "received" ? RECEIVED.includes(d) : filter === "not_received" ? !RECEIVED.includes(d) && d !== "cancelled" : filter === "opened" ? d === "opened" : filter === "signed" ? d === "signed" : true;
   const rows = all.filter((r) => match(r.d) && (!q || `${r.c.number} ${r.c.title} ${r.c.supplier.name} ${r.s.name} ${r.s.email ?? ""}`.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => +(b.sent ?? b.c.createdAt) - +(a.sent ?? a.c.createdAt));
+  const PAGE = 50;
+  const page = Math.min(pageIn, Math.max(1, Math.ceil(rows.length / PAGE)));
+  const pageRows = rows.slice((page - 1) * PAGE, page * PAGE);
   const label = (k: string) => k === "all" ? L("כל הנמענים", "All recipients") : k === "received" ? L("קיבלו את החוזה", "Received") : k === "not_received" ? L("לא קיבלו", "Not received") : k === "opened" ? L("פתחו וטרם חתמו", "Opened, not signed") : L("חתמו", "Signed");
   const n = (k: string) => k === "all" ? all.length : k === "received" ? count((d) => RECEIVED.includes(d)) : k === "not_received" ? count((d) => !RECEIVED.includes(d) && d !== "cancelled") : k === "opened" ? count((d) => d === "opened") : count((d) => d === "signed");
   const href = (k: string) => `/contracts?tab=tracking${k !== "all" ? `&d=${k}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
@@ -48,7 +52,7 @@ export function Tracking({ contracts, mails, without, filter, q, L, locale, edit
                 <th>{L("נשלח", "Sent")}</th><th>{L("נפתח", "Opened")}</th><th>{L("נחתם", "Signed")}</th><th>{L("תזכורות", "Reminders")}</th>
               </tr></thead>
               <tbody>
-                {rows.map(({ c, s, d, sent }) => (
+                {pageRows.map(({ c, s, d, sent }) => (
                   <tr key={s.id} data-track={s.id} data-delivery={d}>
                     <td>
                       <div className="font-medium">{s.name} <span className="text-[12px] font-normal text-ink-3">· {roleLabel(s.signerRole)}</span></div>
@@ -69,6 +73,7 @@ export function Tracking({ contracts, mails, without, filter, q, L, locale, edit
                 ))}
               </tbody>
             </table>
+            <Pager page={page} total={rows.length} size={PAGE} href={(n) => `${href(filter)}&page=${n}`} prev={L("הקודם", "Previous")} next={L("הבא", "Next")} />
           </div>
         )}
       </div>
@@ -77,7 +82,7 @@ export function Tracking({ contracts, mails, without, filter, q, L, locale, edit
         <Card title={L("ספקים שלא קיבלו חוזה", "Suppliers that were never sent a contract")} subtitle={L("ספקים פעילים או בתהליך קליטה, בלי אף חוזה במערכת", "Active or onboarding suppliers with no contract on file")} pad={false}>
           {without.length === 0 ? <div className="px-5 py-4 text-[13px] text-ink-3">{L("לכל הספקים נשלח חוזה", "Every supplier has been sent a contract")}</div> : (
             <ul className="max-h-[420px] divide-y divide-[var(--line)] overflow-y-auto" data-testid="no-contract">
-              {without.map((s) => (
+              {without.slice(0, 100).map((s) => (
                 <li key={s.id} className="flex items-center gap-3 px-5 py-2.5 text-[13px]">
                   <div className="min-w-0 flex-1">
                     <Link href={`/suppliers/${s.id}`} className="font-medium hover:text-accent">{s.name}</Link> <span className="ltr num text-[12px] text-ink-3">{s.number}</span>
@@ -88,6 +93,7 @@ export function Tracking({ contracts, mails, without, filter, q, L, locale, edit
               ))}
             </ul>
           )}
+          {without.length > 100 && <div className="border-t border-line px-5 py-2.5 text-[12.5px] text-ink-3">{L(`ועוד ${without.length - 100} ספקים — חפשו ספק כדי לשלוח לו חוזה`, `and ${without.length - 100} more — search for a supplier to send one`)}</div>}
         </Card>
         <Card title={L("יומן מיילים של חוזים", "Contract email log")} subtitle={L("100 ההודעות האחרונות: בקשות חתימה, תזכורות ועותקים חתומים", "Last 100 messages: signing requests, reminders and signed copies")} pad={false}>
           {mails.length === 0 ? <div className="px-5 py-4 text-[13px] text-ink-3">{L("עדיין לא נשלחו מיילים", "No emails yet")}</div> : (

@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { audit, diff } from "@/lib/audit";
 import { run, str, type ActionResult } from "@/lib/action";
-import { hashPassword } from "@/lib/auth";
+import { hashPassword, tooManyFailures } from "@/lib/auth";
 import { mfaDisableAction } from "@/app/(auth)/actions";
 import { actionCtx } from "../_shared/guard";
 
@@ -31,7 +31,13 @@ export async function changePasswordAction(_: ActionResult, fd: FormData): Promi
   return run(async (): Promise<ActionResult> => {
     const { ctx, L } = await actionCtx(anyone);
     const cur = str(fd, "current"), next = String(fd.get("password") ?? ""), confirm = String(fd.get("confirm") ?? "");
+    // the new password's rules are checked first, so a correct current password can't be told apart by the error
+    if (next.length < 8) return { ok: false, error: L("סיסמה של 8 תווים לפחות", "At least 8 characters"), fieldErrors: { password: L("8 תווים לפחות", "At least 8 characters") } };
+    if (next !== confirm) return { ok: false, error: L("הסיסמאות אינן תואמות", "Passwords don't match"), fieldErrors: { confirm: L("אינה תואמת", "Doesn't match") } };
+    // same throttle as re-authentication: wrong current passwords count toward one limit
+    if (await tooManyFailures("auth.reauth_failed", { actorId: ctx.user.id })) return { ok: false, error: L("יותר מדי ניסיונות. נסו שוב בעוד 15 דקות.", "Too many attempts. Try again in 15 minutes.") };
     const u = await db.user.findUniqueOrThrow({ where: { id: ctx.user.id } });
+    if (!u.passwordHash || !(await bcrypt.compare(cur, u.passwordHash))) await audit(ctx, { action: "auth.reauth_failed", entityType: "User", entityId: u.id, entityLabel: u.email, after: { via: "password_change" } });
     if (!u.passwordHash || !(await bcrypt.compare(cur, u.passwordHash))) return { ok: false, error: L("הסיסמה הנוכחית שגויה", "Current password is wrong"), fieldErrors: { current: L("סיסמה שגויה", "Wrong password") } };
     if (next.length < 8) return { ok: false, error: L("סיסמה של 8 תווים לפחות", "At least 8 characters"), fieldErrors: { password: L("8 תווים לפחות", "At least 8 characters") } };
     if (next !== confirm) return { ok: false, error: L("הסיסמאות אינן תואמות", "Passwords don't match"), fieldErrors: { confirm: L("אינה תואמת", "Doesn't match") } };

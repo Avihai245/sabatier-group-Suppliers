@@ -5,7 +5,7 @@ import { getI18n } from "@/i18n";
 import { money, date } from "@/lib/format";
 import { PageHeader, Card, ButtonLink, Denied } from "@/components/ui";
 import { REQUEST_STATUS, deptLabel, label } from "@/lib/status";
-import { paymentBlockers } from "@/lib/engine/validation";
+import { supplierBlockers } from "@/lib/engine/validation";
 import { remainingOf, maskAccount, pullPendingBankFromBatches } from "@/lib/payops";
 import { FinanceTable, type FRow } from "./FinanceClient";
 
@@ -28,8 +28,10 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     orderBy: [{ dueDate: "asc" }],
   });
   const blockersById = new Map<string, string[]>();
-  for (const r of reqs.filter((x) => ["approved", "scheduled", "failed"].includes(x.status))) {
-    const b = await paymentBlockers(r.id);
+  const payable = reqs.filter((x) => ["approved", "scheduled", "failed"].includes(x.status));
+  const bySupplier = await supplierBlockers(payable.map((r) => r.supplierId));
+  for (const r of payable) {
+    const b = bySupplier.get(r.supplierId) ?? [];
     if (b.length) blockersById.set(r.id, b.map((x) => (locale === "en" ? x.en : x.he)));
   }
   const inQ: Record<(typeof QUEUES)[number], (r: (typeof reqs)[number]) => boolean> = {

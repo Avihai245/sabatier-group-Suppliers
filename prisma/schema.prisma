@@ -433,6 +433,7 @@ model ApprovalStep {
   emailToken    String?   @unique // one-time approve-from-email link
   @@index([requestId])
   @@index([approverId, decision])
+  @@index([decidedById, decidedAt])
 }
 
 model PaymentBatch {
@@ -543,6 +544,8 @@ model AuditEvent {
 
   @@index([organizationId, createdAt])
   @@index([entityId])
+  @@index([action, createdAt]) // brute-force counters, job history
+  @@index([organizationId, entityType, entityId, action])
 }
 
 model Notification {
@@ -583,6 +586,8 @@ model EmailOutbox {
   sentAt    DateTime?
   createdAt DateTime  @default(now())
   @@index([status])
+  @@index([organizationId, kind, createdAt])
+  @@index([organizationId, createdAt])
 }
 
 model AutomationRule {
@@ -904,4 +909,23 @@ model SavedView {
   name      String
   params    String
   createdAt DateTime @default(now())
+}
+
+/// Sequential document numbers per organization and key (SUP, PAY-2026, …), allocated with one atomic UPDATE … RETURNING.
+model NumberCounter {
+  organizationId String
+  key            String
+  value          Int    @default(0)
+
+  @@id([organizationId, key])
+}
+
+/// Single-run lease for scheduled jobs (one daily run per organization at a time).
+model JobLease {
+  organizationId String
+  name           String
+  holder         String
+  until          Float // epoch milliseconds
+
+  @@id([organizationId, name])
 }

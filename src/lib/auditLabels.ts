@@ -13,6 +13,7 @@ const MAP: Record<string, [string, string]> = {
   "supplier.updated": ["עדכן/ה ספק", "updated a supplier"],
   "supplier.approved": ["אישר/ה ספק", "approved a supplier"],
   "supplier.status": ["שינה/תה סטטוס ספק", "changed supplier status"],
+  "supplier.status_bank": ["סטטוס ספק עודכן בבדיקת חשבון בנק", "supplier status changed by a bank check"],
   "supplier.invited": ["הזמין/ה ספק", "invited a supplier"],
   "bank.requested": ["ביקש/ה שינוי חשבון בנק", "requested a bank change"],
   "bank.verified": ["אימת/ה חשבון בנק", "verified a bank account"],

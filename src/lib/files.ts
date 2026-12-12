@@ -12,11 +12,14 @@ const EXT: Record<string, string> = { "application/pdf": ".pdf", "image/png": ".
 export type Saved = { path: string; sha256: string; size: number; mime: string; name: string };
 
 /** Store an uploaded file outside the public folder (served only through the authorised /api/files route). */
-export async function saveUpload(file: File, folder = "docs"): Promise<Saved> {
+/** What suppliers and other outside parties may upload: documents, never spreadsheets. */
+export const DOCS_ONLY = ["application/pdf", "image/png", "image/jpeg", "image/jpg", "image/webp"];
+
+export async function saveUpload(file: File, folder = "docs", only: string[] = ALLOWED): Promise<Saved> {
   if (!file || typeof file === "string" || file.size === 0) throw new Error("no file");
   if (file.size > MAX_UPLOAD) throw new Error("file too large (max 10MB)");
   const mime = file.type || "application/octet-stream";
-  if (!ALLOWED.includes(mime)) throw new Error("file type not allowed");
+  if (!ALLOWED.includes(mime) || !only.includes(mime)) throw new Error("file type not allowed");
   const buf = Buffer.from(await file.arrayBuffer());
   if (!looksLike(buf, mime)) throw new Error("file content does not match its type");
   return saveBuffer(buf, file.name, mime, folder);

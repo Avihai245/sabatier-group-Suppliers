@@ -33,7 +33,8 @@ export default async function Dashboard() {
   const [mySteps, openEx, paidReqs, openReqs, dueSoon, activity, expiring, finCount, approvedToday, clients, cardcom, mediaCur] = await Promise.all([
     myTurnSteps(ctx),
     db.exception.findMany({ where: { organizationId: O, status: "open" }, orderBy: [{ severity: "asc" }, { createdAt: "asc" }], take: 5 }),
-    db.paymentRequest.findMany({ where: { ...reqScope(ctx), status: "paid", paidAt: { gte: new Date(new Date().getFullYear() - 1, new Date().getMonth() - 9, 1) } }, include: { supplier: true } }),
+    // only what the charts need, from the earliest month any of them shows (9-month trend, year to date, 90 days)
+    db.paymentRequest.findMany({ where: { ...reqScope(ctx), status: "paid", paidAt: { gte: new Date(Math.min(new Date(new Date().getFullYear(), 0, 1).getTime(), new Date(new Date().getFullYear(), new Date().getMonth() - 8, 1).getTime())) } }, select: { paidAt: true, total: true, currency: true, supplier: { select: { category: true } } } }),
     db.paymentRequest.findMany({ where: { ...reqScope(ctx), status: { in: ["submitted", "manager", "finance", "approved", "scheduled", "exception", "changes"] } }, select: { total: true, currency: true, status: true } }),
     db.paymentRequest.findMany({ where: { ...reqScope(ctx), status: { in: ["approved", "scheduled", "finance", "manager"] }, dueDate: { lte: in14 } }, include: { supplier: true }, orderBy: { dueDate: "asc" } }),
     db.auditEvent.findMany({ where: { organizationId: O, action: { not: "seed" } }, orderBy: { createdAt: "desc" }, take: 7 }),
@@ -56,7 +57,7 @@ export default async function Dashboard() {
   const exHigh = openEx.filter((e) => e.severity === "high").length;
 
   // approval times (last 60 days) by step kind
-  const decided = await db.approvalStep.findMany({ where: { decision: "approved", decidedAt: { gte: new Date(Date.now() - 60 * 86400000) }, request: { organizationId: O } }, include: { request: { select: { submittedAt: true } } } });
+  const decided = await db.approvalStep.findMany({ where: { decision: "approved", decidedAt: { gte: new Date(Date.now() - 60 * 86400000) }, request: { organizationId: O } }, select: { kind: true, decidedAt: true, request: { select: { submittedAt: true } } } });
   const sla = ["manager", "finance", "cfo"].map((k) => {
     const xs = decided.filter((d) => d.kind === k && d.request.submittedAt && d.decidedAt).map((d) => Math.max(0, (d.decidedAt!.getTime() - d.request.submittedAt!.getTime()) / 86400000));
     return { k, avg: xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null, n: xs.length };

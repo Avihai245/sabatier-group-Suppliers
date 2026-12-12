@@ -143,7 +143,7 @@ export async function verifyBankAction(_: ActionResult, fd: FormData): Promise<A
         const stillPending = await db.bankAccount.count({ where: { supplierId: s.id, status: "pending" } });
         if (!otherEx && !expired && !stillPending && (SUPPLIER_TRANSITIONS.hold ?? []).includes("active")) {
           await db.supplier.update({ where: { id: s.id }, data: { status: "active", statusNote: null } });
-          await audit(ctx, { action: "supplier.status", entityType: "Supplier", entityId: s.id, entityLabel: s.number, before: { status: "hold" }, after: { status: "active", reason: "bank verified" } });
+          await audit(ctx, { action: "supplier.status_bank", entityType: "Supplier", entityId: s.id, entityLabel: s.number, before: { status: "hold" }, after: { status: "active", reason: "bank verified" } });
           reactivated = true;
         }
       }
@@ -160,7 +160,7 @@ export async function verifyBankAction(_: ActionResult, fd: FormData): Promise<A
     const from = s.status;
     if (from !== "blocked") {
       await db.supplier.update({ where: { id: s.id }, data: { status: "blocked", lockedReason: "חשד להתחזות · suspected impersonation", statusNote: note } });
-      await audit(ctx, { action: "supplier.status", entityType: "Supplier", entityId: s.id, entityLabel: s.number, before: { status: from }, after: { status: "blocked", lockedReason: "suspected impersonation" } });
+      await audit(ctx, { action: "supplier.status_bank", entityType: "Supplier", entityId: s.id, entityLabel: s.number, before: { status: from }, after: { status: "blocked", lockedReason: "suspected impersonation" } });
     }
     // anything of this supplier sitting in an unpaid batch comes out
     const inBatch = await db.paymentRequest.findMany({ where: { supplierId: s.id, status: "scheduled", batchId: { not: null } } });

@@ -16,7 +16,8 @@ export function RolesMatrix({ roles, initial, screens, sensitive, actions, edita
   const [cfg, setCfg] = useState(initial);
   const dirty = useMemo(() => JSON.stringify(cfg) !== JSON.stringify(initial), [cfg, initial]);
   const label = (r: string) => (locale === "en" ? cfg[r].labelEn : cfg[r].labelHe);
-  const locked = (r: string, group: string, k: string) => r === "admin" && ((group === "screens" && k === "settings") || (group === "actions" && k === "manageUsers"));
+  // the administrator role keeps every screen, user management and rules (enforced on the server as well)
+  const locked = (r: string, group: string, k: string) => r === "admin" && (group === "screens" || (group === "actions" && (k === "manageUsers" || k === "manageRules")));
   const upd = (r: string, f: (c: RoleCfg) => RoleCfg) => editable && setCfg((x) => ({ ...x, [r]: f(x[r]) }));
   const cycle = (r: string, s: string) => !locked(r, "screens", s) && upd(r, (c) => ({ ...c, screens: { ...c.screens, [s]: NEXT[c.screens[s] ?? "none"] } }));
   const toggle = (r: string, g: "sensitive" | "actions", k: string) => !locked(r, g, k) && upd(r, (c) => ({ ...c, [g]: { ...c[g], [k]: !c[g][k] } }));

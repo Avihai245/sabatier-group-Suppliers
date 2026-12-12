@@ -89,13 +89,54 @@ Automated suites (production build, fresh seed), latest run:
 
 The first performance review was cut off by a service rate limit before it reported; it was re-run in full in round 2.
 
-## Round 2 — re-verification and final verdicts
+## Round 2 — re-verification of the round-1 fixes
 
-_Filled in from the round-2 reports._
+| Member | Verdict | What remained |
+|---|---|---|
+| C1 Suppliers & portal | REJECT | **N1** — approving a portal certificate cleared the "required" flag of every version, so an expired renewed certificate stopped blocking payments. Fixed: the approved version takes the flag over from the version it replaces. Also: HTML accepted as `text/csv` (fixed), demo budget for the resubmission story (fixed), resubmission block shown without its reason (fixed). |
+| C2 Payments | REJECT | N1 parallel credits, N2/N3 credit on a batched request, N4 side effects lost under contention, N5 zero-net requests, N6 net-to-pay display. All fixed: guarded credit transaction, credit refused while in a batch, the payment audit inside the payment transaction plus retried follow-ups, fully credited requests settle at final approval, net shown. |
+| C3 Clients, settings, users | APPROVE WITH CONDITIONS | Non-admin user manager could escalate (fixed); media hidden by a personal override still visible in places (fixed); admin role not locked in the matrix, outbox tab visible, invite page not showing "expired" (all fixed). |
+| C4 Security | REJECT | Bank dual control bypassed by create / status / portal paths; user-manager escalation. Fixed: anyone who created, imported, edited, invited, onboarded, opened the portal for or changed the contacts of a supplier can never verify its bank change; non-admins cannot grant, edit or create privileged users. Also: re-auth and bank-change passwords throttled, approval limit 0 = no approval, plain-text token links masked, CSS escapes dropped. |
+| C5 Performance | REJECT (report arrived with round 3) | See round 3. |
+
+## Round 3 — final verdicts on the fixed build
+
+Every member re-tested on a fresh copy of the build that contained all round-2 fixes.
+
+| Member | Verdict | Blockers re-verified | New findings |
+|---|---|---|---|
+| C1 Suppliers & portal | **APPROVE WITH CONDITIONS** | N1 fixed (approve and reject paths, cron, payment block); `text/csv` markup refused, stored and downloaded as `.csv` | none blocking. Second pending bank change allowed (now refused); portal uploads accepted spreadsheets (now PDF / images only); staff upload did not take over "required" (now does) |
+| C3 Clients, settings, users | **APPROVE WITH CONDITIONS** | escalation 27/27 refused; admin role locked; close-not-open settings/audit; invite expiry; outbox admin-only; per-user screens end to end 64/66 (2 script errors) | media cards on the client page ignored media access (fixed); user managers could grant CEO / Legal / Finance Team (fixed — every role with a financial power or unlimited approval is privileged, also by personal override); self-delegation (refused) |
+| C4 Security | **APPROVE WITH CONDITIONS** | all five round-2 blockers fixed | **N1 High** one person could decide two steps of a request through a delegation (fixed: one person decides one step); N2 CEO / Legal grants (fixed); **N3** password change was an unthrottled password oracle (fixed: rules checked first, shared throttle, audited); N4 MFA-disable guesses (throttled); N6 verifier barred after their own bank decision (fixed) |
+| C2 Payments | **REJECT** → fixed, re-verification in round 4 | N1, N5, N6, limit 0, amount gap, MASAV warning fixed; end-to-end passes | **B1** credit and payment at the same moment overpaid; **B2** credit during batch creation left a stale bank-file amount; **B3** two batches created at once took the same request. Fixed: the payment is guarded on the credit state; each request joins a batch in one transaction only from "approved, in no batch, no planned transfer, same amounts"; a credit is refused once a transfer is planned; open batches export only lines still planned for them |
+| C5 Performance | **REJECT** → fixed, re-verification in round 4 | demo size: every screen p95 ≤ 353 ms in the browser, 0 errors, 78 req/s at 50 users | **Blocker 1** five or more concurrent writes stalled the app (number allocation was an interactive SQLite transaction) — now one atomic `UPDATE … RETURNING`; **Blocker 2** at 1–3 years of data receipts, documents, contracts and clients rendered every row (up to 72 MB, GBs of memory) — now paged 50 per page with SQL counts, board columns capped, finance blockers loaded once per supplier, dashboard queries trimmed; cron could run twice at once — now a lease per organization; three missing indexes added; database errors are logged and shown as "system busy" |
 
 ## Open conditions before go-live
 
-_Filled in from the round-2 reports._
+These are not code defects the council could fix; they are deployment steps and business decisions. Go-live is approved
+on condition that each is done or explicitly accepted by its owner.
+
+| # | Condition | Owner | Raised by |
+|---|---|---|---|
+| G1 | Real MASAV codes: set `MASAV_INSTITUTE_CODE` and `MASAV_SENDING_INSTITUTE` (the batch page warns while they are missing) | Finance | C2 |
+| G2 | Finance ruling on withholding tax when a credit note is offset (today the credit reduces the net at full value and withholding is not recomputed), and rounding of foreign withholding | Finance / accountant | C2 |
+| G3 | Policy decision: may an administrator record payments (today `admin` can pay) | Management | C2 |
+| G4 | HTTPS deployment behind one known reverse proxy (`TRUSTED_PROXY_HOPS`), so Secure cookies and per-IP throttling work | IT | C4 |
+| G5 | Production database starts empty: do not run the demo seed; rotate every API key and token created during testing | IT | C4 |
+| G6 | Outgoing webhooks only to public HTTPS addresses (no private / internal hosts), or keep webhooks off | IT | C4 |
+| G7 | `npm audit`: clear high and critical advisories before deploying | IT | C4 |
+| G8 | Single instance with SQLite, at least 2 GB RAM, nightly backup of the database *and* its WAL file; the daily jobs scheduled once a day. Move to PostgreSQL before running a second instance or before about 20 concurrently active users / month-end portal rushes | IT | C5 |
+| G9 | `SESSION_SECRET`, `CRON_SECRET`, `CARDCOM_WEBHOOK_SECRET` set to strong random values | IT | C4 |
+
+## Accepted after go-live (tracked, not blocking)
+
+- CSP still allows `'unsafe-inline'` (Next.js inline scripts); move to nonces.
+- Cardcom webhook secret is also accepted as `?secret=` because Cardcom's notification URL cannot send a header.
+- The pre-OTP signing page shows the party names; lockout can be triggered by someone who knows an e-mail address (rate limits are per account).
+- "Ready to pay" on the dashboard and payment list uses gross totals; finance desk shows net.
+- Escalated approver gets an in-app notice but no new e-mail link; failure exception is not closed automatically after a successful re-pay; TRN numbers can have gaps when a transfer is not created (numbers are never reused).
+- Report PDFs at multi-year volume take 6–10 s and are generated in the request.
+- Minor UI: `/notifications` reachable when the dashboard is hidden; the media restricted page lists the names of authorised users; final-approval message on a request settled by credit.
 
 ## Sign-off
 

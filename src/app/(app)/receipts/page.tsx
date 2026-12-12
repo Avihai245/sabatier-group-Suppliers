@@ -8,26 +8,37 @@ import { ActionButton } from "@/components/ui/client";
 import { RECEIPT_RULES, ESCALATE_AT } from "@/lib/receipts";
 import { remindReceiptAction, reminderRoundAction } from "./actions";
 import { ReceivedButton } from "./ReceiptsClient";
+import { Pager, pageOf } from "@/components/Pager";
 
 const VIEWS = ["all", "missing", "received", "escalated"] as const;
 
-export default async function ReceiptsPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+const PAGE = 50;
+
+export default async function ReceiptsPage({ searchParams }: { searchParams: Promise<{ view?: string; page?: string }> }) {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
   if (!canView(ctx, "receipts")) return <Denied screen={L("קבלות אחרי תשלום", "Receipts after payment")} locale={locale} />;
   const sp = await searchParams;
   const view = VIEWS.includes(sp.view as never) ? sp.view! : "all";
+  const page = pageOf(sp.page);
   const O = ctx.org.id;
-  const pays = await db.payment.findMany({ where: { organizationId: O, status: "paid" }, include: { request: { include: { supplier: true } } }, orderBy: { paidAt: "desc" } });
-  const relevant = pays.filter((p) => p.receiptStatus !== "not_required");
-  const isEsc = (p: (typeof pays)[number]) => p.receiptStatus === "missing" && p.receiptReminders >= ESCALATE_AT;
-  const filt: Record<string, (p: (typeof pays)[number]) => boolean> = { all: () => true, missing: (p) => p.receiptStatus === "missing", received: (p) => p.receiptStatus === "received", escalated: isEsc };
-  const list = relevant.filter(filt[view]);
-  const received = relevant.filter((p) => p.receiptStatus === "received");
-  const missing = relevant.filter((p) => p.receiptStatus === "missing");
+  // counts in SQL, one page of rows: the list grows with every payment ever made
+  const base = { organizationId: O, status: "paid", receiptStatus: { not: "not_required" } };
+  const WHERE: Record<string, object> = {
+    all: base,
+    missing: { ...base, receiptStatus: "missing" },
+    received: { ...base, receiptStatus: "received" },
+    escalated: { ...base, receiptStatus: "missing", receiptReminders: { gte: ESCALATE_AT } },
+  };
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-  const receivedThisMonth = received.filter((p) => (p.receiptDate ?? p.paidAt ?? new Date(0)) >= monthStart).length;
-  const coverage = relevant.length ? Math.round((received.length / relevant.length) * 100) : 100;
+  const [counts, receivedThisMonth, list] = await Promise.all([
+    Promise.all(VIEWS.map((v) => db.payment.count({ where: WHERE[v] }))).then((n) => Object.fromEntries(VIEWS.map((v, i) => [v, n[i]])) as Record<string, number>),
+    db.payment.count({ where: { ...base, receiptStatus: "received", OR: [{ receiptDate: { gte: monthStart } }, { receiptDate: null, paidAt: { gte: monthStart } }] } }),
+    db.payment.findMany({ where: WHERE[view], include: { request: { select: { number: true, billingMonth: true, supplier: { select: { name: true, number: true } } } } }, orderBy: { paidAt: "desc" }, skip: (page - 1) * PAGE, take: PAGE }),
+  ]);
+  const isEsc = (p: (typeof list)[number]) => p.receiptStatus === "missing" && p.receiptReminders >= ESCALATE_AT;
+  const relevantN = counts.all, receivedN = counts.received, missingN = counts.missing;
+  const coverage = relevantN ? Math.round((receivedN / relevantN) * 100) : 100;
   const anyToken = await db.documentRequest.findFirst({ where: { organizationId: O, status: "pending", type: { in: ["tax_invoice_receipt", "receipt"] } }, orderBy: { createdAt: "desc" } });
   const edit = canEdit(ctx, "receipts");
   const labels: Record<string, string> = { all: L("הכל", "All"), missing: L("חסרות קבלה", "Missing"), received: L("התקבלו", "Received"), escalated: L("הוסלמו", "Escalated") };
@@ -43,8 +54,8 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
         </>} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label={L("כיסוי מסמכים", "Document coverage")} value={`${coverage}%`} sub={L(`${received.length} מתוך ${relevant.length} תשלומים`, `${received.length} of ${relevant.length} payments`)} tone={coverage < 80 ? "warn" : "ok"} />
-        <Kpi label={L("חסרות קבלה", "Missing receipt")} value={missing.length} tone={missing.length ? "warn" : undefined} sub={L("תזכורת אוטומטית 3 ימים אחרי תשלום", "Automatic reminder 3 days after payment")} href="/receipts?view=missing" />
+        <Kpi label={L("כיסוי מסמכים", "Document coverage")} value={`${coverage}%`} sub={L(`${receivedN} מתוך ${relevantN} תשלומים`, `${receivedN} of ${relevantN} payments`)} tone={coverage < 80 ? "warn" : "ok"} />
+        <Kpi label={L("חסרות קבלה", "Missing receipt")} value={missingN} tone={missingN ? "warn" : undefined} sub={L("תזכורת אוטומטית 3 ימים אחרי תשלום", "Automatic reminder 3 days after payment")} href="/receipts?view=missing" />
         <Kpi label={L("התקבלו החודש", "Received this month")} value={receivedThisMonth} sub={L("מסודר לפי ספק וחודש חיוב", "By supplier and billing month")} href="/receipts?view=received" />
         <div className="card card-pad">
           <div className="text-[12.5px] text-ink-3">{L("מסך הספק", "Supplier screen")}</div>
@@ -58,11 +69,11 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
       </Card>
 
       <nav className="flex flex-wrap gap-2">
-        {VIEWS.map((v) => <Link key={v} href={`/receipts?view=${v}`} scroll={false} className="chip" aria-current={v === view ? "page" : undefined}>{labels[v]} <span className="n num">{relevant.filter(filt[v]).length}</span></Link>)}
+        {VIEWS.map((v) => <Link key={v} href={`/receipts?view=${v}`} scroll={false} className="chip" aria-current={v === view ? "page" : undefined}>{labels[v]} <span className="n num">{counts[v]}</span></Link>)}
       </nav>
 
       <Card pad={false}>
-        {relevant.length === 0 ? <Empty title={L("אין עוד חשבוניות מס או קבלות", "No tax invoices or receipts yet")} body={L("מסמכים נדרשים רק לאחר תשלום.", "Documents are required only after payment.")} /> :
+        {relevantN === 0 ? <Empty title={L("אין עוד חשבוניות מס או קבלות", "No tax invoices or receipts yet")} body={L("מסמכים נדרשים רק לאחר תשלום.", "Documents are required only after payment.")} /> :
           list.length === 0 ? <Empty tone={view === "missing" || view === "escalated" ? "positive" : "neutral"} title={view === "missing" || view === "escalated" ? L("כל המסמכים התקבלו", "All documents received") : L("אין תשלומים בתצוגה הזו", "No payments in this view")} action={<Link className="btn" href="/receipts">{L("הצג הכל", "Show all")}</Link>} /> : (
             <div className="scroll-x">
               <table className="tbl">
@@ -92,6 +103,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
                   })}
                 </tbody>
               </table>
+              <Pager page={page} total={counts[view]} size={PAGE} href={(n) => `/receipts?view=${view}&page=${n}`} prev={L("הקודם", "Previous")} next={L("הבא", "Next")} />
             </div>
           )}
       </Card>

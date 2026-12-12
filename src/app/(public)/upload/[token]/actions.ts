@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { getI18n } from "@/i18n";
 import { run, str, numv, dateOrNull, type ActionResult } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { saveUpload, fileFrom } from "@/lib/files";
+import { saveUpload, fileFrom, DOCS_ONLY } from "@/lib/files";
 import { nextNumber } from "@/lib/numbering";
 import { notify } from "@/lib/notify";
 import { recordReceipt } from "@/lib/receipts";
@@ -41,7 +41,7 @@ export async function supplierUploadAction(_: ActionResult, fd: FormData): Promi
     if (!/^\d{2}$/.test(month) || !/^\d{4}$/.test(year)) fe.month = L("יש לבחור חודש ושנה", "Choose month and year");
     if (Object.keys(fe).length) return { ok: false, error: L("יש לתקן את השדות המסומנים", "Fix the highlighted fields"), fieldErrors: fe };
 
-    const saved = await saveUpload(file!, "receipts");
+    const saved = await saveUpload(file!, "receipts", DOCS_ONLY);
     const period = `${year}-${month}`;
     const actor = `${dr.supplier.contactName ?? dr.supplier.name} (${L("ספק", "supplier")})`;
     let docId: string | null;

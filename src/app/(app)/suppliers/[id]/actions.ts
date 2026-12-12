@@ -242,6 +242,7 @@ export async function bankChangeAction(_: ActionResult, fd: FormData): Promise<A
     }
     if (!str(fd, "reason")) fe.reason = L("נדרשת סיבה / מקור הבקשה", "Reason / source of the request required");
     if (Object.keys(fe).length) return { ok: false, fieldErrors: fe, error: L("יש לתקן את השדות", "Fix the fields") };
+    if (await db.bankAccount.count({ where: { supplierId: s.id, status: "pending" } })) return { ok: false, error: L("כבר ממתין שינוי חשבון בנק לספק זה — יש לאמת או לדחות אותו לפני הזנת שינוי נוסף", "A bank change is already pending for this supplier — verify or reject it before entering another") };
     const dups = await findDuplicates(ctx.org.id, { accountNumber: foreign ? null : acct, branch, iban: foreign ? iban : null }, s.id);
     if (dups.length) return { ok: false, error: L("החשבון רשום לספק אחר: ", "Account belongs to another supplier: ") + dupMessage(dups, locale), data: { duplicates: dups } };
     let documentId: string | null = null;
@@ -303,9 +304,12 @@ export async function uploadDocAction(_: ActionResult, fd: FormData): Promise<Ac
     const type = str(fd, "type");
     if (!DOC_TYPES[type]) return { ok: false, fieldErrors: { type: L("יש לבחור סוג", "Choose a type") }, error: L("יש לבחור סוג מסמך", "Choose a document type") };
     const code = await nextNumber(ctx.org.id, "DOC");
+    // a new version of a required document takes the "required" flag over from the versions it replaces
+    const prevRequired = await db.document.findMany({ where: { supplierId: s.id, type, required: true, status: { notIn: ["pending", "rejected"] } }, select: { id: true } });
     const doc = await db.document.create({
-      data: { organizationId: ctx.org.id, code, supplierId: s.id, type, name: str(fd, "name") || `${DOC_TYPES[type][0]}${validUntil ? ` · ${validUntil.getFullYear()}` : ""}`, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, validUntil, required: bool(fd, "required"), status: docState({ validUntil, status: "valid" }), uploadedBy: ctx.user.name },
+      data: { organizationId: ctx.org.id, code, supplierId: s.id, type, name: str(fd, "name") || `${DOC_TYPES[type][0]}${validUntil ? ` · ${validUntil.getFullYear()}` : ""}`, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, validUntil, required: bool(fd, "required") || prevRequired.length > 0, status: docState({ validUntil, status: "valid" }), uploadedBy: ctx.user.name },
     });
+    if (prevRequired.length) await db.document.updateMany({ where: { id: { in: prevRequired.map((d) => d.id) } }, data: { required: false } });
     await audit(ctx, { action: "document.uploaded", entityType: "Document", entityId: doc.id, entityLabel: `${s.number} · ${code}`, after: { type, validUntil, required: doc.required } });
     await db.documentRequest.updateMany({ where: { organizationId: ctx.org.id, supplierId: s.id, type, status: "pending" }, data: { status: "fulfilled", documentId: doc.id } });
     // onboarding was waiting for documents: once every required one is on file the supplier moves on to review

@@ -158,20 +158,10 @@ export async function checkClientLoss(orgId: string, clientId: string, month: st
 
 /** Org-scoped sequential client number that never collides with existing numbers (CL-1043 after CL-1042). */
 export async function nextClientNumber(orgId: string) {
-  return bumpAndNext(orgId, "CL", (await db.client.findMany({ where: { organizationId: orgId }, select: { number: true } })).map((c) => c.number));
+  return nextNumber(orgId, "CL");
 }
 export async function nextPartnerCode(orgId: string) {
-  return bumpAndNext(orgId, "PT", (await db.partner.findMany({ where: { organizationId: orgId }, select: { code: true } })).map((c) => c.code));
-}
-async function bumpAndNext(orgId: string, kind: "CL" | "PT", existing: string[]) {
-  const max = Math.max(0, ...existing.map((n) => Number(n.replace(/\D/g, "")) || 0));
-  const org = await db.organization.findUniqueOrThrow({ where: { id: orgId } });
-  const counters = j<Record<string, number>>(org.counters, {});
-  if ((counters[kind] ?? 0) < max) {
-    counters[kind] = max;
-    await db.organization.update({ where: { id: orgId }, data: { counters: JSON.stringify(counters) } });
-  }
-  return nextNumber(orgId, kind);
+  return nextNumber(orgId, "PT");
 }
 
 // ───────── Media / ads ─────────

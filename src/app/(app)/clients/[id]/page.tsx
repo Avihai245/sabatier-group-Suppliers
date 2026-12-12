@@ -132,6 +132,7 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
 
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
             <div className="space-y-5">
+              {mediaOk ? (<>
               <Card title={`${L("תקציב ממומן", "Media budget")} · ${monthLabel(month, locale)}`} subtitle={`${L("בתיק", "In file")}: ${money(c.mediaBudget)}`}
                 actions={closedMonth ? <Pill tone="neutral" shape="solid">{L("החודש נסגר", "Month closed")}</Pill> : media ? <Pill tone="info">{media.approvedSource === "pm" ? L("עודכן ידנית", "Updated by PM") : L("מהתיק", "From file")}</Pill> : <Pill>{L("החודש לא נפתח", "Month not opened")}</Pill>}>
                 <div className="grid gap-5 md:grid-cols-2">
@@ -175,6 +176,9 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
                   </ul>
                 )}
               </Card>
+              </>) : (
+                <Card id="media-restricted" title={L("תקציב ממומן והוצאות פרסום", "Media budget & ad spend")}><div className="text-[13px] text-ink-3">{L("נתוני מדיה זמינים רק למורשי אזור המדיה", "Media figures are available only to users with media access")}</div></Card>
+              )}
             </div>
 
             <Card title={L("פרטי הלקוח", "Client details")} actions={edit ? <><EditFieldsButton id={c.id} defs={fieldDefs} values={values} groupLabel={groupLabel} /><AddFieldButton clientId={c.id} catalog={FIELD_CATALOG.filter((f) => !defs.some((d) => d.key === f.key)).map((f) => ({ key: f.key, label: locale === "en" ? f.labelEn : f.label, type: f.type, group: f.group }))} types={Object.entries(FIELD_TYPES).map(([k, v]) => [k, locale === "en" ? v[1] : v[0]])} groups={Object.entries(FIELD_GROUPS).map(([k, v]) => [k, locale === "en" ? v[1] : v[0]])} /></> : undefined}>
@@ -183,7 +187,7 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
                   <div className="kicker mb-2">{L("מסחרי · בסיס", "Commercial · core")}</div>
                   <dl className="kv">
                     <dt>{L("ריטיינר חודשי", "Monthly retainer")}</dt><dd className="num w-fit">{money(c.retainer, c.currency)}</dd>
-                    <dt>{L("תקציב ממומן חודשי", "Monthly media budget")}</dt><dd className="num w-fit">{money(c.mediaBudget)}</dd>
+                    <dt>{L("תקציב ממומן חודשי", "Monthly media budget")}</dt><dd className="num w-fit">{mediaOk ? money(c.mediaBudget) : "—"}</dd>
                     <dt>{L("מזהה קארדקום", "Cardcom id")}</dt><dd className="ltr">{c.cardcomId ?? "—"}</dd>
                   </dl>
                 </div>

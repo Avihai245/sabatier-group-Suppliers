@@ -124,14 +124,29 @@ export const parseFlags = (s: string | null | undefined) => j<Flag[]>(s, []);
 
 /** Checks that gate the actual payment (spec: bank pending / doc expired block payment). */
 export async function paymentBlockers(requestId: string): Promise<Flag[]> {
-  const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId }, include: { supplier: { include: { bankAccounts: true, documents: true } } } });
-  const out: Flag[] = [];
-  const s = r.supplier;
-  if (!s.bankAccounts.some((b) => b.status === "active")) out.push({ code: "bank_missing", severity: "block", he: "אין חשבון בנק מאומת", en: "No verified bank account" });
-  if (s.bankAccounts.some((b) => b.status === "pending")) out.push({ code: "bank_pending", severity: "block", he: "שינוי בנק ממתין לאימות", en: "Bank change pending verification" });
+  const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId }, select: { supplierId: true } });
+  return (await supplierBlockers([r.supplierId])).get(r.supplierId) ?? [];
+}
+
+/** Payment blockers depend only on the supplier: one query for many suppliers (finance desk, batches). */
+export async function supplierBlockers(supplierIds: string[]): Promise<Map<string, Flag[]>> {
   const now = new Date();
-  for (const d of s.documents.filter((d) => d.required && d.validUntil && d.validUntil < now))
-    out.push({ code: "doc_expired", severity: "block", he: `${d.name} פג ב־${d.validUntil!.toLocaleDateString("en-GB")}`, en: `${d.name} expired on ${d.validUntil!.toLocaleDateString("en-GB")}` });
-  if (["hold", "blocked"].includes(s.status)) out.push({ code: "supplier_hold", severity: "block", he: "הספק מושהה / חסום", en: "Supplier on hold / blocked" });
+  const ids = [...new Set(supplierIds)];
+  const out = new Map<string, Flag[]>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const sups = await db.supplier.findMany({
+      where: { id: { in: ids.slice(i, i + 500) } },
+      select: { id: true, status: true, bankAccounts: { select: { status: true } }, documents: { where: { required: true, validUntil: { lt: now } }, select: { name: true, validUntil: true } } },
+    });
+    for (const s of sups) {
+      const f: Flag[] = [];
+      if (!s.bankAccounts.some((b) => b.status === "active")) f.push({ code: "bank_missing", severity: "block", he: "אין חשבון בנק מאומת", en: "No verified bank account" });
+      if (s.bankAccounts.some((b) => b.status === "pending")) f.push({ code: "bank_pending", severity: "block", he: "שינוי בנק ממתין לאימות", en: "Bank change pending verification" });
+      for (const d of s.documents)
+        f.push({ code: "doc_expired", severity: "block", he: `${d.name} פג ב־${d.validUntil!.toLocaleDateString("en-GB")}`, en: `${d.name} expired on ${d.validUntil!.toLocaleDateString("en-GB")}` });
+      if (["hold", "blocked"].includes(s.status)) f.push({ code: "supplier_hold", severity: "block", he: "הספק מושהה / חסום", en: "Supplier on hold / blocked" });
+      out.set(s.id, f);
+    }
+  }
   return out;
 }

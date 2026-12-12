@@ -5,7 +5,7 @@ import { run, str, numv, type ActionResult } from "@/lib/action";
 import { token } from "@/lib/auth";
 import { nextCode } from "../_shared/codes";
 import { sendMail, appUrl, btn } from "@/lib/mail";
-import { ROLES, ACTIONS, SCREENS, ROLE_LABELS, ROLE_DEFAULTS, type Role } from "@/lib/perms";
+import { ROLES, ACTIONS, SCREENS, ROLE_LABELS, ROLE_DEFAULTS, FIN_POWERS, privilegedConfig, type Role } from "@/lib/perms";
 import { DEPARTMENTS } from "@/lib/status";
 import { redirect } from "next/navigation";
 import { viewAs } from "@/app/actions/prefs";
@@ -41,7 +41,13 @@ async function privilegedRole(orgId: string, role: string) {
   const rc = await db.roleConfig.findUnique({ where: { organizationId_role: { organizationId: orgId, role } } });
   const screens = { ...(ROLE_DEFAULTS[role as Role]?.screens ?? {}), ...j<Record<string, string>>(rc?.screens, {}) } as Record<string, string>;
   const actions = { ...(ROLE_DEFAULTS[role as Role]?.actions ?? {}), ...j<Record<string, boolean>>(rc?.actions, {}) } as Record<string, boolean>;
-  return ADMIN_GRANTED.some((s) => screens[s] && screens[s] !== "none") || !!actions.manageUsers || !!actions.manageRules;
+  return privilegedConfig(role, screens, actions, rc ? rc.approvalLimit : ROLE_DEFAULTS[role as Role]?.approvalLimit);
+}
+/** A user is privileged by role, or by personal overrides that grant the same powers or open settings / audit. */
+async function privilegedUser(orgId: string, u: { role: string; permOverrides: string; screenOverrides: string }) {
+  if (await privilegedRole(orgId, u.role)) return true;
+  const o = j<Record<string, boolean>>(u.permOverrides, {}), sc = j<Record<string, string>>(u.screenOverrides, {});
+  return FIN_POWERS.some((a) => o[a] === true) || ADMIN_GRANTED.some((s) => sc[s] && sc[s] !== "none");
 }
 const realAdmin = (ctx: { realRole: string; role: string }) => ctx.realRole === "admin" && ctx.role === "admin";
 
@@ -97,7 +103,7 @@ export async function setUserStatusAction(_: ActionResult, fd: FormData): Promis
     if (!u) return { ok: false, error: L("משתמש לא נמצא", "User not found") };
     const to = str(fd, "status") === "disabled" ? "disabled" : u.passwordHash ? "active" : "invited";
     if (u.id === ctx.user.id) return { ok: false, error: L("אי אפשר להשבית את עצמך", "You can't disable yourself") };
-    if (!realAdmin(ctx) && (await privilegedRole(ctx.org.id, u.role))) return { ok: false, error: L("רק מנהל מערכת יכול לשנות סטטוס של משתמש בתפקיד זה", "Only an administrator can change the status of a user with this role") };
+    if (!realAdmin(ctx) && (await privilegedUser(ctx.org.id, u))) return { ok: false, error: L("רק מנהל מערכת יכול לשנות סטטוס של משתמש בתפקיד זה", "Only an administrator can change the status of a user with this role") };
     if (to === "disabled" && u.role === "admin") {
       const admins = await db.user.count({ where: { organizationId: ctx.org.id, role: "admin", status: "active" } });
       if (admins <= 1) return { ok: false, error: L("חייב להישאר לפחות מנהל מערכת פעיל אחד", "At least one active admin must remain") };
@@ -136,6 +142,7 @@ export async function updateUserAction(_: ActionResult, fd: FormData): Promise<A
     if (fd.has("delegateId")) {
       const d = str(fd, "delegateId");
       if (d && d === u.id) fe.delegateId = L("ממלא מקום לא יכול להיות המשתמש עצמו", "A user can't delegate to themselves");
+      else if (d && d === ctx.user.id && d !== u.delegateId && !realAdmin(ctx)) fe.delegateId = L("אי אפשר למנות את עצמך כממלא מקום — רק מנהל מערכת", "You can't make yourself someone's delegate — only an administrator can");
       else if (d && !(await db.user.findFirst({ where: { id: d, organizationId: ctx.org.id, status: "active" } }))) fe.delegateId = L("משתמש לא פעיל", "Not an active user");
       else data.delegateId = d || null;
     }
@@ -169,7 +176,7 @@ export async function updateUserAction(_: ActionResult, fd: FormData): Promise<A
     if (permChange) await assertReauth(ctx);
     if (!realAdmin(ctx)) {
       const deny = (he: string, en: string) => ({ ok: false as const, error: L(he, en) });
-      if (await privilegedRole(ctx.org.id, u.role)) return deny("רק מנהל מערכת יכול לערוך משתמש בתפקיד מנהל, הגדרות או יומן ביקורת", "Only an administrator can edit a user with admin, settings or audit access");
+      if (await privilegedUser(ctx.org.id, u)) return deny("רק מנהל מערכת יכול לערוך משתמש בתפקיד מנהל, הגדרות או יומן ביקורת", "Only an administrator can edit a user with admin, settings or audit access");
       if ("role" in d.after && (await privilegedRole(ctx.org.id, String(data.role)))) return deny("רק מנהל מערכת יכול להקצות תפקיד זה", "Only an administrator can assign this role");
       if ("permOverrides" in d.after || "approvalLimit" in d.after) return deny("רק מנהל מערכת משנה הרשאות פעולה אישיות ותקרות אישור", "Only an administrator changes personal action permissions and approval limits");
     }

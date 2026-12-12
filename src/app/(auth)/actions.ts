@@ -84,7 +84,11 @@ export async function mfaDisableAction(_: ActionResult, fd: FormData): Promise<A
     const ctx = await getCtx();
     if (!ctx) return { ok: false, error: "not signed in" };
     const code = str(fd, "code").replace(/\s/g, "");
-    if (!ctx.user.mfaSecret || !authenticator.check(code, ctx.user.mfaSecret)) return { ok: false, error: "Invalid code / קוד שגוי" };
+    if (await tooManyFailures("auth.mfa_failed", { actorId: ctx.user.id })) return { ok: false, error: "Too many wrong codes. Try again in 15 minutes. / יותר מדי קודים שגויים. נסו שוב בעוד 15 דקות." };
+    if (!ctx.user.mfaSecret || !authenticator.check(code, ctx.user.mfaSecret)) {
+      await audit(ctx, { action: "auth.mfa_failed", entityType: "User", entityId: ctx.user.id, entityLabel: ctx.user.email, after: { via: "mfa_disable" } });
+      return { ok: false, error: "Invalid code / קוד שגוי" };
+    }
     await db.user.update({ where: { id: ctx.user.id }, data: { mfaEnabled: false, mfaSecret: null } });
     await audit(ctx, { action: "user.mfa_disabled", entityType: "User", entityId: ctx.user.id });
     return { ok: true, message: "MFA disabled / אימות דו־שלבי בוטל" };
