@@ -8,6 +8,7 @@ import { notify, usersByRole } from "@/lib/notify";
 import { nextNumber } from "@/lib/numbering";
 import { saveUpload, fileFrom, DOCS_ONLY } from "@/lib/files";
 import { sendOtp } from "@/lib/otp";
+import { sendMail, esc } from "@/lib/mail";
 import { extractInvoice, type Extracted } from "@/lib/extract";
 import { submitPaymentRequest, resubmitRequest, openException } from "@/lib/engine/requests";
 import { currentStep } from "@/lib/engine/approval";
@@ -351,6 +352,9 @@ export async function savePortalContact(_: ActionResult, fd: FormData): Promise<
     const c = existing ? await db.supplierContact.update({ where: { id: existing.id }, data }) : await db.supplierContact.create({ data: { ...data, supplierId: sup.id } });
     await audit(null, { orgId: sup.organizationId, actorName: actor, action: existing ? "supplier.contact_updated" : "supplier.contact_added", entityType: "Supplier", entityId: sup.id, entityLabel: sup.number, before: existing ? { name: existing.name, email: existing.email, phone: existing.phone } : undefined, after: { name: c.name, email: c.email, phone: c.phone }, source: "portal" });
     if (email && email !== existing?.email) await notify([sup.ownerId], { kind: "system", title: `${sup.name} עדכן/ה איש קשר`, titleEn: `${sup.name} updated a contact`, body: `${name} · ${email} — כתובת זו יכולה להיכנס לפורטל הספקים`, bodyEn: `${name} · ${email}: this address can sign in to the supplier portal`, link: `/suppliers/${sup.id}` });
+    if (email && email !== existing?.email && sup.email && sup.email.toLowerCase() !== email)
+      await sendMail(sup.organizationId, sup.email, L("נוספה כתובת כניסה לפורטל הספקים", "A sign-in address was added to the supplier portal"),
+        `<p>${esc(actor)} ${L("הוסיף/ה את הכתובת", "added the address")} <b>${esc(email)}</b> (${esc(name)}) ${L("כאיש קשר. כתובת זו יכולה מעכשיו להיכנס לפורטל הספקים של", "as a contact. This address can now sign in to the supplier portal of")} ${esc(sup.name)}.</p><p>${L("אם לא אתם ביצעתם את השינוי — היכנסו לפורטל, הסירו את איש הקשר ופנו אלינו.", "If this was not you, sign in to the portal, remove the contact and contact us.")}</p>`, "portal_contact");
     revalidatePath("/portal/profile");
     return { ok: true, message: existing ? L("איש הקשר עודכן", "Contact updated") : L("איש הקשר נוסף", "Contact added") };
   });

@@ -12,7 +12,8 @@ import type { Supplier, Organization } from "@prisma/client";
 
 export const CONTACT_COOKIE = "pr_portal_contact";
 export const BANK_GRANT_COOKIE = "pr_portal_bank";
-export const BLOCKED_STATUSES = ["archived", "expired"];
+export { BLOCKED_STATUSES } from "@/lib/portal";
+import { BLOCKED_STATUSES } from "@/lib/portal";
 
 export type PortalSupplier = Supplier & { organization: Organization };
 

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCtx, sees } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { readStored, downloadName } from "@/lib/files";
-import { getPortalSupplier } from "@/lib/portal";
+import { getPortalSupplier, portalOpen } from "@/lib/portal";
 
 // Documents are never public: served only to a signed-in user of the same org (tax/bank docs need the
 // matching sensitive permission), or to the supplier who owns the document via their portal session.
@@ -23,7 +23,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     else allowed = any("documents", "suppliers");
   } else {
     const sup = await getPortalSupplier();
-    if (sup && doc.supplierId === sup.id) allowed = true;
+    if (sup && portalOpen(sup) && doc.supplierId === sup.id) allowed = true;
   }
   if (!allowed) return new NextResponse("forbidden", { status: 403 });
   const buf = await readStored(doc.filePath);

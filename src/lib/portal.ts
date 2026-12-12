@@ -16,6 +16,10 @@ export async function getPortalSupplier() {
   return db.supplier.findUnique({ where: { id: s.supplierId }, include: { organization: true } });
 }
 
+/** Suppliers in these states cannot use the portal, even with a live session. */
+export const BLOCKED_STATUSES = ["archived", "expired"];
+export const portalOpen = (s: { portalEnabled: boolean; status: string }) => s.portalEnabled && !BLOCKED_STATUSES.includes(s.status);
+
 export async function requirePortalSupplier() {
   const s = await getPortalSupplier();
   if (!s) redirect("/portal/login");

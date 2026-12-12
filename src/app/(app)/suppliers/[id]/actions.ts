@@ -46,6 +46,7 @@ export async function changeStatusAction(_: ActionResult, fd: FormData): Promise
     if (to === "hold" || to === "blocked") data.lockedReason = reason;
     if (to === "archived" || to === "inactive") data.portalEnabled = false;
     await db.supplier.update({ where: { id: s.id }, data });
+    if (data.portalEnabled === false) await db.portalSession.deleteMany({ where: { supplierId: s.id } }); // signed-in suppliers are signed out at once
     await audit(ctx, { action: "supplier.status", entityType: "Supplier", entityId: s.id, entityLabel: s.number, before: { status: s.status }, after: { status: to, reason } });
     if (s.ownerId && s.ownerId !== ctx.user.id) await notify([s.ownerId], { kind: "system", title: `${s.name}: ${label(SUPPLIER_STATUS, to, "he")}`, titleEn: `${s.name}: ${label(SUPPLIER_STATUS, to, "en")}`, body: reason, link: `/suppliers/${s.id}` });
     return { ok: true, message: `${s.number} · ${label(SUPPLIER_STATUS, to, locale)}` };
