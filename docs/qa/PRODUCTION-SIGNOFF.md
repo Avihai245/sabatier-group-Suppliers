@@ -154,7 +154,21 @@ and, after the write queue below, 3,465 / 3,465 succeeded, p95 ≈ 100 ms, no du
 Fixed after round 4a: every write statement and transaction goes through one in-process queue (re-entrant inside a
 transaction; reads are never queued); remove-from-batch is one guarded transaction and a batch is cancelled only if none of
 its transfers was paid meanwhile; infrastructure errors are logged and shown as "system busy" everywhere, including
-per-request loops. Re-verification (round 4b): see below.
+per-request loops.
+
+### C2 Payments — round 4b: **APPROVE**
+
+| Item | Result | Evidence |
+|---|---|---|
+| 22 concurrent payments | **Fixed** | 18/18 payable requests paid (4 were budget-blocked at submission), 232–260 ms each — round 4a: 3/22 after 20–60 s |
+| 6 batches paid in parallel | **Fixed** | 12/12 transfers, all 6 batches paid, ~120 ms — was 2/6 |
+| 12 requests each paid twice at once | **Fixed** | each paid exactly once (1 payment, 1 audit, 1 receipt request, 1 supplier notice); the duplicates refused "already recorded" |
+| Remove-from-batch vs batch pay | **Fixed** | 17 runs, both orders won; no paid request ever returned to "approved" |
+| Error text under load | **Fixed** | no raw database text in any reply; zero infrastructure errors in the server log |
+| B1–B3 re-run, money invariants (101 requests) | **Hold** | no overpayment, no request with two planned transfers, audits = payments |
+
+After go-live: BAT / TRN numbering gaps, duplicate `batch.paid` audits when one batch is paid from two tabs, empty draft
+batches stay listed after their last request is removed.
 
 ## Open conditions before go-live
 

@@ -32,6 +32,20 @@ Without SMTP settings every email (one-time codes, invitations, signing links) l
 - Demo receipt upload: `/upload/demo-receipt-technoflow`
 - Scroll-driven landing page: `/welcome`
 
+## Running in production
+
+Read `docs/qa/PRODUCTION-SIGNOFF.md` first: it lists the conditions for go-live (G1–G9). In short:
+
+- **One instance.** The database is SQLite, and the app queues every database write in-process so that concurrent payments
+  never wait on each other inside the database engine. Run exactly one `next start` process; to scale out, move to
+  PostgreSQL first.
+- Production starts with an **empty database** (`npx prisma db push`, never the demo seed) and strong `SESSION_SECRET`,
+  `CRON_SECRET` and `CARDCOM_WEBHOOK_SECRET` values.
+- Serve over **HTTPS** behind one known reverse proxy (`TRUSTED_PROXY_HOPS`).
+- Schedule `POST /api/cron` (header `x-cron-secret`) **once a day**; overlapping runs are skipped automatically.
+- Back up the database file **and** its `-wal` file nightly.
+- QA suites against a running build: `npm run qa:smoke`, `npm run qa:esign`, `npm run qa:perms`.
+
 ## What's inside
 
 | Area | Routes |

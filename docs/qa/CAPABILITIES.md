@@ -83,9 +83,9 @@ Status key: **PASS** = verified working end to end. **PASS\*** = works, with a k
 | 4.3 | Approval chain from workflow rules (fast lane, CFO > 50k, CEO > 100k, legal, USD conversion), limits, segregation of duties | C2 | PASS |
 | 4.4 | Approve / reject / return, bulk approve, approve from e-mail link (single use, expiry, token rotated on escalation) | C2 | PASS |
 | 4.5 | SLA reminders and escalation (daily jobs) | C2 | PASS\* (escalated approver gets an in-app notice, not a new e-mail link) |
-| 4.6 | Finance desk: pay, partial pay, hold / release, failed / retry; **concurrent submissions record one payment** | C2 | see sign-off |
+| 4.6 | Finance desk: pay, partial pay, hold / release, failed / retry; **concurrent submissions record one payment** | C2 (rounds 1–4b: races and 22 concurrent payments) | PASS |
 | 4.7 | Batches: create, MASAV / SWIFT files, mark batch paid | C2 | PASS\* (MASAV institute codes must be configured) |
-| 4.8 | Credit notes: offset partial and full; a fully credited invoice owes nothing | C2 | see sign-off |
+| 4.8 | Credit notes: offset partial and full; a fully credited invoice owes nothing | C2 (rounds 1–4b: races and 22 concurrent payments) | PASS |
 | 4.9 | Receipts after payment: reminders, escalation, public upload link | C2 | PASS |
 | 4.10 | Exceptions: list, resolve, return to supplier, cancel, approve as exception | C2 | PASS |
 
@@ -121,3 +121,15 @@ Status key: **PASS** = verified working end to end. **PASS\*** = works, with a k
 ## 7. Security baseline
 
 Session cookies (HttpOnly, SameSite, Secure over HTTPS), MFA gate on every page / action / route handler, login and MFA attempt limits, password re-auth for sensitive actions, CSP / HSTS / frame / referrer headers, e-mail HTML sanitizer, deny-by-default file downloads, upload content checks, CSV formula guards, audit trail. Detailed results: C4 in [PRODUCTION-SIGNOFF.md](PRODUCTION-SIGNOFF.md).
+
+
+## 8. Performance and stability
+
+| # | Capability | Evidence | Status |
+|---|---|---|---|
+| 8.1 | Every screen fast at demo size (browser full load p95 ≤ 353 ms; smoke median ≈ 600 ms incl. network idle) | C5, smoke | PASS |
+| 8.2 | Heavy screens paged at multi-year volume (receipts 0.19 s, documents 0.26 s, contracts ≤ 0.25 s TTFB, clients 0.22 s) | C5 round 4 | PASS |
+| 8.3 | Concurrent writes: 30 writers, all succeed, rows = acknowledgements, no duplicate numbers | C5 round 4, local check | PASS |
+| 8.4 | Concurrent payments: 22 at once all succeed, no overpayment | C2 round 4b | PASS |
+| 8.5 | Daily jobs never run twice at once; planner statistics refreshed daily | C5 round 4 | PASS |
+| 8.6 | Capacity of one instance ≈ 10 page loads / s (≈ 100 active users) | C5 round 4 | PASS\* (single instance on SQLite — condition G8) |
