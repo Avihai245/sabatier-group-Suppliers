@@ -17,7 +17,7 @@ Automated suites (production build of the final code, fresh seed before each sui
 | Suite | Result |
 |---|---|
 | `qa:esign` — e-signature end to end | 38 / 38 |
-| `qa:smoke` — 47 screens × 9 roles, public pages, unauthenticated access | 28 / 28 · navigation median 601 ms, p95 681 ms, max 834 ms (423 loads) |
+| `qa:smoke` — 47 screens × 9 roles, public pages, unauthenticated access | 28 / 28 · navigation median 599 ms, p95 664 ms, max 794 ms (423 loads) |
 | `qa:perms` — users, per-user screen access, non-admin escalation | 25 / 25 |
 | `tsc --noEmit`, `eslint` | clean (0 errors) |
 | `next build` | succeeds; first-load JS shared 103 kB |
@@ -111,7 +111,7 @@ Every member re-tested on a fresh copy of the build that contained all round-2 f
 | C2 Payments | **REJECT** → fixed, re-verification in round 4 | N1, N5, N6, limit 0, amount gap, MASAV warning fixed; end-to-end passes | **B1** credit and payment at the same moment overpaid; **B2** credit during batch creation left a stale bank-file amount; **B3** two batches created at once took the same request. Fixed: the payment is guarded on the credit state; each request joins a batch in one transaction only from "approved, in no batch, no planned transfer, same amounts"; a credit is refused once a transfer is planned; open batches export only lines still planned for them |
 | C5 Performance | **REJECT** → fixed, re-verification in round 4 | demo size: every screen p95 ≤ 353 ms in the browser, 0 errors, 78 req/s at 50 users | **Blocker 1** five or more concurrent writes stalled the app (number allocation was an interactive SQLite transaction) — now one atomic `UPDATE … RETURNING`; **Blocker 2** at 1–3 years of data receipts, documents, contracts and clients rendered every row (up to 72 MB, GBs of memory) — now paged 50 per page with SQL counts, board columns capped, finance blockers loaded once per supplier, dashboard queries trimmed; cron could run twice at once — now a lease per organization; three missing indexes added; database errors are logged and shown as "system busy" |
 
-## Round 4 — payments and performance re-verification
+## Round 4 — payments, performance, users and security re-verification
 
 ### C5 Performance & stability — **APPROVE WITH CONDITIONS**
 
@@ -170,6 +170,29 @@ per-request loops.
 After go-live: BAT / TRN numbering gaps, duplicate `batch.paid` audits when one batch is paid from two tabs, empty draft
 batches stay listed after their last request is removed.
 
+### C3 + C4 Clients, settings, users and security — round 4: **APPROVE WITH CONDITIONS**
+
+Re-verification of the round-3 findings on a fresh production build.
+
+| # | Item | Result | Evidence |
+|---|---|---|---|
+| 1 | Segregation of duties | **Fixed** | a delegate who holds two steps of one request may decide only one: the second is refused in the UI, bulk approve and e-mail link, in both orders; a user manager cannot make themselves a delegate |
+| 2 | Privileged roles | **Fixed** | user managers can grant only vendor, department, client manager and viewer; changing or disabling a privileged user (also one privileged by personal override) is refused and the database is unchanged |
+| 3 | Password change / MFA throttle | **Fixed** | rules are checked before the password; after 8 failures the correct password / code is refused; every failure is audited |
+| 4 | Verifier after their own bank decision | **Fixed** | the barring applies only after editing the supplier, not after a bank decision |
+| 5 | Client media figures | **Fixed** | users outside the named media list see "—", and no figures appear in the HTML or RSC payload |
+| 6 | Roles matrix | **Fixed** | admin cells disabled; a forged save cannot reduce the admin role; a non-admin save is refused |
+| 7 | Uploads / one pending bank change | **Partial → fixed** | every portal, public and onboarding upload refused CSV / xlsx, **except** the portal resubmission of a returned request; and three parallel bank-change posts could open three pending accounts |
+| Reg. | Regression | **Pass** | login, MFA, bank dual control, personal screens of an invited user, approve by e-mail link |
+
+Fixed after round 4 (the one pre-go-live condition, plus one post-go-live item brought forward):
+- The resubmission upload accepts only PDF / JPG / PNG — re-tested: a CSV is refused ("file type not allowed", nothing stored), a PDF passes to the business checks.
+- The "one pending bank change" check runs inside a transaction serialized by the write queue, internally and in the portal — re-tested with the council's own script: three parallel posts leave exactly one pending account and one open exception on both paths.
+- Suites re-run on this build: e-sign 38/38, perms 25/25, smoke 28/28 (navigation median 599 ms, p95 664 ms).
+
+After go-live: ad spend on `/ads` is gated by role, not by the named media list; when a delegate is also the next step's
+approver the chain gives both steps to one person (safe — the second is refused — but needs an admin to reassign).
+
 ## Open conditions before go-live
 
 These are not code defects the council could fix; they are deployment steps and business decisions. Go-live is approved
@@ -196,7 +219,23 @@ on condition that each is done or explicitly accepted by its owner.
 - Escalated approver gets an in-app notice but no new e-mail link; failure exception is not closed automatically after a successful re-pay; TRN numbers can have gaps when a transfer is not created (numbers are never reused).
 - Report PDFs at multi-year volume take 6–10 s and are generated in the request.
 - Minor UI: `/notifications` reachable when the dashboard is hidden; the media restricted page lists the names of authorised users; final-approval message on a request settled by credit.
+- Approvals: when building the chain, skip an approver who already holds another step (today the request waits for an admin to reassign).
+- `/ads`: apply the named media list to campaign ad spend.
+- Payments: BAT / TRN numbering gaps; duplicate `batch.paid` audits when one batch is paid from two tabs; empty draft batches stay listed.
+- Performance (C5): cache analytics / dashboard figures; paginate the finance queue; index the client tax ID; move document / contract / client filtering into SQL; PostgreSQL and a second instance before ~8 req/s sustained.
+- Hydration warning #418 seen once in development, not reproducible in a full development-mode loop nor in the production build.
 
 ## Sign-off
 
-_Filled in from the round-2 reports._
+| Member | Final verdict | Round | Open code blockers |
+|---|---|---|---|
+| C1 Suppliers, onboarding, documents, portal | **APPROVE WITH CONDITIONS** | 3 (its follow-ups re-verified in round 4) | none |
+| C2 Payments, approvals, finance, batches | **APPROVE** | 4b | none |
+| C3 Clients, settings, users and screen access | **APPROVE WITH CONDITIONS** | 4 | none — the pre-go-live condition is fixed and re-tested |
+| C4 Security | **APPROVE WITH CONDITIONS** | 4 | none — the pre-go-live condition is fixed and re-tested |
+| C5 Performance and stability | **APPROVE WITH CONDITIONS** | 4 | none — `ANALYZE` / `PRAGMA optimize` done |
+
+**The council signs off the build on branch `claude/exciting-pasteur-wh7adi` for production.** Every blocker and
+high-severity finding from rounds 1–4 is fixed and re-tested; no code condition remains open before go-live. Go-live is
+conditional on the deployment and business conditions G1–G9 above being done or accepted by their owners, and the
+post-go-live items above are accepted and tracked.
