@@ -50,7 +50,7 @@ export async function decideExceptionAction(_: ActionResult, fd: FormData): Prom
     if (decision === "return_to_supplier") {
       if (r) {
         if (!canMove(r.status, "changes")) throw new Error(L(`לא ניתן להחזיר לספק דרישה בסטטוס ${r.status}`, `Cannot return a request in status ${r.status} to the supplier`));
-        if (r.batchId) await removeFromBatch(r.id);
+        if (r.batchId && !(await removeFromBatch(r.id))) throw new Error(L("הדרישה השתנתה בינתיים (ייתכן ששולמה) — רעננו ונסו שוב", "The request changed meanwhile (it may have been paid) — refresh and try again"));
         const given = await db.approvalStep.findMany({ where: { requestId: r.id, decision: "approved" } });
         await db.approvalStep.updateMany({ where: { requestId: r.id, decision: { in: ["pending", "approved"] } }, data: { decision: "cancelled" } });
         await db.paymentRequest.update({ where: { id: r.id }, data: { status: "changes" } });
@@ -68,7 +68,7 @@ export async function decideExceptionAction(_: ActionResult, fd: FormData): Prom
     if (decision === "cancel_request") {
       if (!r) throw new Error(L("אין דרישה מקושרת", "No linked request"));
       if (!canMove(r.status, "cancelled")) throw new Error(L(`לא ניתן לבטל דרישה בסטטוס ${r.status}`, `Cannot cancel a request in status ${r.status}`));
-      if (r.batchId) await removeFromBatch(r.id);
+      if (r.batchId && !(await removeFromBatch(r.id))) throw new Error(L("הדרישה השתנתה בינתיים (ייתכן ששולמה) — רעננו ונסו שוב", "The request changed meanwhile (it may have been paid) — refresh and try again"));
       await db.approvalStep.updateMany({ where: { requestId: r.id, decision: "pending" }, data: { decision: "cancelled" } });
       await db.paymentRequest.update({ where: { id: r.id }, data: { status: "cancelled", holdReason: note } });
       // a request returned for changes already gave its budget back — release only what is still held

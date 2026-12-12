@@ -163,12 +163,25 @@ function defaultSource(ctx: Ctx, cur: string) {
 }
 
 /** Take a request out of its (draft) batch: delete the planned transfer, status back to approved. */
-export async function removeFromBatch(requestId: string, flag?: Flag) {
+/**
+ * Take a request out of its batch, back to "approved". Only from the state just read (still scheduled in the same batch,
+ * nothing paid meanwhile), in one transaction with the removal of its planned transfer. Returns false when the request
+ * changed meanwhile (for example the batch was paid at the same moment): then nothing is touched.
+ */
+export async function removeFromBatch(requestId: string, flag?: Flag): Promise<boolean> {
   const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId } });
-  await db.payment.deleteMany({ where: { requestId, status: "planned" } });
+  if (r.status !== "scheduled" || !r.batchId) return false;
   const flags = parseFlags(r.flags);
   if (flag && !flags.some((f) => f.code === flag.code)) flags.push(flag);
-  await db.paymentRequest.update({ where: { id: requestId }, data: { batchId: null, status: r.status === "scheduled" ? "approved" : r.status, flags: JSON.stringify(flags) } });
+  return db.$transaction(async (tx) => {
+    const u = await tx.paymentRequest.updateMany({
+      where: { id: requestId, status: "scheduled", batchId: r.batchId, paidAmount: r.paidAmount, payments: { none: { status: "paid", batchId: r.batchId } } },
+      data: { batchId: null, status: "approved", flags: JSON.stringify(flags) },
+    });
+    if (u.count !== 1) return false;
+    await tx.payment.deleteMany({ where: { requestId, status: "planned" } });
+    return true;
+  });
 }
 
 /**
@@ -185,7 +198,7 @@ export async function pullPendingBankFromBatches(orgId: string, supplierId?: str
   for (const r of reqs) {
     const b = await db.paymentBatch.findUnique({ where: { id: r.batchId! } });
     if (!b || !["draft", "exported"].includes(b.status)) continue;
-    await removeFromBatch(r.id, { code: "bank_pending", severity: "warn", he: `הוצאה מהמרוכז ${b.number}: שינוי חשבון בנק ממתין לאימות`, en: `Removed from batch ${b.number}: bank change pending verification` });
+    if (!(await removeFromBatch(r.id, { code: "bank_pending", severity: "warn", he: `הוצאה מהמרוכז ${b.number}: שינוי חשבון בנק ממתין לאימות`, en: `Removed from batch ${b.number}: bank change pending verification` }))) continue;
     await audit(null, { orgId, actorName: "system", action: "batch.removed", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, after: { batch: b.number, reason: "bank_pending" }, source: "system" });
     out.push(r.number);
   }

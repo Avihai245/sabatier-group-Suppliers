@@ -2,7 +2,7 @@
 import { db } from "@/lib/db";
 import { requireAction, token, can } from "@/lib/auth";
 import { getI18n } from "@/i18n";
-import { run, str, numv, bool, dateOrNull, type ActionResult } from "@/lib/action";
+import { run, str, numv, bool, dateOrNull, type ActionResult, userError } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { notify } from "@/lib/notify";
 import { sendMail, appUrl, btn, esc } from "@/lib/mail";
@@ -70,7 +70,7 @@ export async function bulkApproveAction(_: ActionResult, fd: FormData): Promise<
         if (res === "approved") await emitWebhook(ctx.org.id, "payment_request.approved", { requestId: r.id, number: r.number, total: r.total, currency: r.currency, supplier: r.supplier.number });
         done.push(r.number);
       } catch (e) {
-        skipped.push(`${r.number} (${bi(e instanceof Error ? e.message : String(e), locale)})`);
+        skipped.push(`${r.number} (${bi(userError(e), locale)})`);
       }
     }
     if (!done.length) return { ok: false, error: L(`לא אושרה אף דרישה. דולגו: ${skipped.join(", ")}`, `Nothing approved. Skipped: ${skipped.join(", ")}`) };
@@ -124,7 +124,7 @@ export async function cancelAction(_: ActionResult, fd: FormData): Promise<Actio
     const reason = str(fd, "reason");
     if (!reason) return { ok: false, error: L("נימוק נדרש", "A reason is required"), fieldErrors: { reason: L("נימוק נדרש", "A reason is required") } };
     assertMove(r.status, "cancelled");
-    if (r.batchId) await removeFromBatch(r.id);
+    if (r.batchId && !(await removeFromBatch(r.id))) throw new Error(L("הדרישה השתנתה בינתיים (ייתכן ששולמה) — רעננו ונסו שוב", "The request changed meanwhile (it may have been paid) — refresh and try again"));
     await db.approvalStep.updateMany({ where: { requestId: r.id, decision: "pending" }, data: { decision: "cancelled" } });
     await db.paymentRequest.update({ where: { id: r.id }, data: { status: "cancelled", holdReason: reason } });
     // a request returned for changes already gave its budget back — release only what is still held
@@ -142,7 +142,7 @@ export async function holdAction(_: ActionResult, fd: FormData): Promise<ActionR
     const reason = str(fd, "reason");
     if (!reason) return { ok: false, error: L("נימוק נדרש", "A reason is required"), fieldErrors: { reason: L("נימוק נדרש", "A reason is required") } };
     assertMove(r.status, "hold");
-    if (r.batchId) await removeFromBatch(r.id);
+    if (r.batchId && !(await removeFromBatch(r.id))) throw new Error(L("הדרישה השתנתה בינתיים (ייתכן ששולמה) — רעננו ונסו שוב", "The request changed meanwhile (it may have been paid) — refresh and try again"));
     await db.paymentRequest.update({ where: { id: r.id }, data: { status: "hold", holdReason: reason } });
     await audit(ctx, { action: "request.hold", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { status: r.status }, after: { status: "hold", reason } });
     return { ok: true, message: L(`${r.number} הוקפאה`, `${r.number} put on hold`) };

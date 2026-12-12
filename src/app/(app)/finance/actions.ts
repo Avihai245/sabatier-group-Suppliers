@@ -2,7 +2,7 @@
 import { db } from "@/lib/db";
 import { requireAction, can, type Ctx } from "@/lib/auth";
 import { getI18n } from "@/i18n";
-import { run, str, numv, bool, dateOrNull, type ActionResult } from "@/lib/action";
+import { run, str, numv, bool, dateOrNull, type ActionResult, userError } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { nextNumber } from "@/lib/numbering";
 import { fileFrom } from "@/lib/files";
@@ -51,7 +51,7 @@ export async function markPaidAction(_: ActionResult, fd: FormData): Promise<Act
         if (!res.full) partial = L(` · תשלום חלקי, יתרה ${res.remaining.toLocaleString("en-US")} ${r.currency}`, ` · partial payment, ${res.remaining.toLocaleString("en-US")} ${r.currency} remaining`);
       } catch (e) {
         const r = await db.paymentRequest.findUnique({ where: { id }, select: { number: true } });
-        failed.push(`${r?.number ?? id}: ${bi(e instanceof Error ? e.message : String(e), locale)}`);
+        failed.push(`${r?.number ?? id}: ${bi(userError(e), locale)}`);
       }
     }
     if (!done.length) return { ok: false, error: failed.join(" · ") };
@@ -97,8 +97,10 @@ export async function createBatchAction(_: ActionResult, fd: FormData): Promise<
     const added: typeof ok = [];
     for (const r of ok) {
       assertMove(r.status, "scheduled");
+      let joined = false;
+      try {
       const trn = await nextNumber(ctx.org.id, "TRN");
-      const joined = await db.$transaction(async (tx) => {
+      joined = await db.$transaction(async (tx) => {
         const claim = await tx.paymentRequest.updateMany({
           where: { id: r.id, status: "approved", batchId: null, paidAmount: r.paidAmount, netAmount: r.netAmount, creditApplied: r.creditApplied, payments: { none: { status: "planned" } } },
           data: { status: "scheduled", batchId: batch.id },
@@ -107,6 +109,11 @@ export async function createBatchAction(_: ActionResult, fd: FormData): Promise<
         await tx.payment.create({ data: { organizationId: ctx.org.id, number: trn, requestId: r.id, batchId: batch.id, status: "planned", amount: remainingOf(r), currency: r.currency, rate: r.currency === "USD" ? ctx.org.usdRate : null, sourceAccount: (accounts.find((a) => a.currency === r.currency) ?? accounts[0])?.id ?? null } });
         return true;
       });
+      } catch (e) {
+        // an infrastructure failure on one request does not lose the batch: the others are still reported honestly
+        skipped.push(`${r.number} (${userError(e)})`);
+        continue;
+      }
       if (joined) added.push(r); else skipped.push(`${r.number} (${L("השתנתה בינתיים", "changed meanwhile")})`);
     }
     if (!added.length) {

@@ -2,7 +2,7 @@
 import { db } from "@/lib/db";
 import { requireAction, can } from "@/lib/auth";
 import { getI18n } from "@/i18n";
-import { run, str, bool, dateOrNull, type ActionResult } from "@/lib/action";
+import { run, str, bool, dateOrNull, type ActionResult, userError } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { fileFrom } from "@/lib/files";
 import { bi, markPaidCore, removeFromBatch, sourceAccounts } from "@/lib/payops";
@@ -46,7 +46,7 @@ export async function removeFromBatchAction(_: ActionResult, fd: FormData): Prom
     if (!["draft", "exported"].includes(b.status)) throw new Error(L("לא ניתן לשנות מרוכז ששולם או בוטל", "A paid or cancelled batch cannot be changed"));
     const r = await db.paymentRequest.findFirst({ where: { id: str(fd, "requestId"), organizationId: ctx.org.id, batchId: b.id } });
     if (!r) throw new Error(L("הדרישה אינה במרוכז", "Request is not in this batch"));
-    await removeFromBatch(r.id);
+    if (!(await removeFromBatch(r.id))) throw new Error(L("הדרישה השתנתה בינתיים (ייתכן ששולמה) — רעננו ונסו שוב", "The request changed meanwhile (it may have been paid) — refresh and try again"));
     if (b.status === "exported") await db.paymentBatch.update({ where: { id: b.id }, data: { status: "draft", exportedAt: null } });
     await audit(ctx, { action: "batch.removed", entityType: "PaymentBatch", entityId: b.id, entityLabel: b.number, after: { request: r.number } });
     return { ok: true, message: L(`${r.number} הוצאה מהמרוכז וחזרה ל״מוכן לתשלום״`, `${r.number} removed from the batch, back to "Ready to pay"`) + (b.status === "exported" ? L(" · יש לייצא קובץ בנק מחדש", " · re-export the bank file") : "") };
@@ -59,8 +59,12 @@ export async function cancelBatchAction(_: ActionResult, fd: FormData): Promise<
     const b = await loadBatch(ctx.org.id, str(fd, "id"));
     if (!["draft", "exported"].includes(b.status)) throw new Error(L("לא ניתן לבטל מרוכז זה", "This batch cannot be cancelled"));
     const reqs = await db.paymentRequest.findMany({ where: { batchId: b.id, organizationId: ctx.org.id } });
-    for (const r of reqs) await removeFromBatch(r.id);
-    await db.paymentBatch.update({ where: { id: b.id }, data: { status: "cancelled" } });
+    const stuck: string[] = [];
+    for (const r of reqs) if (r.status === "scheduled" && !(await removeFromBatch(r.id))) stuck.push(r.number);
+    // a transfer recorded as paid at the same moment stays in the batch, which then can't be cancelled
+    if (stuck.length) throw new Error(L(`לא ניתן לבטל: ${stuck.join(", ")} שולמו בינתיים. שאר הדרישות הוצאו מהמרוכז.`, `Cannot cancel: ${stuck.join(", ")} were paid meanwhile. The other requests were taken out of the batch.`));
+    const cancelled = await db.paymentBatch.updateMany({ where: { id: b.id, status: { in: ["draft", "exported"] } }, data: { status: "cancelled" } });
+    if (cancelled.count !== 1) throw new Error(L("המרוכז השתנה בינתיים — רעננו", "The batch changed meanwhile — refresh"));
     await audit(ctx, { action: "batch.cancelled", entityType: "PaymentBatch", entityId: b.id, entityLabel: b.number, after: { released: reqs.map((r) => r.number) } });
     return { ok: true, message: L(`${b.number} בוטל · ${reqs.length} דרישות חזרו לתור`, `${b.number} cancelled · ${reqs.length} requests back in the queue`), redirect: "/finance/batches" };
   });
@@ -87,7 +91,7 @@ export async function markBatchPaidAction(_: ActionResult, fd: FormData): Promis
         await markPaidCore(ctx, p.requestId, { date, amount: p.amount, reference: `${reference}/${i}`, proof, notifySupplier: bool(fd, "notify"), paymentId: p.id, sourceAccount: b.sourceAccount });
         done.push(p.request.number);
       } catch (e) {
-        failed.push(`${p.request.number}: ${bi(e instanceof Error ? e.message : String(e), locale)}`);
+        failed.push(`${p.request.number}: ${bi(userError(e), locale)}`);
       }
     }
     const left = await db.payment.count({ where: { batchId: b.id, status: "planned" } });
