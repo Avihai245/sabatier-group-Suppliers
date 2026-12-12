@@ -54,7 +54,10 @@ export function StatusPill({ map, value, locale }: { map: Record<string, Meta>; 
 }
 
 export function ButtonLink({ href, children, variant = "secondary", size, className, target }: { href: string; children: React.ReactNode; variant?: "primary" | "secondary" | "ghost" | "danger" | "ok"; size?: "sm" | "lg"; className?: string; target?: string }) {
-  return <Link href={href} target={target} className={clsx("btn", variant !== "secondary" && `btn-${variant}`, size && `btn-${size}`, className)}>{children}</Link>;
+  const cls = clsx("btn", variant !== "secondary" && `btn-${variant}`, size && `btn-${size}`, className);
+  // Files and exports are route handlers, not pages: a plain anchor keeps Next from prefetching (downloading) them.
+  if (target || /^\/api\/|\/export(\?|$)|\/file(\?|$)/.test(href)) return <a href={href} target={target} rel={target === "_blank" ? "noreferrer" : undefined} className={cls}>{children}</a>;
+  return <Link href={href} className={cls}>{children}</Link>;
 }
 
 export function Kpi({ label, value, sub, tone, href }: { label: React.ReactNode; value: React.ReactNode; sub?: React.ReactNode; tone?: Tone; href?: string }) {

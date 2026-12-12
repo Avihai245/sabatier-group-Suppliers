@@ -86,7 +86,8 @@ async function slaJob(orgId: string, slaDays: number) {
       }
       await db.approvalStep.update({
         where: { id: s.id },
-        data: { escalated: true, approverId: to?.id ?? s.approverId, approverName: to?.name ?? s.approverName, slaDueAt: new Date(now.getTime() + slaDays * DAY), reason: `${s.reason ?? ""} · escalated${from ? `:${from.name}` : ""}`.replace(/^ · /, "") },
+        // a fresh e-mail token: the link already sent to the previous approver stops working the moment the step is reassigned
+        data: { escalated: true, emailToken: token(18), approverId: to?.id ?? s.approverId, approverName: to?.name ?? s.approverName, slaDueAt: new Date(now.getTime() + slaDays * DAY), reason: `${s.reason ?? ""} · escalated${from ? `:${from.name}` : ""}`.replace(/^ · /, "") },
       });
       if (to) await notify([to.id], { kind: "approval", title: `הסלמה: ${r.number} הועברה אליך`, titleEn: `Escalated: ${r.number} was reassigned to you`, body: `${r.supplier.name} · ${from ? `${from.name} ` : ""}לא אישר/ה בזמן`, bodyEn: `${r.supplier.name} · ${from ? `${from.name} ` : ""}did not approve in time`, link: `/payments/${r.id}` });
       await exceptionOnce(orgId, `sla:${s.id}`, { type: "sla", severity: "medium", title: `חריגת SLA · ${r.number}`, titleEn: `SLA breach · ${r.number}`, detail: `${r.supplier.name} · ממתינה מעל פי 2 מזמן היעד אצל ${from?.name ?? "—"} · הועברה ל${to?.name ?? "—"}`, detailEn: `${r.supplier.name} · waiting more than twice the target time with ${from?.name ?? "?"} · reassigned to ${to?.name ?? "?"}`, supplierId: r.supplierId, requestId: r.id, amount: r.total, currency: r.currency });

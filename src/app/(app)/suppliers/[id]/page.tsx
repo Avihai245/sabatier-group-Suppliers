@@ -17,7 +17,7 @@ import { parseSteps, answerText, fieldLabel, stepTitle, SPECIAL_STEPS, israeliId
 import type { OnbSignature } from "../_lib/contract";
 import { resendInvitationAction } from "../actions";
 import { toggleRequiredAction, toggleBudgetAction, budgetModeAction, recurringOpAction, deleteContactAction, portalAccessAction, remindDocRequestAction } from "./actions";
-import { CopyButton, StatusButtons, ReviewButtons, EditSupplier, ContactModal, BankChange, UploadDoc, RequestDoc, OpenBudget, SendContract, RecurringModal, NoteForm } from "./ProfileClient";
+import { CopyButton, StatusButtons, ReviewButtons, EditSupplier, ContactModal, BankChange, UploadDoc, ReviewDoc, RequestDoc, OpenBudget, SendContract, RecurringModal, NoteForm } from "./ProfileClient";
 
 const TABS = ["overview", "payments", "receipts", "budgets", "contracts", "documents", "recurring", "activity", "notes"] as const;
 const RECEIPT: Record<string, { he: string; en: string; tone: "ok" | "warn" | "bad" | "info" | "neutral"; shape: "solid" | "hollow" | "cross" | "half" }> = {
@@ -484,7 +484,7 @@ export default async function SupplierProfile({ params, searchParams }: { params
                     <td><StatusPill map={DOC_STATUS} value={docState(d)} locale={locale} /></td>
                     <td>{edit ? <ActionButton action={toggleRequiredAction} fields={{ id: s.id, docId: d.id }} size="sm" variant="ghost">{d.required ? L("חובה", "Required") : L("סימון כחובה", "Mark required")}</ActionButton> : d.required ? L("כן", "Yes") : L("לא", "No")}</td>
                     <td className="text-[12.5px] text-ink-3">{date(d.createdAt)}{d.uploadedBy ? ` · ${d.uploadedBy}` : ""}</td>
-                    <td className="text-end">{edit && <UploadDoc id={s.id} types={supDocTypeOpts} replace={{ id: d.id, name: d.name, validUntil: d.validUntil ? d.validUntil.toISOString().slice(0, 10) : "" }} label={L("גרסה חדשה", "New version")} variant="ghost" />}</td>
+                    <td className="text-end">{edit && d.status === "pending" && s.status !== "review" && s.status !== "missing" && <ReviewDoc id={s.id} docId={d.id} />}{edit && <UploadDoc id={s.id} types={supDocTypeOpts} replace={{ id: d.id, name: d.name, validUntil: d.validUntil ? d.validUntil.toISOString().slice(0, 10) : "" }} label={L("גרסה חדשה", "New version")} variant="ghost" />}</td>
                   </tr>
                 ))}
               </tbody>

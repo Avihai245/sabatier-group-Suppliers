@@ -57,6 +57,8 @@ const MAP: Record<string, [string, string]> = {
   "report.export": ["ייצא/ה נתונים", "exported data"],
   "receipt.round": ["הריץ/ה סבב תזכורות קבלות", "ran a receipt reminder round"],
   "document.uploaded": ["העלה/תה מסמך", "uploaded a document"],
+  "document.approved": ["אישר/ה מסמך שהספק העלה", "approved a supplier-uploaded document"],
+  "document.rejected": ["דחה/תה מסמך שהספק העלה", "rejected a supplier-uploaded document"],
   "user.mfa_enabled": ["הפעיל/ה אימות דו־שלבי", "enabled MFA"],
   "session.view_as": ["צפה/תה בתור תפקיד", "viewed as role"],
   "org.setup": ["הקים/ה את הארגון", "set up the organization"],

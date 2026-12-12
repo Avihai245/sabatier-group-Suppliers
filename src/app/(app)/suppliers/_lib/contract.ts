@@ -39,7 +39,7 @@ export async function finishSupplierContract(invitationId: string): Promise<"don
     if (supSig?.status === "signed") tokenForSupplier = null;
     else tokenForSupplier = supSig?.token ?? tokenForSupplier;
     if (tokenForSupplier) {
-      await applySignature(tokenForSupplier, { imageData: sig.image, typedName: sig.name, ip: sig.ip, userAgent: sig.ua, otpVerified: true });
+      await applySignature(tokenForSupplier, { imageData: sig.image, typedName: sig.name, ip: sig.ip, userAgent: sig.ua, otpVerified: false }); // signed inside the onboarding form: identified by the personal invitation link, not by a one-time code
     }
     sig.applied = true;
     delete sig.error;

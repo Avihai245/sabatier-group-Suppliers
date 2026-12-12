@@ -11,7 +11,8 @@ const PAGE = 40;
 export default async function Outbox({ searchParams }: { searchParams: Promise<{ to?: string; kind?: string; id?: string; page?: string }> }) {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
-  if (!mayViewSettings(ctx)) return <Denied screen={L("הגדרות מערכת", "Settings")} locale={locale} />;
+  // messages can carry one-time codes and personal links (always, when no SMTP server is configured): administrators only
+  if (!mayViewSettings(ctx) || ctx.realRole !== "admin" || ctx.role !== "admin") return <Denied screen={L("הגדרות מערכת", "Settings")} locale={locale} />;
   const sp = await searchParams;
   const to = (sp.to ?? "").trim(), kind = sp.kind ?? "", page = Math.max(1, Number(sp.page) || 1);
   const where = { organizationId: ctx.org.id, ...(to ? { to: { contains: to } } : {}), ...(kind ? { kind } : {}) };

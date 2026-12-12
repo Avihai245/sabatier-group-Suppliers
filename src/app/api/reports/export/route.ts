@@ -46,7 +46,10 @@ export async function GET(req: Request) {
 const head = (c: Col, l: Locale) => (l === "en" ? c.en : c.he);
 
 function csv(rep: Report, l: Locale) {
-  const esc = (s: string) => (/[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const esc = (v: string) => {
+    const s = /^[\s]*[=+@]|^[\s]*-(?![\d.]+$)/.test(v) ? "'" + v : v; // formula injection guard (negative numbers stay numbers)
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
   // numbers stay raw (no currency symbol) so spreadsheets can sum them; amt columns get a currency column
   const cols = rep.cols.flatMap((c) => (c.kind === "amt" ? [c, { ...c, key: c.key + "__cur", he: "מטבע", en: "Currency", kind: "ltr" as const }] : [c]));
   const raw = (c: Col, r: Record<string, unknown>) => {

@@ -1,5 +1,6 @@
 // Report builder: one definition per report type, shared by the preview screen and the export route.
 import "server-only";
+import { hasMediaAccess } from "@/app/(app)/media-budgets/access";
 import { db } from "./db";
 import { canView, sees, type Ctx } from "./auth";
 import { reqScope, supScope, toIls, OPEN, stepDurations, STEP_LABEL } from "./insight";
@@ -29,7 +30,7 @@ export function allowedTypes(ctx: Ctx): ReportType[] {
       case "receipts": return canView(ctx, "receipts") || canView(ctx, "finance");
       case "documents": return canView(ctx, "documents");
       case "profit": return canView(ctx, "clients") && sees(ctx, "profit");
-      case "media": return canView(ctx, "media");
+      case "media": return canView(ctx, "media") && hasMediaAccess(ctx); // named users only, like the screen itself
       case "sla": return canView(ctx, "approvals") || canView(ctx, "analytics");
       case "suppliers": return canView(ctx, "suppliers");
     }
@@ -58,7 +59,7 @@ export function resolveRange(p: Pick<ReportParams, "range" | "from" | "to">, loc
   let from: Date, to: Date, lab: string;
   const r = p.range;
   if (r === "prev" || r.startsWith("m:")) {
-    const k = r === "prev" ? addMonths(ym(now), -1) : r.slice(2);
+    const k = r === "prev" ? addMonths(ym(now), -1) : /^\d{4}-(0[1-9]|1[0-2])$/.test(r.slice(2)) ? r.slice(2) : ym(now); // a malformed month falls back to the current one
     const [yy, mm] = k.split("-").map(Number);
     from = new Date(yy, mm - 1, 1); to = new Date(yy, mm, 1); lab = monthLabel(k, locale);
   } else if (r === "q" || r === "pq") {

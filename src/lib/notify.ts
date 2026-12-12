@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "./db";
-import { sendMail, appUrl, btn } from "./mail";
+import { sendMail, appUrl, btn, esc } from "./mail";
 import { postSlack } from "./slack";
 
 export type NotifyKind = "approval" | "exception" | "bank" | "paid" | "doc" | "client" | "contract" | "budget" | "system";
@@ -24,7 +24,7 @@ export async function notify(userIds: (string | null | undefined)[], n: { kind: 
     if (!pref || pref.app) await db.notification.create({ data: { userId: u.id, kind: n.kind, title, body, link: n.link } });
     const wantsMail = pref ? pref.email : ["approval", "exception", "bank"].includes(n.kind);
     if (wantsMail && !u.digest) {
-      await sendMail(u.organizationId, u.email, title, `<p>${body ?? ""}</p>${n.link ? btn(appUrl(n.link), en ? "Open in Payrail" : "פתיחה במערכת") : ""}`, "notify:" + n.kind);
+      await sendMail(u.organizationId, u.email, title, `<p>${esc(body ?? "")}</p>${n.link ? btn(appUrl(n.link), en ? "Open in Payrail" : "פתיחה במערכת") : ""}`, "notify:" + n.kind);
     }
   }
 }

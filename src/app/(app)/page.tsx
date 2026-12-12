@@ -1,4 +1,6 @@
+import { hasMediaAccess } from "@/app/(app)/media-budgets/access";
 import { myTurnSteps } from "@/lib/counts";
+import { reqScope } from "@/lib/insight";
 import Link from "next/link";
 import { requireUser, canView, sees } from "@/lib/auth";
 import { db, j } from "@/lib/db";
@@ -20,19 +22,20 @@ export default async function Dashboard() {
   const months = Array.from({ length: 9 }, (_, i) => addMonths(cur, i - 8));
   const in14 = new Date(Date.now() + 14 * 86400000);
 
+  const openExCount = await db.exception.count({ where: { organizationId: O, status: "open" } });
   const [mySteps, openEx, paidReqs, openReqs, dueSoon, activity, expiring, finCount, approvedToday, clients, cardcom, mediaCur] = await Promise.all([
     myTurnSteps(ctx),
     db.exception.findMany({ where: { organizationId: O, status: "open" }, orderBy: [{ severity: "asc" }, { createdAt: "asc" }], take: 5 }),
-    db.paymentRequest.findMany({ where: { organizationId: O, status: "paid", paidAt: { gte: new Date(new Date().getFullYear() - 1, new Date().getMonth() - 9, 1) } }, include: { supplier: true } }),
-    db.paymentRequest.findMany({ where: { organizationId: O, status: { in: ["submitted", "manager", "finance", "approved", "scheduled", "exception", "changes"] } }, select: { total: true, currency: true, status: true } }),
-    db.paymentRequest.findMany({ where: { organizationId: O, status: { in: ["approved", "scheduled", "finance", "manager"] }, dueDate: { lte: in14 } }, include: { supplier: true }, orderBy: { dueDate: "asc" } }),
+    db.paymentRequest.findMany({ where: { ...reqScope(ctx), status: "paid", paidAt: { gte: new Date(new Date().getFullYear() - 1, new Date().getMonth() - 9, 1) } }, include: { supplier: true } }),
+    db.paymentRequest.findMany({ where: { ...reqScope(ctx), status: { in: ["submitted", "manager", "finance", "approved", "scheduled", "exception", "changes"] } }, select: { total: true, currency: true, status: true } }),
+    db.paymentRequest.findMany({ where: { ...reqScope(ctx), status: { in: ["approved", "scheduled", "finance", "manager"] }, dueDate: { lte: in14 } }, include: { supplier: true }, orderBy: { dueDate: "asc" } }),
     db.auditEvent.findMany({ where: { organizationId: O, action: { not: "seed" } }, orderBy: { createdAt: "desc" }, take: 7 }),
     db.document.findMany({ where: { organizationId: O, required: true, validUntil: { lte: new Date(Date.now() + 30 * 86400000) } }, include: { supplier: true }, orderBy: { validUntil: "asc" }, take: 5 }),
-    db.paymentRequest.count({ where: { organizationId: O, status: { in: ["approved", "scheduled"] } } }),
+    db.paymentRequest.count({ where: { ...reqScope(ctx), status: { in: ["approved", "scheduled"] } } }),
     db.approvalStep.count({ where: { decidedById: ctx.user.id, decision: "approved", decidedAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) } } }),
     canView(ctx, "clients") ? db.client.findMany({ where: { organizationId: O, status: { not: "inactive" } } }) : Promise.resolve([]),
     canView(ctx, "clients") ? db.cardcomTransaction.findMany({ where: { organizationId: O, status: "ok", date: { gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1) } } }) : Promise.resolve([]),
-    canView(ctx, "media") ? db.mediaBudget.findMany({ where: { organizationId: O, month: cur } }) : Promise.resolve([]),
+    (canView(ctx, "media") && hasMediaAccess(ctx)) ? db.mediaBudget.findMany({ where: { organizationId: O, month: cur } }) : Promise.resolve([]),
   ]);
 
   const spendByMonth = months.map((m) => paidReqs.filter((r) => r.paidAt && ym(r.paidAt) === m).reduce((s, r) => s + ils(r), 0));
@@ -60,7 +63,7 @@ export default async function Dashboard() {
   const tasks = [
     { n: mySteps.length, label: L("דרישות ממתינות לאישורך", "requests awaiting your approval"), href: "/approvals", show: canView(ctx, "approvals") },
     { n: finCount, label: L("תשלומים מוכנים לביצוע", "payments ready to execute"), href: "/finance", show: canView(ctx, "finance") },
-    { n: openEx.length, label: L("חריגות דורשות החלטה", "exceptions need a decision"), href: "/exceptions", show: canView(ctx, "exceptions") },
+    { n: openExCount, label: L("חריגות דורשות החלטה", "exceptions need a decision"), href: "/exceptions", show: canView(ctx, "exceptions") },
     { n: expiring.length, label: L("אישורים לקראת פקיעה", "certificates expiring"), href: "/documents", show: canView(ctx, "documents") },
   ].filter((t) => t.show);
 
@@ -210,7 +213,7 @@ export default async function Dashboard() {
               <div><div className="text-[12px] text-ink-3">{L("יצא לספקים", "To suppliers")}</div><div className="num mt-1 text-[20px] font-semibold">{money(spendByMonth[spendByMonth.length - 1])}</div></div>
               <div><div className="text-[12px] text-ink-3">{L("פער", "Gap")}</div><div className={`num mt-1 text-[20px] font-semibold ${revenue - spendByMonth[spendByMonth.length - 1] < 0 ? "text-bad-ink" : "text-ok-ink"}`}>{money(revenue - spendByMonth[spendByMonth.length - 1])}</div></div>
             </div>
-            {canView(ctx, "media") && mediaApproved > 0 && (
+            {(canView(ctx, "media") && hasMediaAccess(ctx)) && mediaApproved > 0 && (
               <div className="mt-5 border-t border-line pt-4">
                 <div className="mb-1.5 flex justify-between text-[13px]"><span className="text-ink-2">{L("תקציב מדיה שנוצל · כספי לקוח", "Media budget used · client money")}</span><span className="num">{money(mediaSpent)} / {money(mediaApproved)}</span></div>
                 <div className="h-[6px] rounded-[4px] bg-fill"><div className="h-full rounded-[4px]" style={{ width: `${Math.min(100, (mediaSpent / mediaApproved) * 100)}%`, background: mediaSpent > mediaApproved ? "var(--bad)" : "var(--series-1)" }} /></div>

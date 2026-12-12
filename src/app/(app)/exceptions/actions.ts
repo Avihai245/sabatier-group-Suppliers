@@ -97,6 +97,16 @@ export async function verifyBankAction(_: ActionResult, fd: FormData): Promise<A
     if (bank.status !== "pending") throw new Error(L("החשבון אינו ממתין לאימות", "Account is not pending verification"));
     if (bank.enteredBy === ctx.user.id) throw new Error(L("בקרה כפולה: מי שהזין את הפרטים אינו יכול לאמת אותם", "Dual control: whoever entered the details cannot verify them"));
     const decision = str(fd, "decision");
+    if (decision === "verified") {
+      // Dual control also covers the indirect route: whoever changed how this supplier is reached (contacts / e-mail)
+      // in the last 30 days could have entered the details through the supplier portal, so they may not verify them.
+      const since = new Date(Date.now() - 30 * 86400_000);
+      const touched = await db.auditEvent.findFirst({ where: { organizationId: ctx.org.id, actorId: ctx.user.id, entityType: "Supplier", entityId: bank.supplierId, createdAt: { gte: since }, OR: [{ action: { in: ["supplier.contact_added", "supplier.contact_updated", "supplier.contact_removed", "supplier.portal_access", "supplier.invite_resent"] } }, { action: { in: ["supplier.updated", "supplier.created"] }, after: { contains: "mail" } }] } });
+      if (touched) throw new Error(L("בקרה כפולה: שינית את פרטי הקשר של ספק זה ב-30 הימים האחרונים, ולכן משתמש אחר צריך לאמת את החשבון", "Dual control: you changed this supplier's contact details in the last 30 days, so another user must verify the account"));
+      const mine = ctx.user.email.toLowerCase();
+      const own = bank.supplier.email?.toLowerCase() === mine || !!(await db.supplierContact.findFirst({ where: { supplierId: bank.supplierId, email: mine } }));
+      if (own) throw new Error(L("בקרה כפולה: כתובת המייל שלך רשומה אצל ספק זה", "Dual control: your e-mail address is registered on this supplier"));
+    }
     const note = str(fd, "note");
     const fe: Record<string, string> = {};
     if (!note) fe.note = L("נימוק חובה לכל החלטה", "A reason is required for every decision");

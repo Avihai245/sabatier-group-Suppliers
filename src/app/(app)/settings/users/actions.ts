@@ -39,7 +39,7 @@ export async function inviteUserAction(_: ActionResult, fd: FormData): Promise<A
     if (exists) return { ok: false, error: L("משתמש עם אימייל זה כבר קיים", "A user with this email already exists"), fieldErrors: { email: L("כבר קיים", "Already exists") } };
     const u = await db.user.create({
       data: {
-        organizationId: ctx.org.id, code: await nextCode(ctx.org.id, "USR"), name, email, role, status: "invited", inviteToken: token(24),
+        organizationId: ctx.org.id, code: await nextCode(ctx.org.id, "USR"), name, email, role, status: "invited", inviteToken: token(24), inviteSentAt: new Date(),
         departments: JSON.stringify(parseDepts(fd)), approvalLimit: isNaN(limit) ? null : limit, locale: str(fd, "locale") === "en" ? "en" : "he",
       },
     });
@@ -54,7 +54,7 @@ export async function resendInviteAction(_: ActionResult, fd: FormData): Promise
     const { ctx, L } = await actionCtx(mayManageUsers);
     const u = await db.user.findFirst({ where: { id: str(fd, "id"), organizationId: ctx.org.id, status: "invited" } });
     if (!u) return { ok: false, error: L("ההזמנה אינה פעילה", "Invitation is not pending") };
-    const fresh = await db.user.update({ where: { id: u.id }, data: { inviteToken: token(24) } }); // old link stops working
+    const fresh = await db.user.update({ where: { id: u.id }, data: { inviteToken: token(24), inviteSentAt: new Date() } }); // old link stops working
     await sendInvite(ctx.org, fresh, ctx.user.name);
     await audit(ctx, { action: "user.invite_resent", entityType: "User", entityId: u.id, entityLabel: `${u.name} <${u.email}>` });
     return { ok: true, message: L(`ההזמנה נשלחה שוב ל־${u.email}`, `Invitation re-sent to ${u.email}`) };
@@ -73,7 +73,11 @@ export async function setUserStatusAction(_: ActionResult, fd: FormData): Promis
       if (admins <= 1) return { ok: false, error: L("חייב להישאר לפחות מנהל מערכת פעיל אחד", "At least one active admin must remain") };
     }
     await db.user.update({ where: { id: u.id }, data: { status: to } });
-    if (to === "disabled") await db.session.deleteMany({ where: { userId: u.id } });
+    if (to === "disabled") {
+      await db.session.deleteMany({ where: { userId: u.id } });
+      // one-time links mailed to this user stop working too
+      await db.approvalStep.updateMany({ where: { approverId: u.id, decision: "pending" }, data: { emailToken: null } });
+    }
     await audit(ctx, { action: to === "disabled" ? "user.disabled" : "user.enabled", entityType: "User", entityId: u.id, entityLabel: `${u.name} <${u.email}>`, before: { status: u.status }, after: { status: to } });
     return { ok: true, message: to === "disabled" ? L(`${u.name} הושבת/ה — כל ההתחברויות נותקו`, `${u.name} disabled — all sessions signed out`) : L(`${u.name} הופעל/ה מחדש`, `${u.name} re-enabled`) };
   });

@@ -88,13 +88,46 @@ const idemKey = (orgId: string, key: string) => `${orgId}:${key}`.slice(0, 300);
 export async function idempotentReplay(orgId: string, key: string | null) {
   if (!key) return null;
   const row = await db.idempotencyKey.findUnique({ where: { key: idemKey(orgId, key) } });
-  if (!row) return null;
+  if (!row || row.response === PENDING) return null;
   const r = j<{ status: number; body: unknown }>(row.response, { status: 200, body: {} });
   return json(r.body, r.status, { "Idempotent-Replayed": "true" });
 }
 export async function idempotentStore(orgId: string, key: string | null, status: number, body: unknown) {
   if (!key) return;
-  await db.idempotencyKey.upsert({ where: { key: idemKey(orgId, key) }, create: { key: idemKey(orgId, key), response: JSON.stringify({ status, body }) }, update: {} }).catch(() => {});
+  await db.idempotencyKey.upsert({ where: { key: idemKey(orgId, key) }, create: { key: idemKey(orgId, key), response: JSON.stringify({ status, body }) }, update: { response: JSON.stringify({ status, body }) } }).catch(() => {});
+}
+/**
+ * Reserve the key before doing the work (the primary key makes this atomic). Of several identical requests that arrive
+ * together one proceeds; the others wait for its stored answer and replay it.
+ */
+export async function idempotentClaim(orgId: string, key: string | null): Promise<Response | null> {
+  if (!key) return null;
+  try {
+    await db.idempotencyKey.create({ data: { key: idemKey(orgId, key), response: PENDING } });
+    return null;
+  } catch {
+    for (let i = 0; i < 40; i++) {
+      const row = await db.idempotencyKey.findUnique({ where: { key: idemKey(orgId, key) } });
+      if (row && row.response !== PENDING) {
+        const r = j<{ status: number; body: unknown }>(row.response, { status: 200, body: {} });
+        return json(r.body, r.status, { "Idempotent-Replayed": "true" });
+      }
+      if (!row) return json({ error: "retry", message: "The original request failed; send it again" }, 409);
+      await new Promise((ok) => setTimeout(ok, 150));
+    }
+    return json({ error: "in_progress", message: "A request with this Idempotency-Key is still being processed" }, 409);
+  }
+}
+export async function idempotentRelease(orgId: string, key: string | null) {
+  if (key) await db.idempotencyKey.deleteMany({ where: { key: idemKey(orgId, key), response: PENDING } }).catch(() => {});
+}
+const PENDING = "__pending__";
+/** One inbound upsert at a time per organization: the duplicate check (company ID) and the insert cannot interleave. */
+const chains = new Map<string, Promise<unknown>>();
+export function serial<T>(orgId: string, fn: () => Promise<T>): Promise<T> {
+  const run = (chains.get(orgId) ?? Promise.resolve()).then(fn, fn);
+  chains.set(orgId, run.catch(() => {}));
+  return run;
 }
 
 // ───────── Inbound client upsert ─────────
@@ -216,6 +249,7 @@ export function normalizeCardcom(raw: Record<string, unknown>): CardcomNotice | 
   const amountRaw = pick(raw, "amount", "Sum", "SumToBill", "TranzactionInfo.Amount", "suminfo", "Amount", "TotalSum");
   const amount = Number(String(amountRaw ?? "").replace(/[₪,\s]/g, ""));
   if (!isFinite(amount) || amountRaw === undefined) return { error: "missing or invalid amount" };
+  if (amount <= 0 || amount > 10_000_000) return { error: "amount must be positive" };
   const clientKey = pick(raw, "client_id", "clientId", "client", "cardcom_id", "customer_id", "ReturnValue", "returnvalue", "AccountId", "UIValues.CustomerId", "CustomerId", "TranzactionInfo.ReturnValue");
   let method = String(pick(raw, "method", "PaymentMethod") ?? "").toLowerCase();
   if (!["standing_order", "credit", "transfer", "bit"].includes(method)) {

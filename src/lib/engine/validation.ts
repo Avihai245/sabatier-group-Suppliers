@@ -52,7 +52,7 @@ export async function validateRequest(i: ValidateInput): Promise<Flag[]> {
   for (const d of bad) flags.push({ code: "doc_expired", severity: "block", he: `מסמך חובה פג תוקף: ${d.name}`, en: `Required document expired: ${d.name}` });
   const needTypes = sup.entityType === "foreign" ? ["w8"] : ["books"];
   for (const t of needTypes) {
-    if (!sup.documents.some((d) => d.type === t && d.status !== "rejected"))
+    if (!sup.documents.some((d) => d.type === t && d.status !== "rejected" && d.status !== "pending"))
       flags.push({ code: "doc_missing", severity: "block", he: t === "w8" ? "חסר מסמך W-8 / W-9" : "חסר אישור ניהול ספרים", en: t === "w8" ? "W-8 / W-9 form missing" : "Bookkeeping certificate missing" });
   }
 
@@ -74,7 +74,7 @@ export async function validateRequest(i: ValidateInput): Promise<Flag[]> {
 
   // 8 · total ≠ before VAT + VAT
   if (Math.abs(i.amountBeforeVat + i.vatAmount - i.total) > 1)
-    flags.push({ code: "total_mismatch", severity: "warn", he: `הסה״כ אינו תואם: ${i.amountBeforeVat} + ${i.vatAmount} ≠ ${i.total}`, en: `Total mismatch: ${i.amountBeforeVat} + ${i.vatAmount} ≠ ${i.total}` });
+    flags.push({ code: "total_mismatch", severity: "block", he: `הסה״כ אינו תואם: ${i.amountBeforeVat} + ${i.vatAmount} ≠ ${i.total}`, en: `Total mismatch: ${i.amountBeforeVat} + ${i.vatAmount} ≠ ${i.total}` });
   // VAT rate other than org rate (domestic only)
   if (i.currency === "ILS" && i.amountBeforeVat > 0 && sup.entityType !== "exempt") {
     const rate = (i.vatAmount / i.amountBeforeVat) * 100;

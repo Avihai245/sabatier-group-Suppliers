@@ -57,6 +57,8 @@ export async function submitPaymentRequest(i: RequestInput, ctx: Ctx | null): Pr
   const org = await db.organization.findUniqueOrThrow({ where: { id: i.orgId } });
   const sup = await db.supplier.findUniqueOrThrow({ where: { id: i.supplierId } });
   const currency = i.currency ?? sup.currency;
+  // only currencies the payment side can actually pay (bank files, rates, limits) are accepted
+  if (!["ILS", "USD"].includes(currency)) return { ok: false, flags: [{ code: "currency", severity: "block", he: `מטבע לא נתמך: ${String(currency).slice(0, 8)} (ILS / USD בלבד)`, en: `Unsupported currency: ${String(currency).slice(0, 8)} (ILS / USD only)` }] };
   const vat = currency === "ILS" && sup.entityType !== "exempt" && sup.entityType !== "foreign" ? i.vatAmount : i.vatAmount || 0;
   const total = i.total ?? Math.round((i.amountBeforeVat + vat) * 100) / 100;
 

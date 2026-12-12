@@ -8,7 +8,7 @@ import { DupList, IL_BANKS } from "../new/NewSupplierForm";
 import type { DupHit } from "../_lib/server";
 import {
   changeStatusAction, reviewDecisionAction, updateSupplierAction, saveContactAction, bankChangeAction, uploadDocAction,
-  requestDocAction, openBudgetAction, sendContractAction, saveRecurringAction, addNoteAction,
+  requestDocAction, openBudgetAction, sendContractAction, saveRecurringAction, addNoteAction, reviewDocAction,
 } from "./actions";
 
 type FormAction = (prev: ActionResult, fd: FormData) => Promise<ActionResult>;
@@ -220,6 +220,30 @@ export function BankChange({ id, foreign, needPassword, holder }: { id: string; 
 }
 
 // ───────── documents ─────────
+/** Internal check of a certificate the supplier uploaded from the portal. */
+export function ReviewDoc({ id, docId }: { id: string; docId: string }) {
+  const { L } = useI18n();
+  return (
+    <span className="inline-flex items-center gap-1.5" data-testid="review-doc">
+      <ActionButton action={reviewDocAction} fields={{ id, docId, decision: "approve" }} size="sm" variant="ok" confirm={L("לאשר את המסמך? הוא יחליף את הגרסה הקודמת.", "Approve this document? It will replace the previous version.")}>{L("אישור", "Approve")}</ActionButton>
+      <ModalButton label={L("דחייה", "Reject")} title={L("דחיית מסמך", "Reject document")} size="sm" variant="danger">
+        {(close) => (
+          <ActionForm action={reviewDocAction as FormAction} onDone={close} className="space-y-3">
+            {(st) => (
+              <>
+                <input type="hidden" name="id" value={id} /><input type="hidden" name="docId" value={docId} /><input type="hidden" name="decision" value="reject" />
+                <label className="block"><span className="lbl">{L("נימוק (נשלח לספק)", "Reason (sent to the supplier)")}</span>
+                  <textarea name="reason" className="txt" required minLength={3} rows={3} autoFocus /><Err e={st.fieldErrors} k="reason" /></label>
+                <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={close}>{L("ביטול", "Cancel")}</button><SubmitButton variant="danger">{L("דחייה", "Reject")}</SubmitButton></div>
+              </>
+            )}
+          </ActionForm>
+        )}
+      </ModalButton>
+    </span>
+  );
+}
+
 export function UploadDoc({ id, types, replace, label, variant = "secondary" }: { id: string; types: Opt[]; replace?: { id: string; name: string; validUntil: string }; label: React.ReactNode; variant?: "secondary" | "ghost" | "primary" }) {
   const { L } = useI18n();
   const { bind } = useVals({ type: "", name: "", validUntil: replace?.validUntil ?? "" });

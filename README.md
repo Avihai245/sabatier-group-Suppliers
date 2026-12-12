@@ -39,7 +39,7 @@ Without SMTP settings every email (one-time codes, invitations, signing links) l
 | Dashboard, approvals queue, exceptions | `/`, `/approvals`, `/exceptions` |
 | Suppliers: list, manual create, invite wizard, CSV import, profile, onboarding review | `/suppliers…` |
 | Public onboarding wizard (7 steps, autosave, documents, in-form signature) | `/onboard/[token]` |
-| Contracts, templates, PDF signature-field editor, e-signature with OTP and audit page | `/contracts…`, `/sign/[token]` |
+| Contracts, templates, PDF field editor, e-signature with OTP and audit page, signature board, recipients & emails tracking | `/contracts…`, `/sign/[token]` |
 | Certificates and validity | `/documents` |
 | Payment requests and decision screen, approve from email | `/payments…`, `/approve/[token]` |
 | Finance desk, batches with MASAV / SWIFT files, receipts after payment | `/finance…`, `/receipts`, `/upload/[token]` |
@@ -50,6 +50,19 @@ Without SMTP settings every email (one-time codes, invitations, signing links) l
 | Notifications, AI assistant (drawer in every screen) | `/notifications`, `/api/ai` |
 | Settings: organization, branding, users, roles matrix, workflow rules with 90-day simulation, form builder, integrations, outbox, jobs, profile + MFA | `/settings…` |
 | Audit log | `/audit` |
+
+### E-signature
+
+1. **Template** — upload a PDF (or write the text) at `/contracts/templates/new`.
+2. **Fields** — in the editor, choose who fills a field, then drag (or click) a field type onto the page:
+   signature, full name, date, company ID, text to fill in, checkbox, fixed text.
+   A field belongs to one party: any signer (fills it on their turn), or **the sender** (fills it in the "new contract" form; the value is stamped on the document before it goes out).
+3. **Send** — "New contract" picks supplier + template, asks for the sender's fields, and emails the first signer a personal link.
+4. **Sign** — the signer verifies by email one-time code, fills their own fields on the document itself and signs (draw or type). Later signers see what earlier ones entered. Internal signers use `/contracts/[id]/sign`.
+5. **Final PDF** — all values and signatures in place, plus an audit page (who, when, IP, browser, verification method, document hash); SHA-256 stored on the contract.
+6. **Tracking** — `/contracts?tab=board` (kanban by signing stage) and `/contracts?tab=tracking` (every recipient: sent / opened / signed / reminders, the contract email log, and suppliers that were never sent a contract).
+
+This is an electronic signature with an audit trail (email OTP identity check). It is not a certificate-based "certified electronic signature" under the Israeli Electronic Signature Law; use it where an ordinary electronic signature is accepted.
 
 ### Integrations
 
@@ -83,6 +96,14 @@ The skill is installed at `.claude/skills/scroll-craft`, its engine is in `publi
 ```bash
 npm run typecheck
 npm run lint
+```
+
+Browser checks (need a running server with freshly seeded demo data, and Playwright available to Node):
+
+```bash
+npm run build && npm run db:seed && npm run start &
+npm run qa:smoke     # every screen × every role
+npm run qa:esign     # e-signature end to end (run on a fresh seed)
 ```
 
 Specs from the original design package are in `docs/spec/`. Module conventions are in `docs/CONVENTIONS.md`.

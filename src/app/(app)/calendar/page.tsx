@@ -21,7 +21,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   if (!canView(ctx, "analytics")) return <Denied screen={L("יומן פיננסי", "Financial calendar")} locale={locale} />;
   const sp = await searchParams;
   const today = new Date(); today.setHours(0, 0, 0, 0);
-  const month = /^\d{4}-\d{2}$/.test(sp.m ?? "") ? sp.m! : ym(today);
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.m ?? "") ? sp.m! : ym(today);
   const [Y, M] = month.split("-").map(Number);
   const start = new Date(Y, M - 1, 1), end = new Date(Y, M, 1);
   const selected = /^\d{4}-\d{2}-\d{2}$/.test(sp.d ?? "") && sp.d!.startsWith(month) ? sp.d! : month === ym(today) ? dayKey(today) : null;

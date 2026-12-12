@@ -227,14 +227,14 @@ export async function uploadCertificate(_: ActionResult, fd: FormData): Promise<
     const last = await db.document.findFirst({ where: { supplierId: sup.id, type }, orderBy: { version: "desc" } });
     const required = prev?.required ?? last?.required ?? false;
     const name = prev?.name ?? last?.name ?? DOC_TYPES[type][0];
-    const doc = await db.document.create({ data: { organizationId: sup.organizationId, code: await nextNumber(sup.organizationId, "DOC"), supplierId: sup.id, type, name, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, validUntil, required, status: "valid", uploadedBy: actor, version: (last?.version ?? 0) + 1 } });
-    // the new version supersedes earlier ones of the same type (they stop gating payments)
-    await db.document.updateMany({ where: { supplierId: sup.id, type, id: { not: doc.id }, required: true }, data: { required: false } });
+    const doc = await db.document.create({ data: { organizationId: sup.organizationId, code: await nextNumber(sup.organizationId, "DOC"), supplierId: sup.id, type, name, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, validUntil, required: false, status: "pending", uploadedBy: actor, version: (last?.version ?? 0) + 1 } });
+    // A supplier cannot certify themselves: the upload waits for an internal check and only then replaces the
+    // previous version (which keeps gating payments until that moment).
     await db.documentRequest.updateMany({ where: { supplierId: sup.id, status: "pending", type }, data: { status: "fulfilled", documentId: doc.id } });
     await audit(null, { orgId: sup.organizationId, actorName: actor, action: "document.uploaded", entityType: "Document", entityId: doc.id, entityLabel: doc.code, before: prev ? { version: prev.version, validUntil: prev.validUntil } : undefined, after: { type, version: doc.version, validUntil }, source: "portal" });
     await notify([sup.ownerId], { kind: "doc", title: `${sup.name} העלה/תה ${DOC_TYPES[type][0]}`, titleEn: `${sup.name} uploaded ${DOC_TYPES[type][1]}`, body: validUntil ? `בתוקף עד ${validUntil.toLocaleDateString("en-GB")}` : "", bodyEn: validUntil ? `Valid until ${validUntil.toLocaleDateString("en-GB")}` : "", link: `/suppliers/${sup.id}` });
     revalidatePath("/portal", "layout");
-    return { ok: true, message: `${L("המסמך הועלה", "Document uploaded")} · ${doc.code}` };
+    return { ok: true, message: `${L("המסמך הועלה וממתין לבדיקה", "Document uploaded — pending review")} · ${doc.code}` };
   });
 }
 

@@ -1,6 +1,6 @@
 // Public client API. Auth: Authorization: Bearer <API key>. POST honours Idempotency-Key (stored response is replayed).
 import { db, j } from "@/lib/db";
-import { apiKeyFrom, unauthorized, json, idempotentReplay, idempotentStore, upsertClientFromApi, logIntegration } from "@/lib/integrations";
+import { apiKeyFrom, unauthorized, json, idempotentReplay, idempotentStore, idempotentClaim, idempotentRelease, serial, upsertClientFromApi, logIntegration } from "@/lib/integrations";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,8 @@ export async function POST(req: Request) {
   const idem = req.headers.get("idempotency-key")?.trim() || null;
   const replay = await idempotentReplay(O, idem);
   if (replay) return replay;
+  const waited = await idempotentClaim(O, idem);
+  if (waited) return waited;
   const source = `API · ${key.name}`;
 
   let payload: Record<string, unknown>;
@@ -21,13 +23,14 @@ export async function POST(req: Request) {
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("not an object");
   } catch {
     const body = { error: "invalid_json", message: "Body must be a JSON object" };
+    await idempotentRelease(O, idem);
     await logIntegration(O, source, "client.created · invalid body", "נדחה · JSON לא תקין", "bad", idem);
     return json(body, 400);
   }
 
   const name = String(payload.company_name ?? payload.name ?? "—").slice(0, 80);
   try {
-    const r = await upsertClientFromApi(O, payload, source);
+    const r = await serial(O, () => upsertClientFromApi(O, payload, source));
     if (r.status === 201 || r.status === 200) {
       await logIntegration(O, source, `client.created · ${name}`, `${r.status === 201 ? "נוצר" : "עודכן"} ${r.body.number}`, "ok", idem);
     } else {
@@ -37,6 +40,7 @@ export async function POST(req: Request) {
     await idempotentStore(O, idem, r.status, r.body);
     return json(r.body, r.status);
   } catch (e) {
+    await idempotentRelease(O, idem);
     await logIntegration(O, source, `client.created · ${name}`, `שגיאה · ${e instanceof Error ? e.message : String(e)}`, "bad", idem);
     return json({ error: "server_error", message: "Unexpected error" }, 500);
   }

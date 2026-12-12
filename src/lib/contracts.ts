@@ -11,7 +11,7 @@ import { db, j } from "./db";
 import { sha256, token as mkToken } from "./auth";
 import { audit } from "./audit";
 import { notify } from "./notify";
-import { sendMail, appUrl, btn } from "./mail";
+import { sendMail, appUrl, btn, esc } from "./mail";
 import { nextNumber } from "./numbering";
 import { saveBuffer, readStored } from "./files";
 import { newPdf, loadPdf, drawLine, wrap, visual } from "./pdf";
@@ -277,7 +277,7 @@ export async function emailSigner(sigId: string, opts: { reminder?: boolean } = 
   let emailStatus = "none", emailError: string | null = null;
   if (s.email) {
     const row = await sendMail(org.id, s.email, subj,
-      `<p>שלום ${s.name},</p><p>${org.name} שלחה אליך את המסמך <b>${c.title}</b> (${c.number}) לחתימה דיגיטלית.</p><p>לפני החתימה נאמת את זהותך בקוד חד־פעמי שיישלח לכתובת זו.</p>${btn(link, "צפייה וחתימה · Review & sign")}<p style="font-size:12px;color:#8a96a3">Hello ${s.name}, ${org.nameEn || org.name} sent you “${c.title}” (${c.number}) to sign. You will verify your identity with a one-time code.</p>`,
+      `<p>שלום ${esc(s.name)},</p><p>${esc(org.name)} שלחה אליך את המסמך <b>${esc(c.title)}</b> (${c.number}) לחתימה דיגיטלית.</p><p>לפני החתימה נאמת את זהותך בקוד חד־פעמי שיישלח לכתובת זו.</p>${btn(link, "צפייה וחתימה · Review & sign")}<p style="font-size:12px;color:#8a96a3">Hello ${esc(s.name)}, ${esc(org.nameEn || org.name)} sent you “${esc(c.title)}” (${c.number}) to sign. You will verify your identity with a one-time code.</p>`,
       "contract");
     const sent = await db.emailOutbox.findUnique({ where: { id: row.id }, select: { status: true, error: true } });
     emailStatus = sent?.status === "queued" ? "sent" : sent?.status ?? "sent";
@@ -588,12 +588,12 @@ async function stampFinal(c: FullContract, tpl: ContractTemplate | null) {
     y -= 10;
     line(`${s.order}. ${s.typedName || s.name} — ${SIGNER_ROLES[s.signerRole as SignerRole]?.[1] ?? s.signerRole} / ${SIGNER_ROLES[s.signerRole as SignerRole]?.[0] ?? s.signerRole}`, { font: bold, size: 10.5, rtl: false, gap: 2 });
     const yTop = y;
-    kv("Name / שם", s.typedName || s.name);
+    kv("Name / שם", s.typedName && s.typedName.trim() !== s.name.trim() ? `${s.typedName} (designated signer / החותם שהוגדר: ${s.name})` : s.name);
     kv("Email / אימייל", s.email || "—");
     kv("Signed at / נחתם", s.signedAt ? `${s.signedAt.toISOString()} (${dmyhm(s.signedAt)})` : "—");
     kv("IP", s.ip || "—");
     kv("User agent", s.userAgent || "—");
-    kv("Verification / אימות", s.otpVerified ? `Email one-time code to ${s.email} / קוד חד־פעמי באימייל` : s.userId ? "Authenticated internal user session / משתמש מחובר למערכת" : "—");
+    kv("Verification / אימות", s.otpVerified ? `Email one-time code to ${s.email} / קוד חד־פעמי באימייל` : s.userId ? "Authenticated internal user session / משתמש מחובר למערכת" : "Personal onboarding link sent to the signer's email (no one-time code) / קישור הצטרפות אישי שנשלח באימייל");
     kv("Document hash / hash", s.docHash || "—");
     kv("Opened / נפתח", s.viewedAt ? dmyhm(s.viewedAt) : "—");
     const filled = Object.keys(j<Record<string, string>>(s.fieldValues, {})).length;
@@ -632,7 +632,7 @@ async function finalizeContract(contractId: string) {
   await notify(internal, { kind: "contract", title: `החוזה נחתם על ידי כל הצדדים · ${c.number}`, titleEn: `Contract signed by all parties · ${c.number}`, body: `${c.title} · ${c.supplier.name}`, link: `/contracts/${c.id}` });
   for (const s of c.signatures.filter((x) => !x.userId && x.email)) {
     await sendMail(c.organizationId, s.email!, `החוזה נחתם · ${c.title} · ${c.number}`,
-      `<p>שלום ${s.name},</p><p>כל הצדדים חתמו על <b>${c.title}</b>. העותק החתום כולל דף תיעוד חתימות.</p>${btn(appUrl("/sign/" + s.token), "הורדת העותק החתום · Download signed copy")}<p style="font-size:12px;color:#8a96a3">SHA-256: ${saved.sha256}</p>`, "contract");
+      `<p>שלום ${esc(s.name)},</p><p>כל הצדדים חתמו על <b>${esc(c.title)}</b>. העותק החתום כולל דף תיעוד חתימות.</p>${btn(appUrl("/sign/" + s.token), "הורדת העותק החתום · Download signed copy")}<p style="font-size:12px;color:#8a96a3">SHA-256: ${saved.sha256}</p>`, "contract");
   }
   await emitWebhook(c.organizationId, "contract.signed", { contractId: c.id, number: c.number, supplierId: c.supplierId, title: c.title, sha256: saved.sha256, validFrom: c.validFrom, validTo: c.validTo });
 }

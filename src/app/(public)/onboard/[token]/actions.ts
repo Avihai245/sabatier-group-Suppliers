@@ -163,7 +163,10 @@ export async function submitOnboarding(token: string, answers: Answers): Promise
       if (c) await db.supplierContact.update({ where: { id: c.id }, data }); else await db.supplierContact.create({ data: { ...data, supplierId: s.id, isPrimary: true } });
     }
     await bankFromAnswers(x.inv.organizationId, { id: s.id, name: a.legalName || s.name, currency: s.currency, contactName: a.contactName || null }, a);
-    await db.invitation.update({ where: { id: x.inv.id }, data: { answers: JSON.stringify({ ...prev, ...a }), status: "submitted", submittedAt: new Date(), step: form.steps.length - 1 } });
+    await db.invitation.update({ where: { id: x.inv.id }, data: { answers: JSON.stringify({ ...prev, ...a }), ...(to === "missing"
+      // documents still owed: the same link stays open (documents step) until they arrive
+      ? { status: "opened", submittedAt: null, expiresAt: new Date(Date.now() + 30 * 86400000), step: Math.max(0, form.steps.findIndex((st) => st.key === "documents")) }
+      : { status: "submitted", submittedAt: new Date(), step: form.steps.length - 1 }) } });
     await audit(null, { orgId: x.inv.organizationId, actorName: a.contactName || x.inv.email, action: "supplier.submitted", entityType: "Supplier", entityId: s.id, entityLabel: s.number, before: { status: s.status }, after: { status: to, missing }, source: "portal" });
     // the supplier-signed agreement becomes a Contract; failures are kept for retry at approval
     if (fc.hasContract) await finishSupplierContract(x.inv.id);

@@ -8,7 +8,7 @@ import { run, str, numv, bool, dateOrNull, type ActionResult } from "@/lib/actio
 import { audit, diff } from "@/lib/audit";
 import { nextNumber } from "@/lib/numbering";
 import { notify } from "@/lib/notify";
-import { sendMail, appUrl, btn } from "@/lib/mail";
+import { sendMail, appUrl, btn, esc } from "@/lib/mail";
 import { saveUpload, fileFrom } from "@/lib/files";
 import { openException } from "@/lib/engine/requests";
 import { createContractFromTemplate, prefillFields } from "@/lib/contracts";
@@ -184,7 +184,14 @@ export async function saveContactAction(_: ActionResult, fd: FormData): Promise<
     } else {
       await db.supplierContact.create({ data: { ...data, supplierId: s.id } });
       await audit(ctx, { action: "supplier.contact_added", entityType: "Supplier", entityId: s.id, entityLabel: s.number, after: data });
+      // a new address can sign in to the supplier portal: tell the address already on file, so a rogue addition is noticed
+      if (data.email && s.email && s.email.toLowerCase() !== data.email)
+        await sendMail(ctx.org.id, s.email, `איש קשר חדש נוסף לחשבון הספק · New contact added (${s.number})`,
+          `<p>${esc(data.name)} (${esc(data.email)}) נוסף/ה כאיש קשר לחשבון הספק שלכם אצל ${esc(ctx.org.name)}. אם השינוי אינו מוכר לכם, פנו אלינו מיד.</p><p dir="ltr">${esc(data.name)} (${esc(data.email)}) was added as a contact on your supplier account with ${esc(ctx.org.name)}. If you do not recognise this change, contact us immediately.</p>`, "contact-added");
     }
+    // keep the supplier's headline contact in step with the primary contact
+    const prim = await db.supplierContact.findFirst({ where: { supplierId: s.id, isPrimary: true } });
+    if (prim && prim.name !== s.contactName) await db.supplier.update({ where: { id: s.id }, data: { contactName: prim.name } });
     return { ok: true, message: L("איש הקשר נשמר", "Contact saved") };
   });
 }
@@ -292,7 +299,45 @@ export async function uploadDocAction(_: ActionResult, fd: FormData): Promise<Ac
       data: { organizationId: ctx.org.id, code, supplierId: s.id, type, name: str(fd, "name") || `${DOC_TYPES[type][0]}${validUntil ? ` · ${validUntil.getFullYear()}` : ""}`, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, validUntil, required: bool(fd, "required"), status: docState({ validUntil, status: "valid" }), uploadedBy: ctx.user.name },
     });
     await audit(ctx, { action: "document.uploaded", entityType: "Document", entityId: doc.id, entityLabel: `${s.number} · ${code}`, after: { type, validUntil, required: doc.required } });
+    await db.documentRequest.updateMany({ where: { organizationId: ctx.org.id, supplierId: s.id, type, status: "pending" }, data: { status: "fulfilled", documentId: doc.id } });
+    // onboarding was waiting for documents: once every required one is on file the supplier moves on to review
+    if (s.status === "missing") {
+      const inv = await db.invitation.findFirst({ where: { supplierId: s.id }, orderBy: { createdAt: "desc" } });
+      const need = j<string[]>(inv?.requiredDocs, []);
+      const have = await db.document.findMany({ where: { supplierId: s.id, status: { not: "rejected" } }, select: { type: true } });
+      if (need.every((t) => have.some((d) => d.type === t))) {
+        await db.supplier.update({ where: { id: s.id }, data: { status: "review", statusNote: null } });
+        if (inv && inv.status !== "approved") await db.invitation.update({ where: { id: inv.id }, data: { status: "submitted", submittedAt: inv.submittedAt ?? new Date() } });
+        await audit(ctx, { action: "supplier.status", entityType: "Supplier", entityId: s.id, entityLabel: s.number, before: { status: "missing" }, after: { status: "review", reason: "all required documents received" } });
+        return { ok: true, message: L(`${code} הועלה · כל המסמכים התקבלו, הספק עבר לבדיקה`, `${code} uploaded · all documents received, supplier moved to review`) };
+      }
+    }
     return { ok: true, message: L(`${code} הועלה`, `${code} uploaded`) };
+  });
+}
+
+/** Approve or reject a certificate the supplier uploaded from the portal. Until approved it does not replace the previous one. */
+export async function reviewDocAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return run(async (): Promise<ActionResult> => {
+    const ctx = await requireAction(null, "suppliers");
+    const { L } = await getI18n();
+    const s = await loadSupplier(ctx, str(fd, "id"));
+    const d = await db.document.findFirst({ where: { id: str(fd, "docId"), supplierId: s.id, organizationId: ctx.org.id } });
+    if (!d) return { ok: false, error: L("המסמך לא נמצא", "Document not found") };
+    if (d.status !== "pending") return { ok: false, error: L("המסמך אינו ממתין לבדיקה", "This document is not pending review") };
+    const ok = str(fd, "decision") === "approve";
+    const reason = str(fd, "reason");
+    if (!ok && reason.length < 3) return { ok: false, fieldErrors: { reason: L("נימוק חובה", "A reason is required") }, error: L("נימוק חובה לדחייה", "A reason is required to reject") };
+    if (ok) {
+      await db.document.update({ where: { id: d.id }, data: { status: docState({ validUntil: d.validUntil, status: "valid" }) } });
+      // only now does it supersede earlier versions of the same type (they stop gating payments)
+      await db.document.updateMany({ where: { supplierId: s.id, type: d.type, id: { not: d.id }, required: true }, data: { required: false } });
+    } else {
+      await db.document.update({ where: { id: d.id }, data: { status: "rejected", required: false } });
+      if (s.email) await sendMail(ctx.org.id, s.email, `המסמך שהעליתם נדחה · Document rejected (${s.number})`, `<p>${esc(d.name)}: ${esc(reason)}</p><p>נא להעלות מסמך תקין באזור האישי. · Please upload a valid document in your portal.</p>${btn(appUrl("/portal"), "לאזור האישי · Open portal")}`, "doc-rejected");
+    }
+    await audit(ctx, { action: ok ? "document.approved" : "document.rejected", entityType: "Document", entityId: d.id, entityLabel: `${s.number} · ${d.code}`, before: { status: "pending" }, after: { status: ok ? "valid" : "rejected", reason: reason || undefined } });
+    return { ok: true, message: ok ? L(`${d.code} אושר`, `${d.code} approved`) : L(`${d.code} נדחה והספק עודכן`, `${d.code} rejected and the supplier was notified`) };
   });
 }
 
@@ -429,7 +474,7 @@ export async function saveRecurringAction(_: ActionResult, fd: FormData): Promis
     if (!/^\d{4}-\d{2}$/.test(start)) fe.startMonth = L("חודש לא תקין", "Invalid month");
     if (end && (!/^\d{4}-\d{2}$/.test(end) || end < start)) fe.endMonth = L("חודש סיום לפני ההתחלה", "End before start");
     if (Object.keys(fe).length) return { ok: false, fieldErrors: fe, error: L("יש לתקן את השדות", "Fix the fields") };
-    const data = { name, amount, currency: ["ILS", "USD", "EUR"].includes(str(fd, "currency")) ? str(fd, "currency") : s.currency, dayOfMonth: day, startMonth: start, endMonth: end || null, active: str(fd, "active") ? bool(fd, "active") : true };
+    const data = { name, amount, currency: ["ILS", "USD", "EUR"].includes(str(fd, "currency")) ? str(fd, "currency") : s.currency, dayOfMonth: day, startMonth: start, endMonth: end || null, active: str(fd, "active") ? bool(fd, "active") : undefined as boolean | undefined };
     const rid = str(fd, "recId");
     if (rid) {
       const r = await db.recurringCommitment.findFirst({ where: { id: rid, supplierId: s.id, organizationId: ctx.org.id } });
@@ -467,7 +512,7 @@ export async function addNoteAction(_: ActionResult, fd: FormData): Promise<Acti
   return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null);
     const { L } = await getI18n();
-    if (ctx.screens.suppliers === "none") deny(L);
+    if (ctx.screens.suppliers === "none" || ctx.role === "viewer") deny(L);
     const s = await loadSupplier(ctx, str(fd, "id"));
     const text = str(fd, "text");
     if (!text) return { ok: false, fieldErrors: { text: L("ההערה ריקה", "Empty note") }, error: L("ההערה ריקה", "Empty note") };

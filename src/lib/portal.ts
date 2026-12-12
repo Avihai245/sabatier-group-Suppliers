@@ -2,7 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "./db";
-import { token } from "./auth";
+import { token, secureCookie } from "./auth";
 
 // Supplier portal auth: email + one-time code (a link alone is not enough — spec §11).
 export const PORTAL_COOKIE = "pr_portal";
@@ -26,7 +26,7 @@ export async function createPortalSession(supplierId: string) {
   const t = token();
   await db.portalSession.create({ data: { token: t, supplierId, expiresAt: new Date(Date.now() + 7 * 86400000) } });
   const c = await cookies();
-  c.set(PORTAL_COOKIE, t, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 7 * 86400 });
+  c.set(PORTAL_COOKIE, t, { httpOnly: true, sameSite: "lax", secure: secureCookie(), path: "/", maxAge: 7 * 86400 });
 }
 
 export async function destroyPortalSession() {

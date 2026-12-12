@@ -7,7 +7,8 @@ import { SUPPLIER_STATUS, ENTITY_TYPES, catLabel, deptLabel, label, pair } from 
 import { listWhere, supplierHealth, HEALTH_META, VIEWS } from "@/app/(app)/suppliers/_lib/server";
 
 const esc = (v: unknown) => {
-  const s = v === null || v === undefined ? "" : String(v);
+  let s = v === null || v === undefined ? "" : String(v);
+  if (/^[\s]*[=+\-@]/.test(s)) s = "'" + s; // spreadsheet formula injection: supplier names come from a public form
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 

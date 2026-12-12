@@ -189,10 +189,14 @@ export async function applyCreditAction(_: ActionResult, fd: FormData): Promise<
     if (!["finance", "approved", "scheduled", "hold"].includes(r.status)) throw new Error(L("ניתן לקזז רק לפני תשלום", "Credits can be applied only before payment"));
     const rem = remainingOf(r);
     if (c.total > rem + 0.01) throw new Error(L("הזיכוי גבוה מהיתרה לתשלום", "Credit exceeds the remaining balance"));
-    const net = Math.round(((r.netAmount > 0 ? r.netAmount : r.total) - c.total) * 100) / 100;
-    await db.paymentRequest.update({ where: { id: r.id }, data: { netAmount: net, description: `${r.description ?? ""}${r.description ? " · " : ""}${L("קוזז זיכוי", "credit applied")} ${c.number}` } });
-    await db.paymentRequest.update({ where: { id: c.id }, data: { status: "credited", description: `${c.description ?? ""}${c.description ? " · " : ""}→ ${r.number}` } });
-    await audit(ctx, { action: "request.credit_applied", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { netAmount: r.netAmount }, after: { netAmount: net, credit: c.number, creditAmount: c.total } });
+    const net = Math.max(0, Math.round((rem + r.paidAmount - c.total) * 100) / 100);
+    // both rows move together, and only if the credit is still unused (two people applying the same credit: one wins)
+    const used = await db.paymentRequest.updateMany({ where: { id: c.id, status: "approved" }, data: { status: "credited", description: `${c.description ?? ""}${c.description ? " · " : ""}→ ${r.number}` } });
+    if (used.count !== 1) throw new Error(L("הזיכוי כבר קוזז", "This credit was already applied"));
+    const settled = net - r.paidAmount <= 0.005 && ["approved", "scheduled"].includes(r.status);
+    if (settled) await db.payment.deleteMany({ where: { requestId: r.id, status: "planned" } });
+    await db.paymentRequest.update({ where: { id: r.id }, data: { netAmount: net, creditApplied: Math.round((r.creditApplied + c.total) * 100) / 100, ...(settled ? { status: "paid", paidAt: new Date(), holdReason: null, batchId: null } : {}), description: `${r.description ?? ""}${r.description ? " · " : ""}${L("קוזז זיכוי", "credit applied")} ${c.number}` } });
+    await audit(ctx, { action: "request.credit_applied", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { netAmount: r.netAmount, status: r.status }, after: { netAmount: net, credit: c.number, creditAmount: c.total, status: settled ? "paid" : r.status, settledByCredit: settled } });
     return { ok: true, message: L(`הזיכוי ${c.number} קוזז · נטו לתשלום עודכן`, `Credit ${c.number} applied · net to pay updated`) };
   });
 }

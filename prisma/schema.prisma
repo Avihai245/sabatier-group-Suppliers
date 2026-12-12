@@ -61,6 +61,7 @@ model User {
   awayUntil     DateTime? // vacation → approvals route to delegate
   status        String    @default("active") // active | invited | disabled
   inviteToken   String?   @unique
+  inviteSentAt  DateTime?
   permOverrides String    @default("{}") // JSON per-user action overrides
   locale        String    @default("he")
   theme         String    @default("dark")
@@ -380,6 +381,7 @@ model PaymentRequest {
   currency        String    @default("ILS")
   withholding     Float     @default(0)
   netAmount       Float     @default(0)
+  creditApplied   Float     @default(0) // credit notes offset against this request (netAmount is already reduced by it)
   paidAmount      Float     @default(0)
   description     String?
   department      String?

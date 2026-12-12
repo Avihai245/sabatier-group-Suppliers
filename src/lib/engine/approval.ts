@@ -6,6 +6,7 @@ import { notify } from "../notify";
 import { sendMail, appUrl, btn } from "../mail";
 import { token } from "../auth";
 import type { Ctx } from "../auth";
+import { ROLE_DEFAULTS, type Role } from "../perms";
 import { audit } from "../audit";
 import { parseFlags, hasBlock, validateRequest, type Flag } from "./validation";
 import type { PaymentRequest, Supplier, User } from "@prisma/client";
@@ -152,7 +153,13 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   const step = await currentStep(requestId);
   if (!step) throw new Error("אין שלב אישור פתוח · No open approval step");
   const actor = ctx ? ctx.user : await db.user.findUniqueOrThrow({ where: { id: opts.viaEmailUserId! } });
+  if (actor.status !== "active" || actor.organizationId !== r.organizationId) throw new Error("המשתמש אינו פעיל · This user is not active");
   const role = ctx ? ctx.role : actor.role;
+  // an email link carries the same permissions the user has when signed in: role configuration + personal overrides
+  const rc = ctx ? null : await db.roleConfig.findUnique({ where: { organizationId_role: { organizationId: r.organizationId, role } } });
+  const rd = ROLE_DEFAULTS[role as Role] ?? ROLE_DEFAULTS.viewer;
+  const mailActions = { ...rd.actions, ...j<Record<string, boolean>>(rc?.actions, {}), ...j<Record<string, boolean>>(actor.permOverrides, {}) };
+  if (!ctx && !mailActions.approve && role !== "admin") throw new Error("אין הרשאת אישור · Missing approve permission");
   const isAdmin = role === "admin";
   const eligible = isAdmin || mayDecideStep(step, actor, role, r.department);
   if (!eligible) throw new Error("השלב הנוכחי אינו בסמכותך · This step is not assigned to you");
@@ -163,8 +170,11 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   if ((decision === "rejected" || decision === "changes") && !comment.trim()) throw new Error("נימוק נדרש · A reason is required");
 
   const ils = r.currency === "USD" ? r.total * r.organization.usdRate : r.total;
-  const limit = ctx ? ctx.approvalLimit : actor.approvalLimit;
-  if (decision === "approved" && limit != null && limit > 0 && ils > limit && !isAdmin) throw new Error(`הסכום מעל תקרת האישור שלך (${limit.toLocaleString("en-US")}) · Above your approval limit`);
+  const limit = ctx ? ctx.approvalLimit : actor.approvalLimit ?? (rc ? rc.approvalLimit : rd.approvalLimit);
+  // A manager above their own limit still gives the departmental sign-off when a CFO / CEO step follows: that step is the
+  // approval that covers the amount. Without one, the limit stands.
+  const covered = !!(await db.approvalStep.findFirst({ where: { requestId: r.id, decision: "pending", order: { gt: step.order }, kind: { in: ["cfo", "ceo"] } } }));
+  if (decision === "approved" && limit != null && limit > 0 && ils > limit && !isAdmin && !covered) throw new Error(`הסכום מעל תקרת האישור שלך (${limit.toLocaleString("en-US")}) · Above your approval limit`);
 
   const flags = parseFlags(r.flags);
   // re-run the blocking checks: a supplier put on hold, an expired document or a lapsed contract after submission also block approval

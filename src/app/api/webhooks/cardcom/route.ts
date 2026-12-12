@@ -12,7 +12,9 @@ const safeEq = (a: string, b: string) => a.length === b.length && crypto.timingS
 async function handle(req: Request) {
   const url = new URL(req.url);
   const secret = process.env.CARDCOM_WEBHOOK_SECRET;
-  if (secret && !safeEq(url.searchParams.get("secret") || "", secret)) return json({ ok: false, error: "unauthorized", message: "Invalid or missing ?secret=" }, 401);
+  // fail closed: outside local development a notification is only accepted with the shared secret (header preferred)
+  if (!secret && process.env.NODE_ENV === "production") return json({ ok: false, error: "not_configured", message: "Set CARDCOM_WEBHOOK_SECRET to enable this endpoint" }, 503);
+  if (secret && !safeEq(req.headers.get("x-webhook-secret") || url.searchParams.get("secret") || "", secret)) return json({ ok: false, error: "unauthorized", message: "Invalid or missing ?secret=" }, 401);
 
   const orgCode = url.searchParams.get("org");
   const org = orgCode ? await db.organization.findFirst({ where: { OR: [{ code: orgCode }, { id: orgCode }] } }) : null;

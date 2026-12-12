@@ -29,8 +29,9 @@ export function assertMove(from: string, to: string) {
 }
 
 /** Amount still to pay on a request (net of withholding, minus partial payments already made). */
-export function remainingOf(r: { netAmount: number; total: number; paidAmount: number }) {
-  const due = r.netAmount > 0 ? r.netAmount : r.total;
+export function remainingOf(r: { netAmount: number; total: number; paidAmount: number; creditApplied?: number }) {
+  // netAmount 0 means "not computed" only when no credit note was offset; a fully credited invoice really owes nothing
+  const due = r.netAmount > 0 || (r.creditApplied ?? 0) > 0 ? r.netAmount : r.total;
   return Math.max(0, Math.round((due - r.paidAmount) * 100) / 100);
 }
 
@@ -76,6 +77,8 @@ type PayInput = { date: Date; amount: number; reference: string; proof?: File | 
  * status transition, amount ≤ remaining. Records a Payment (TRN), USD rate at payment, receipt requirement,
  * webhook and supplier notice.
  */
+const ALREADY = "התשלום כבר נרשם — רעננו את המסך · This payment was already recorded — refresh the page";
+
 export async function markPaidCore(ctx: Ctx, requestId: string, i: PayInput) {
   const r = await db.paymentRequest.findFirst({ where: { id: requestId, organizationId: ctx.org.id }, include: { supplier: true } });
   if (!r) throw new Error("הדרישה לא נמצאה · Request not found");
@@ -85,6 +88,7 @@ export async function markPaidCore(ctx: Ctx, requestId: string, i: PayInput) {
   const blockers = await paymentBlockers(r.id);
   if (blockers.length) throw new Error(`לא ניתן לשלם: ${blockers.map((b) => b.he).join(", ")} · Cannot pay: ${blockers.map((b) => b.en).join(", ")}`);
   const remaining = remainingOf(r);
+  if (remaining <= 0) throw new Error("אין יתרה לתשלום — הדרישה קוזזה במלואה · Nothing left to pay — the request was fully offset");
   if (!(i.amount > 0)) throw new Error("סכום התשלום חייב להיות חיובי · Amount must be positive");
   if (i.amount > remaining + 0.01) throw new Error(`הסכום גבוה מהיתרה לתשלום (${remaining.toLocaleString("en-US")}) · Amount exceeds the remaining balance`);
   if (!i.reference) throw new Error("נדרשת אסמכתת בנק · Bank reference is required");
@@ -92,27 +96,32 @@ export async function markPaidCore(ctx: Ctx, requestId: string, i: PayInput) {
   const rate = r.currency === "USD" ? ctx.org.usdRate : null;
   const full = i.amount >= remaining - 0.01;
   const src = i.sourceAccount ?? defaultSource(ctx, r.currency);
-  let pay;
   const planned = i.paymentId ? await db.payment.findFirst({ where: { id: i.paymentId, requestId: r.id, status: "planned" } }) : null;
-  if (planned) {
-    pay = await db.payment.update({ where: { id: planned.id }, data: { status: "paid", paidAt: i.date, amount: i.amount, rate, reference: i.reference, sourceAccount: src ?? planned.sourceAccount, markedById: ctx.user.id, markedByName: ctx.user.name } });
-  } else {
+  if (i.paymentId && !planned) throw new Error(ALREADY);
+  const paidAmount = Math.round((r.paidAmount + i.amount) * 100) / 100;
+  const number = planned ? null : await nextNumber(ctx.org.id, "TRN");
+  // One transaction, guarded by the state that was validated above: of several identical submissions that arrive
+  // together (double click, two tabs, a network retry) exactly one records the payment, the rest are refused.
+  const pay = await db.$transaction(async (tx) => {
+    const claim = await tx.paymentRequest.updateMany({
+      where: { id: r.id, status: r.status, paidAmount: r.paidAmount },
+      data: full ? { paidAmount, status: "paid", paidAt: i.date, rateAtPayment: rate, holdReason: null } : { paidAmount, rateAtPayment: rate },
+    });
+    if (claim.count !== 1) throw new Error(ALREADY);
+    if (planned) {
+      const u = await tx.payment.updateMany({ where: { id: planned.id, status: "planned" }, data: { status: "paid", paidAt: i.date, amount: i.amount, rate, reference: i.reference, sourceAccount: src ?? planned.sourceAccount, markedById: ctx.user.id, markedByName: ctx.user.name } });
+      if (u.count !== 1) throw new Error(ALREADY);
+      return tx.payment.findUniqueOrThrow({ where: { id: planned.id } });
+    }
     // any other planned row (e.g. request sits in a batch) is superseded by this direct payment
-    if (full) await db.payment.deleteMany({ where: { requestId: r.id, status: "planned" } });
-    pay = await db.payment.create({ data: { organizationId: ctx.org.id, number: await nextNumber(ctx.org.id, "TRN"), requestId: r.id, batchId: r.batchId, status: "paid", paidAt: i.date, amount: i.amount, currency: r.currency, rate, reference: i.reference, sourceAccount: src, markedById: ctx.user.id, markedByName: ctx.user.name } });
-  }
+    if (full) await tx.payment.deleteMany({ where: { requestId: r.id, status: "planned" } });
+    return tx.payment.create({ data: { organizationId: ctx.org.id, number: number!, requestId: r.id, batchId: r.batchId, status: "paid", paidAt: i.date, amount: i.amount, currency: r.currency, rate, reference: i.reference, sourceAccount: src, markedById: ctx.user.id, markedByName: ctx.user.name } });
+  });
   if (i.proof) {
     const saved = await saveUpload(i.proof, "proofs");
     const doc = await db.document.create({ data: { organizationId: ctx.org.id, code: await nextNumber(ctx.org.id, "DOC"), supplierId: r.supplierId, paymentRequestId: r.id, paymentId: pay.id, type: "proof", name: saved.name, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, uploadedBy: ctx.user.name } });
     await db.payment.update({ where: { id: pay.id }, data: { proofPath: doc.id } });
   }
-  const paidAmount = Math.round((r.paidAmount + i.amount) * 100) / 100;
-  await db.paymentRequest.update({
-    where: { id: r.id },
-    data: full
-      ? { paidAmount, status: "paid", paidAt: i.date, rateAtPayment: rate, holdReason: null }
-      : { paidAmount, rateAtPayment: rate },
-  });
   await audit(ctx, { action: "request.paid", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { status: r.status, paidAmount: r.paidAmount }, after: { status: full ? "paid" : r.status, paidAmount, payment: pay.number, amount: i.amount, reference: i.reference, rate, partial: !full } });
   await requireReceipt(pay.id, ctx);
   if (i.notifySupplier) {

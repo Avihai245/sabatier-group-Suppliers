@@ -136,7 +136,7 @@ export async function importMediaFile(_: ActionResult, fd: FormData): R {
       const c = clients.find((c) => c.number === key || c.name === key);
       const mb = c ? await db.mediaBudget.findUnique({ where: { clientId_month: { clientId: c.id, month } } }) : null;
       if (!c || !mb || !isFinite(v)) { bad.push(key || "?"); continue; }
-      await db.mediaBudget.update({ where: { id: mb.id }, data: { spent: v, spentSource: "auto" } });
+      await db.mediaBudget.update({ where: { id: mb.id }, data: { spent: v, spentSource: "manual" } }); // a file import is a reported figure: campaign re-sync must not overwrite it
       ok++;
     }
     await logIntegration(O, "CSV · ניצול מדיה", f.name, `${ok} שורות עודכנו${bad.length ? ` · ${bad.length} נדחו` : ""}`, bad.length ? "warn" : "ok");

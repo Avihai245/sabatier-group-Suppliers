@@ -32,9 +32,37 @@ export function sha256(s: string | Buffer) {
   return crypto.createHash("sha256").update(s).digest("hex");
 }
 
+/**
+ * Client address for audit records. X-Forwarded-For is a list the client can prepend to, so only the entry written by
+ * our own reverse proxy is trusted: the last one by default, or TRUSTED_PROXY_HOPS entries from the end when several
+ * proxies sit in front of the app. (Without any proxy the header is whatever the client sent — deploy behind one.)
+ */
 export async function clientIp() {
   const h = await headers();
-  return h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "127.0.0.1";
+  const list = (h.get("x-forwarded-for") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  const hops = Math.max(1, Number(process.env.TRUSTED_PROXY_HOPS) || 1);
+  return list[list.length - hops] || list[0] || h.get("x-real-ip") || "127.0.0.1";
+}
+
+/** Cookies are Secure whenever the app runs in production over https (APP_URL), i.e. everywhere but local http. */
+export const secureCookie = () => process.env.NODE_ENV === "production" && !(process.env.APP_URL ?? "").startsWith("http://");
+
+/** Server-side secret for HMACs. Production refuses to run on a missing or sample value. */
+export function appSecret() {
+  const s = process.env.SESSION_SECRET;
+  if (process.env.NODE_ENV === "production" && (!s || s.length < 24 || s.startsWith("change-me"))) throw new Error("SESSION_SECRET is not set to a strong value");
+  return s || "payrail-dev-secret";
+}
+
+const WINDOW_MS = 15 * 60000;
+/** Brute-force guard: failed attempts are audit events; too many in 15 minutes for one account (or one address) locks further tries. */
+export async function tooManyFailures(action: "auth.login_failed" | "auth.mfa_failed", key: { label?: string; actorId?: string; ip?: string }) {
+  const since = new Date(Date.now() - WINDOW_MS);
+  const [byKey, byIp] = await Promise.all([
+    key.label || key.actorId ? db.auditEvent.count({ where: { action, createdAt: { gt: since }, ...(key.actorId ? { actorId: key.actorId } : { entityLabel: key.label }) } }) : 0,
+    key.ip ? db.auditEvent.count({ where: { action, createdAt: { gt: since }, ip: key.ip } }) : 0,
+  ]);
+  return byKey >= 8 || byIp >= 40;
 }
 
 export async function createSession(userId: string, mfaPassed: boolean) {
@@ -48,7 +76,7 @@ export async function createSession(userId: string, mfaPassed: boolean) {
     },
   });
   const c = await cookies();
-  c.set(SESSION_COOKIE, t, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" && process.env.APP_URL?.startsWith("https"), path: "/", maxAge: SESSION_DAYS * 86400 });
+  c.set(SESSION_COOKIE, t, { httpOnly: true, sameSite: "lax", secure: secureCookie(), path: "/", maxAge: SESSION_DAYS * 86400 });
   return s;
 }
 
@@ -82,8 +110,24 @@ async function loadRoleConfig(orgId: string, role: Role) {
   };
 }
 
-/** Current session context or null (no redirect). Memoized per request, so the layout and the page share one lookup. */
-export const getCtx = cache(loadCtx);
+/** The session as stored, even when its second factor is still pending. Only the sign-in / MFA screens use this. */
+export const getRawCtx = cache(loadCtx);
+
+/** Why a signed-in session may not use the app yet: MFA code not entered, or MFA enrolment the organization requires. */
+export function mfaBlock(ctx: Ctx): "verify" | "enroll" | null {
+  if (ctx.user.mfaEnabled && !ctx.session.mfaPassed) return "verify";
+  if (ctx.org.mfaRequired && !ctx.user.mfaEnabled && (ctx.actions.pay || ctx.actions.verifyBank || ctx.realRole === "admin")) return "enroll";
+  return null;
+}
+
+/**
+ * Current session context or null (no redirect). A session that has not completed MFA counts as signed out here, so
+ * every page, server action and route handler is closed to it by default. Memoized per request.
+ */
+export async function getCtx(): Promise<Ctx | null> {
+  const ctx = await getRawCtx();
+  return ctx && !mfaBlock(ctx) ? ctx : null;
+}
 async function loadCtx(): Promise<Ctx | null> {
   const c = await cookies();
   const t = c.get(SESSION_COOKIE)?.value;
@@ -107,10 +151,11 @@ async function loadCtx(): Promise<Ctx | null> {
 
 /** For pages: redirect to /login when signed out, to /mfa when MFA pending. */
 export async function requireUser(): Promise<Ctx> {
-  const ctx = await getCtx();
+  const ctx = await getRawCtx();
   if (!ctx) redirect("/login");
-  if (ctx.user.mfaEnabled && !ctx.session.mfaPassed) redirect("/mfa");
-  if (ctx.org.mfaRequired && !ctx.user.mfaEnabled && (ctx.actions.pay || ctx.actions.verifyBank || ctx.realRole === "admin")) redirect("/mfa/setup");
+  const block = mfaBlock(ctx);
+  if (block === "verify") redirect("/mfa");
+  if (block === "enroll") redirect("/mfa/setup");
   if (!ctx.org.setupDone && ctx.realRole === "admin") {
     const h = await headers();
     const path = h.get("x-pathname") || "";

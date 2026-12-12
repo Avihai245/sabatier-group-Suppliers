@@ -30,21 +30,28 @@ const padR = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s.padEnd(
 const yymmdd = (d: Date) => `${String(d.getFullYear()).slice(2)}${padL(d.getMonth() + 1, 2)}${padL(d.getDate(), 2)}`;
 
 /** Visual-order Hebrew: reverse runs so the bank's left-to-right printer shows the name correctly. */
-function visual(s: string) {
-  const clean = s.replace(/[״"׳'`]/g, "").replace(/[^\u05D0-\u05EAA-Za-z0-9 .\-&]/g, " ").replace(/\s+/g, " ").trim();
+function visual(s: string, max = 99) {
+  // cut to the field width before reversing, so a long name keeps its beginning
+  const clean = s.replace(/[״"׳'`]/g, "").replace(/[^\u05D0-\u05EAA-Za-z0-9 .\-&]/g, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
   return /[\u05D0-\u05EA]/.test(clean) ? [...clean].reverse().join("") : clean.toUpperCase();
 }
 
+/**
+ * MASAV assigns each paying organisation an institute code (8 digits) and a sending-institute code (5 digits).
+ * Set them in MASAV_INSTITUTE_CODE / MASAV_SENDING_INSTITUTE. Without them the file falls back to digits of the
+ * company ID, which is good for a format check only — the bank will not accept it.
+ */
 export function instituteCode(legalId: string | null) {
-  return padL(digits(legalId) || "0", 8);
+  return padL(digits(process.env.MASAV_INSTITUTE_CODE) || digits(legalId) || "0", 8);
 }
+export const masavConfigured = () => !!digits(process.env.MASAV_INSTITUTE_CODE);
 
 export function masavText(h: BatchHead, lines: BankLine[]) {
   const inst = instituteCode(h.orgLegalId);
   const today = new Date();
   const pay = yymmdd(h.executeDate);
   const out: string[] = [];
-  out.push("K" + inst + "00" + pay + "0" + "001" + "0" + yymmdd(today) + padL(inst.slice(-5), 5) + "000000" + padR(visual(h.orgName), 30) + " ".repeat(56) + "KOT");
+  out.push("K" + inst + "00" + pay + "0" + "001" + "0" + yymmdd(today) + padL(digits(process.env.MASAV_SENDING_INSTITUTE) || inst.slice(-5), 5) + "000000" + padR(visual(h.orgName, 30), 30) + " ".repeat(56) + "KOT");
   let total = 0;
   for (const l of lines) {
     const ag = Math.round(l.amount * 100);
@@ -53,7 +60,7 @@ export function masavText(h: BatchHead, lines: BankLine[]) {
     const period = `${y.slice(2)}${m}${y.slice(2)}${m}`;
     out.push(
       "1" + inst + "00" + "000000" + padL(digits(l.bankCode), 2) + padL(digits(l.branch), 3) + "0000" + padL(digits(l.account), 9) + "0" +
-      padL(digits(l.supplierLegalId), 9) + padR(visual(l.holder || l.supplierName), 16) + padL(ag, 13) + padR(l.requestNumber.replace(/^PAY-/, "") + " " + l.invoice, 20).replace(/[^\x20-\x7E]/g, " ") +
+      padL(digits(l.supplierLegalId), 9) + padR(visual(l.holder || l.supplierName, 16), 16) + padL(ag, 13) + padR(l.requestNumber.replace(/^PAY-/, "") + " " + l.invoice, 20).replace(/[^\x20-\x7E]/g, " ") +
       period + "000" + "006" + "0".repeat(18) + "  ",
     );
   }

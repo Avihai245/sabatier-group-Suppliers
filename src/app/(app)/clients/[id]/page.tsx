@@ -1,3 +1,4 @@
+import { hasMediaAccess } from "@/app/(app)/media-budgets/access";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser, canView, canEdit, sees } from "@/lib/auth";
@@ -77,6 +78,7 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
     return v;
   };
   const adSpend = camps.reduce((s, x) => s + x.spend, 0);
+  const mediaOk = hasMediaAccess(ctx);
   const approved = media?.approved ?? c.mediaBudget;
   const spent = media?.spent ?? adSpend;
   const usePct = approved > 0 ? (spent / approved) * 100 : 0;
@@ -141,7 +143,7 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
                     <div className="mt-1 text-[12px] text-ink-3">{media ? (media.spentSource === "auto" ? L("מסונכרן מ־Meta / Google", "Synced from Meta / Google") : media.spentSource === "manual" ? L("הוזן ידנית", "Entered manually") : L("ממתין להזנה", "Pending input")) : L("לפי קמפיינים משויכים", "From assigned campaigns")}</div>
                     <div className="mt-2"><Bar value={usePct} tone={usePct > 100 ? "bad" : usePct > 90 ? "warn" : undefined} /></div>
                   </div>
-                  <div>{edit ? <MediaBudgetForm id={c.id} current={approved} disabled={!!closedMonth} /> : <div className="text-[13px] text-ink-3">{L("צפייה בלבד", "Read only")}</div>}</div>
+                  <div>{edit && mediaOk ? <MediaBudgetForm id={c.id} current={approved} disabled={!!closedMonth} /> : <div className="text-[13px] text-ink-3">{L("צפייה בלבד", "Read only")}</div>}</div>
                 </div>
                 {mediaLog.length > 0 && (
                   <ul className="mt-4 space-y-2 border-t border-line pt-3 text-[13px]">

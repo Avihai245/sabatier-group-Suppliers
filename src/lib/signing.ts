@@ -4,9 +4,10 @@
 import "server-only";
 import crypto from "crypto";
 import { cookies } from "next/headers";
+import { appSecret, secureCookie } from "./auth";
 
 const TTL_MIN = 30;
-const secret = () => process.env.SESSION_SECRET || "payrail-dev-secret";
+const secret = () => appSecret();
 type SigRef = { id: string; token: string; email: string | null };
 const mac = (s: SigRef, exp: number) => crypto.createHmac("sha256", secret()).update(`sign:${s.id}:${s.token}:${(s.email ?? "").toLowerCase()}:${exp}`).digest("base64url");
 const name = (sigId: string) => `prs_${sigId}`;
@@ -14,7 +15,7 @@ const name = (sigId: string) => `prs_${sigId}`;
 export async function markSignVerified(sig: SigRef) {
   const exp = Date.now() + TTL_MIN * 60000;
   const c = await cookies();
-  c.set(name(sig.id), `${exp}.${mac(sig, exp)}`, { httpOnly: true, sameSite: "lax", path: "/", maxAge: TTL_MIN * 60, secure: process.env.NODE_ENV === "production" && !!process.env.APP_URL?.startsWith("https") });
+  c.set(name(sig.id), `${exp}.${mac(sig, exp)}`, { httpOnly: true, sameSite: "lax", path: "/", maxAge: TTL_MIN * 60, secure: secureCookie() });
 }
 
 export async function isSignVerified(sig: SigRef) {

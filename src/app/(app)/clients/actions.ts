@@ -1,4 +1,5 @@
 "use server";
+import { hasMediaAccess } from "@/app/(app)/media-budgets/access";
 import { headers } from "next/headers";
 import { db, j } from "@/lib/db";
 import { requireAction } from "@/lib/auth";
@@ -190,6 +191,7 @@ export async function updateMediaBudget(_: ActionResult, fd: FormData): R {
   return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L, locale } = await getI18n();
+    if (!hasMediaAccess(ctx)) return { ok: false, error: L("תקציבי המדיה פתוחים רק למשתמשים המורשים", "Media budgets are open to the authorized users only") };
     const O = ctx.org.id;
     const c = await loadClient(O, str(fd, "id"));
     const amount = numv(fd, "amount");

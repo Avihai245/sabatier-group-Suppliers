@@ -13,9 +13,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const ctx = await getCtx();
   let allowed = false;
   if (ctx && ctx.org.id === doc.organizationId) {
-    allowed = true;
-    if (["bank_ownership"].includes(doc.type) && !sees(ctx, "bank")) allowed = false;
-    if (["withholding", "books", "w8"].includes(doc.type) && !sees(ctx, "tax") && ctx.screens.documents === "none") allowed = false;
+    // deny by default: each document type needs a screen that shows it, and sensitive types need the matching permission
+    const scr = ctx.screens;
+    const any = (...k: (keyof typeof scr)[]) => k.some((x) => scr[x] !== "none");
+    if (doc.type === "bank_ownership") allowed = sees(ctx, "bank") && any("suppliers", "finance", "exceptions", "documents");
+    else if (["withholding", "books", "w8"].includes(doc.type)) allowed = sees(ctx, "tax") && any("documents", "suppliers", "finance");
+    else if (doc.type === "contract") allowed = any("contracts");
+    else if (["invoice", "receipt", "tax_invoice_receipt", "proof"].includes(doc.type)) allowed = any("payments", "finance", "receipts", "approvals");
+    else allowed = any("documents", "suppliers");
   } else {
     const sup = await getPortalSupplier();
     if (sup && doc.supplierId === sup.id) allowed = true;

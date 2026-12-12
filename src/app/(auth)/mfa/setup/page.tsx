@@ -1,10 +1,10 @@
 import { redirect } from "next/navigation";
-import { getCtx } from "@/lib/auth";
+import { getRawCtx } from "@/lib/auth";
 import { getI18n } from "@/i18n";
 import { MfaEnroll } from "@/components/shell/MfaEnroll";
 
 export default async function MfaSetupPage() {
-  const ctx = await getCtx();
+  const ctx = await getRawCtx();
   if (!ctx) redirect("/login");
   if (ctx.user.mfaEnabled) redirect("/");
   const { L } = await getI18n();

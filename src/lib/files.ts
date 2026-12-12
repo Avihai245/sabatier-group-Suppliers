@@ -16,7 +16,21 @@ export async function saveUpload(file: File, folder = "docs"): Promise<Saved> {
   const mime = file.type || "application/octet-stream";
   if (!ALLOWED.includes(mime)) throw new Error("file type not allowed");
   const buf = Buffer.from(await file.arrayBuffer());
+  if (!looksLike(buf, mime)) throw new Error("file content does not match its type");
   return saveBuffer(buf, file.name, mime, folder);
+}
+
+/** The browser-declared type is only a claim: check the first bytes for the formats that have a signature. */
+function looksLike(b: Buffer, mime: string) {
+  const hex = b.subarray(0, 8).toString("hex");
+  if (mime === "application/pdf") return b.subarray(0, 1024).includes("%PDF-");
+  if (mime === "image/png") return hex.startsWith("89504e47");
+  if (mime === "image/jpeg" || mime === "image/jpg") return hex.startsWith("ffd8ff");
+  if (mime === "image/gif") return hex.startsWith("47494638");
+  if (mime === "image/webp") return b.subarray(8, 12).toString() === "WEBP";
+  if (mime.includes("openxmlformats") || mime === "application/zip") return hex.startsWith("504b0304");
+  if (mime === "application/msword" || mime === "application/vnd.ms-excel") return hex.startsWith("d0cf11e0") || !b.subarray(0, 512).includes(0);
+  return !/^(4d5a|7f454c46)/.test(hex); // never an executable
 }
 
 export async function saveBuffer(buf: Buffer, name: string, mime: string, folder = "docs"): Promise<Saved> {

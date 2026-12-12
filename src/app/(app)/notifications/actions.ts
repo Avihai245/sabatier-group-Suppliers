@@ -11,6 +11,7 @@ import { NOTIF_EVENTS } from "./events";
 export async function markRead(id: string): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireAction(null);
+    if (typeof id !== "string") return { ok: false, error: "bad id" };
     await db.notification.updateMany({ where: { id, userId: ctx.user.id }, data: { read: true } });
     revalidatePath("/", "layout");
     return { ok: true };
