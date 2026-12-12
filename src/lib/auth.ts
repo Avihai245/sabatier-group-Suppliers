@@ -6,7 +6,7 @@ import { cache } from "react";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { db, j } from "./db";
-import { ROLE_DEFAULTS, ROLE_LABELS, type Access, type Action, type Role, type Screen, type Sensitive } from "./perms";
+import { ROLE_DEFAULTS, ROLE_LABELS, SCREENS, type Access, type Action, type Role, type Screen, type Sensitive } from "./perms";
 import type { Organization, User, Session } from "@prisma/client";
 
 export const SESSION_COOKIE = "pr_session";
@@ -141,10 +141,16 @@ async function loadCtx(): Promise<Ctx | null> {
   const actions = { ...rc.actions };
   // personal overrides (only when not simulating another role)
   if (role === realRole) Object.assign(actions, j<Record<string, boolean>>(user.permOverrides, {}));
+  // personal screen access: which screens this user sees, on top of the role (never for admins, never while simulating)
+  const screens = { ...rc.screens };
+  if (role === realRole && realRole !== "admin") {
+    const so = j<Record<string, string>>(user.screenOverrides, {});
+    for (const s of SCREENS) if (so[s] === "full" || so[s] === "read" || so[s] === "none") screens[s] = so[s] as Access;
+  }
   const { organization, ...u } = user;
   return {
     user: u as User, org: organization, session, role, realRole,
-    screens: rc.screens, sensitive: rc.sensitive, actions,
+    screens, sensitive: rc.sensitive, actions,
     approvalLimit: user.approvalLimit ?? rc.approvalLimit, roleLabel: rc.label,
   };
 }

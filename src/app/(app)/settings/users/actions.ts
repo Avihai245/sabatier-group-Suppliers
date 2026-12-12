@@ -5,7 +5,7 @@ import { run, str, numv, type ActionResult } from "@/lib/action";
 import { token } from "@/lib/auth";
 import { nextCode } from "../_shared/codes";
 import { sendMail, appUrl, btn } from "@/lib/mail";
-import { ROLES, ACTIONS, ROLE_LABELS, type Role } from "@/lib/perms";
+import { ROLES, ACTIONS, SCREENS, ROLE_LABELS, type Role } from "@/lib/perms";
 import { DEPARTMENTS } from "@/lib/status";
 import { redirect } from "next/navigation";
 import { viewAs } from "@/app/actions/prefs";
@@ -21,6 +21,16 @@ async function sendInvite(org: Organization, u: User, inviterName: string) {
     `<p>שלום ${u.name}, ${inviterName} הזמין/ה אותך למערכת Payrail של ${org.name} בתפקיד ${he}.</p><p>Hello ${u.name}, ${inviterName} invited you to ${org.nameEn || org.name}'s Payrail as ${en}.</p>${btn(link, "הגדרת סיסמה וכניסה · Set password & sign in")}<p style="font-size:12px;color:#78838f">${link}</p>`, "user-invite");
 }
 
+/** Personal screen access from the form: only known screens and levels survive. */
+function parseScreens(raw: string) {
+  const o = j<Record<string, unknown>>(raw, {});
+  const clean: Record<string, string> = {};
+  for (const s of SCREENS) if (o[s] === "full" || o[s] === "read" || o[s] === "none") clean[s] = o[s] as string;
+  return clean;
+}
+/** Settings and the audit log are opened to a non-admin only by a real administrator. */
+const ADMIN_GRANTED = ["settings", "audit"];
+
 const parseDepts = (fd: FormData) => fd.getAll("departments").map(String).filter((d) => DEPARTMENTS.some((x) => x[0] === d));
 
 export async function inviteUserAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
@@ -34,17 +44,20 @@ export async function inviteUserAction(_: ActionResult, fd: FormData): Promise<A
     const limit = numv(fd, "approvalLimit");
     if (!isNaN(limit) && limit < 0) fe.approvalLimit = L("סכום לא תקין", "Invalid amount");
     if (Object.keys(fe).length) return { ok: false, error: L("יש לתקן את השדות המסומנים", "Fix the highlighted fields"), fieldErrors: fe };
-    if (role === "admin") await assertReauth(ctx);
+    const screens = role === "admin" ? {} : parseScreens(str(fd, "screens"));
+    if (ctx.realRole !== "admin" && ADMIN_GRANTED.some((s) => screens[s] && screens[s] !== "none")) return { ok: false, error: L("רק מנהל מערכת יכול לפתוח את מסכי ההגדרות ויומן הביקורת", "Only an administrator can open the settings and audit screens") };
+    if (role === "admin" || Object.keys(screens).length) await assertReauth(ctx);
     const exists = await db.user.findFirst({ where: { organizationId: ctx.org.id, email } });
     if (exists) return { ok: false, error: L("משתמש עם אימייל זה כבר קיים", "A user with this email already exists"), fieldErrors: { email: L("כבר קיים", "Already exists") } };
     const u = await db.user.create({
       data: {
         organizationId: ctx.org.id, code: await nextCode(ctx.org.id, "USR"), name, email, role, status: "invited", inviteToken: token(24), inviteSentAt: new Date(),
         departments: JSON.stringify(parseDepts(fd)), approvalLimit: isNaN(limit) ? null : limit, locale: str(fd, "locale") === "en" ? "en" : "he",
+        screenOverrides: JSON.stringify(screens),
       },
     });
     await sendInvite(ctx.org, u, ctx.user.name);
-    await audit(ctx, { action: "user.invited", entityType: "User", entityId: u.id, entityLabel: `${u.name} <${u.email}>`, after: { role, departments: j(u.departments, []), approvalLimit: u.approvalLimit } });
+    await audit(ctx, { action: "user.invited", entityType: "User", entityId: u.id, entityLabel: `${u.name} <${u.email}>`, after: { role, departments: j(u.departments, []), approvalLimit: u.approvalLimit, ...(Object.keys(screens).length ? { screens } : {}) } });
     return { ok: true, message: L(`${u.code} · הזמנה נשלחה ל־${email}`, `${u.code} · invitation sent to ${email}`) };
   });
 }
@@ -122,11 +135,19 @@ export async function updateUserAction(_: ActionResult, fd: FormData): Promise<A
       for (const a of ACTIONS) if (typeof o[a] === "boolean") clean[a] = o[a] as boolean;
       data.permOverrides = JSON.stringify(clean);
     }
+    if (fd.has("screens")) {
+      const screens = ((data.role as string | undefined) ?? u.role) === "admin" ? {} : parseScreens(str(fd, "screens"));
+      data.screenOverrides = JSON.stringify(screens);
+      const before = j<Record<string, string>>(u.screenOverrides, {});
+      const changed = SCREENS.filter((s) => (before[s] ?? "") !== (screens[s] ?? ""));
+      if (changed.length && u.id === ctx.user.id) return { ok: false, error: L("אי אפשר לשנות את הגישה למסכים של עצמך", "You can't change your own screen access") };
+      if (ctx.realRole !== "admin" && changed.some((s) => ADMIN_GRANTED.includes(s))) return { ok: false, error: L("רק מנהל מערכת יכול לשנות גישה למסכי ההגדרות ויומן הביקורת", "Only an administrator can change access to the settings and audit screens") };
+    } else if (data.role === "admin") data.screenOverrides = "{}";
     if (Object.keys(fe).length) return { ok: false, error: L("יש לתקן את השדות המסומנים", "Fix the highlighted fields"), fieldErrors: fe };
 
     const d = diff(u as unknown as Record<string, unknown>, data);
     if (!d.changed) return { ok: true, message: L("אין שינויים", "No changes") };
-    const permChange = ["role", "approvalLimit", "permOverrides"].some((k) => k in d.after);
+    const permChange = ["role", "approvalLimit", "permOverrides", "screenOverrides"].some((k) => k in d.after);
     if (permChange) await assertReauth(ctx);
     if ("role" in d.after && u.id === ctx.user.id) return { ok: false, error: L("אי אפשר לשנות את התפקיד של עצמך", "You can't change your own role") };
     if ("role" in d.after && u.role === "admin" && u.status === "active") {

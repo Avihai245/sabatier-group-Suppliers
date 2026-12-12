@@ -63,6 +63,7 @@ model User {
   inviteToken   String?   @unique
   inviteSentAt  DateTime?
   permOverrides String    @default("{}") // JSON per-user action overrides
+  screenOverrides String  @default("{}") // JSON per-user screen access: { screen: "full" | "read" | "none" } — wins over the role
   locale        String    @default("he")
   theme         String    @default("dark")
   digest        Boolean   @default(false)

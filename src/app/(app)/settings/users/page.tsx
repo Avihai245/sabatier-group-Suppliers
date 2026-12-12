@@ -5,9 +5,9 @@ import { getI18n } from "@/i18n";
 import { PageHeader, Denied, Pill, Avatar, Notice, Card } from "@/components/ui";
 import { ago, money, date } from "@/lib/format";
 import { DEPARTMENTS, deptLabel } from "@/lib/status";
-import { ACTIONS, ROLES, ROLE_DEFAULTS, ROLE_LABELS, type Role } from "@/lib/perms";
+import { ACTIONS, ROLES, SCREENS, ROLE_DEFAULTS, ROLE_LABELS, type Role } from "@/lib/perms";
 import { mayViewSettings, mayManageUsers } from "../_shared/guard";
-import { ACTION_LABELS } from "../_shared/labels";
+import { ACTION_LABELS, SCREEN_LABELS } from "../_shared/labels";
 import { ReauthBox } from "../_shared/client";
 import { InviteUser, RoleSelect, UserActions, type URow } from "./UsersClient";
 
@@ -31,12 +31,14 @@ export default async function UsersSettings({ searchParams }: { searchParams: Pr
   const now = new Date();
   const rows: URow[] = users.map((u) => ({
     id: u.id, code: u.code, name: u.name, email: u.email, role: u.role, status: u.status, mfa: u.mfaEnabled, lastLogin: u.lastLoginAt?.toISOString() ?? null,
-    approvalLimit: u.approvalLimit, departments: j<string[]>(u.departments, []), delegateId: u.delegateId, awayUntil: u.awayUntil?.toISOString() ?? null, overrides: j(u.permOverrides, {}),
+    approvalLimit: u.approvalLimit, departments: j<string[]>(u.departments, []), delegateId: u.delegateId, awayUntil: u.awayUntil?.toISOString() ?? null, overrides: j(u.permOverrides, {}), screens: j(u.screenOverrides, {}),
   }));
   const common = {
     roles: ROLES.map((r) => ({ key: r, label: roleLabel(r) })),
     depts: DEPARTMENTS.map(([k, he, en]) => ({ key: k, label: locale === "en" ? en : he })),
     actions: ACTIONS.map((a) => ({ key: a, label: locale === "en" ? ACTION_LABELS[a][1] : ACTION_LABELS[a][0], note: "" })),
+    screens: SCREENS.map((s) => ({ key: s, label: locale === "en" ? SCREEN_LABELS[s][1] : SCREEN_LABELS[s][0] })),
+    roleScreens: Object.fromEntries(ROLES.map((r) => [r, { ...ROLE_DEFAULTS[r].screens, ...j<Record<string, string>>(configs.find((c) => c.role === r)?.screens, {}) }])),
     roleActions, roleLimits, people: all.filter((u) => u.status === "active").map((u) => ({ key: u.id, label: u.name })),
     authed, editable, isAdmin: ctx.realRole === "admin", meId: ctx.user.id,
   };
@@ -46,7 +48,7 @@ export default async function UsersSettings({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-5">
       <PageHeader kicker={L("הגדרות מערכת", "Settings")} title={L("משתמשים", "Users")} subtitle={L("תפקידים, מחלקות, תקרות אישור וממלאי מקום — מאשר בחופשה הוא הסיבה הנפוצה ביותר לתקיעת תשלום", "Roles, departments, approval limits and delegates — an approver on vacation is the most common reason a payment gets stuck")}
-        actions={editable ? <InviteUser roles={common.roles} depts={common.depts} /> : undefined} />
+        actions={editable ? <InviteUser roles={common.roles} depts={common.depts} screens={common.screens} roleScreens={common.roleScreens} /> : undefined} />
       {editable && !authed && <ReauthBox />}
       {!editable && <Notice tone="info">{L("צפייה בלבד — ניהול משתמשים דורש הרשאת ״ניהול משתמשים והרשאות״.", "Read-only — managing users requires the “Manage users & roles” permission.")}</Notice>}
 
@@ -91,8 +93,8 @@ export default async function UsersSettings({ searchParams }: { searchParams: Pr
                       {del ? <span>{del.name}</span> : "—"}
                       {away && <div><Pill tone="warn" shape="half">{L("בחופשה עד", "Away until")} {date(u.awayUntil)}</Pill></div>}
                     </td>
-                    <td className="min-w-[110px] text-[12px]">{ov.length ? ov.map(([a, v]) => <div key={a} className={v ? "text-ok-ink" : "text-bad-ink"}>{v ? "+" : "−"} {locale === "en" ? ACTION_LABELS[a as keyof typeof ACTION_LABELS]?.[1] : ACTION_LABELS[a as keyof typeof ACTION_LABELS]?.[0]}</div>) : <span className="text-ink-3">{L("לפי התפקיד", "Role default")}</span>}</td>
-                    <td><UserActions u={u} c={common} /></td>
+                    <td className="min-w-[110px] text-[12px]">{Object.keys(u.screens).length > 0 && u.role !== "admin" && <div className="text-info-ink" data-testid="screens-badge">{L("מסכים אישיים", "Personal screens")}: {SCREENS.filter((x) => (u.screens[x] ?? common.roleScreens[u.role]?.[x] ?? "none") !== "none").length}/{SCREENS.length}</div>}{ov.length ? ov.map(([a, v]) => <div key={a} className={v ? "text-ok-ink" : "text-bad-ink"}>{v ? "+" : "−"} {locale === "en" ? ACTION_LABELS[a as keyof typeof ACTION_LABELS]?.[1] : ACTION_LABELS[a as keyof typeof ACTION_LABELS]?.[0]}</div>) : <span className="text-ink-3">{L("לפי התפקיד", "Role default")}</span>}</td>
+                    <td data-user={u.email}><UserActions u={u} c={common} /></td>
                   </tr>
                 );
               })}

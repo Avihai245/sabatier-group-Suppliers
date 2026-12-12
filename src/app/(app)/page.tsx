@@ -3,6 +3,8 @@ import { myTurnSteps } from "@/lib/counts";
 import { reqScope } from "@/lib/insight";
 import Link from "next/link";
 import { requireUser, canView, sees } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { NAV, NAV_BOTTOM } from "@/components/shell/nav";
 import { db, j } from "@/lib/db";
 import { getI18n } from "@/i18n";
 import { money, monthLabel, ym, addMonths, ago, date, daysBetween } from "@/lib/format";
@@ -14,6 +16,11 @@ import { auditLabel } from "@/lib/auditLabels";
 
 export default async function Dashboard() {
   const ctx = await requireUser();
+  // a user whose dashboard is hidden starts on the first screen they may see
+  if (!canView(ctx, "dashboard")) {
+    const first = [...NAV.flatMap((g) => g.items), ...NAV_BOTTOM].find((i) => i.href !== "/" && canView(ctx, i.screen));
+    redirect(first?.href ?? "/settings/profile");
+  }
   const { L, locale } = await getI18n();
   const O = ctx.org.id;
   const rate = ctx.org.usdRate;

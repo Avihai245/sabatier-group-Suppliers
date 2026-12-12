@@ -64,10 +64,16 @@ Without SMTP settings every email (one-time codes, invitations, signing links) l
 
 This is an electronic signature with an audit trail (email OTP identity check). It is not a certificate-based "certified electronic signature" under the Israeli Electronic Signature Law; use it where an ordinary electronic signature is accepted.
 
+### Users and screen access
+
+Settings → Users: invite a user (name, e-mail, role, language, approval limit, departments), resend or revoke the invitation, disable or re-enable, change role, delegate and away dates, and personal action permissions.
+
+**Screens per user.** When inviting or editing a user you can choose, screen by screen, *Full*, *Read* or *Hidden*. A personal choice wins over the role, so a viewer can be limited to, say, Payments and Contracts only. A hidden screen disappears from the menu, and its pages, exports, search results and file downloads are refused by the server. Changes apply immediately to the user's open session, need a password re-auth and are written to the audit log. Administrators always see every screen, only an administrator can open Settings or the Audit log to someone else, and nobody can change their own screens or role.
+
 ### Integrations
 
 - **Inbound client API:** `POST /api/v1/clients` (Bearer API key from Settings → Integrations, `Idempotency-Key` supported). Read-only: `GET /api/v1/clients`, `/api/v1/suppliers`, `/api/v1/payment-requests`.
-- **Cardcom webhook:** `POST /api/webhooks/cardcom` (optional `?secret=` matching `CARDCOM_WEBHOOK_SECRET`).
+- **Cardcom webhook:** `POST /api/webhooks/cardcom` with header `x-webhook-secret` (or `?secret=`) matching `CARDCOM_WEBHOOK_SECRET`. In production the secret is mandatory (503 without it); non-positive amounts are rejected.
 - **Outbound webhooks:** HMAC-SHA256 signed (`X-Payrail-Signature`), retried for up to 24 hours.
 - **Meta and Google Ads sync:** call the real APIs once credentials are saved on `/ads`. A CSV import works offline.
 - **Daily jobs:** SLA escalation, document expiry, receipt reminders, invitation expiry, recurring gaps, overdue payments, contract renewals, digests and webhook retries. Run them from Settings → Jobs, or from a scheduler with `POST /api/cron` and header `x-cron-secret: $CRON_SECRET`.
@@ -78,7 +84,8 @@ This is an electronic signature with an audit trail (email OTP identity check). 
 See `.env.example`:
 
 - **Required:** `DATABASE_URL`, `APP_URL`, `SESSION_SECRET`.
-- **Optional:** `SMTP_*`, `ANTHROPIC_API_KEY`, `CRON_SECRET`, `UPLOAD_DIR`, `CARDCOM_*`.
+- **Required in production:** a strong `SESSION_SECRET` (24+ characters), `CARDCOM_WEBHOOK_SECRET` if the Cardcom webhook is used, `MASAV_INSTITUTE_CODE` / `MASAV_SENDING_INSTITUTE` before sending MASAV files to a bank.
+- **Optional:** `SMTP_*`, `ANTHROPIC_API_KEY`, `CRON_SECRET`, `UPLOAD_DIR`, `TRUSTED_PROXY_HOPS`, `CARDCOM_TERMINAL` / `CARDCOM_API_*`.
 
 ## Design
 
@@ -104,6 +111,7 @@ Browser checks (need a running server with freshly seeded demo data, and Playwri
 npm run build && npm run db:seed && npm run start &
 npm run qa:smoke     # every screen × every role
 npm run qa:esign     # e-signature end to end (run on a fresh seed)
+npm run qa:perms     # users: invite, per-user screen access, re-auth, disable
 ```
 
 Specs from the original design package are in `docs/spec/`. Module conventions are in `docs/CONVENTIONS.md`.
