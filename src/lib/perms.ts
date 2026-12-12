@@ -51,3 +51,23 @@ export const ROLE_DEFAULTS: Record<Role, Def> = {
 };
 
 export type Perms = Def & { role: Role };
+
+/**
+ * Actions that only make sense inside a screen. When a user's personal screen access hides that screen (or makes it
+ * read-only), the matching actions are switched off too, so a hidden screen cannot be worked around by an e-mail link
+ * or a replayed form. Role-level screens are left to the roles matrix.
+ */
+const SCREEN_ACTIONS: Partial<Record<Screen, Action[]>> = {
+  approvals: ["approve"], finance: ["pay", "batch"], exceptions: ["verifyBank"], suppliers: ["editBank", "invite"],
+  contracts: ["sign"], settings: ["manageUsers", "manageRules"],
+};
+export function restrictActions(actions: Record<string, boolean>, screenOverrides: Record<string, string>, role: string) {
+  if (role === "admin") return actions;
+  const out = { ...actions };
+  for (const [screen, acts] of Object.entries(SCREEN_ACTIONS) as [Screen, Action[]][]) {
+    const o = screenOverrides[screen];
+    if (o === "none" || o === "read") for (const a of acts) out[a] = false;
+  }
+  if (screenOverrides.payments === "none") out.approve = false; // approving means reading the request
+  return out;
+}

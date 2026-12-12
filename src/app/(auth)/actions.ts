@@ -96,8 +96,13 @@ export async function reauthAction(_: ActionResult, fd: FormData): Promise<Actio
   return run(async () => {
     const ctx = await getCtx();
     if (!ctx) return { ok: false, error: "not signed in" };
+    const en = ctx.user.locale === "en";
+    if (await tooManyFailures("auth.reauth_failed", { actorId: ctx.user.id })) return { ok: false, error: en ? "Too many attempts. Try again in 15 minutes." : "יותר מדי ניסיונות. נסו שוב בעוד 15 דקות." };
     const u = await verifyPassword(ctx.user.email, str(fd, "password"));
-    if (!u) return { ok: false, error: ctx.user.locale === "en" ? "Wrong password" : "סיסמה שגויה" };
+    if (!u) {
+      await audit(ctx, { action: "auth.reauth_failed", entityType: "User", entityId: ctx.user.id, entityLabel: ctx.user.email });
+      return { ok: false, error: en ? "Wrong password" : "סיסמה שגויה" };
+    }
     await db.session.update({ where: { id: ctx.session.id }, data: { reauthAt: new Date() } });
     return { ok: true, message: ctx.user.locale === "en" ? "Identity confirmed for 15 minutes" : "הזהות אומתה ל־15 דקות" };
   });

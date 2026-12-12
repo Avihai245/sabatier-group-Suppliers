@@ -25,7 +25,7 @@ export function DupList({ dups }: { dups: DupHit[] }) {
   );
 }
 
-export function NewSupplierForm({ owners, me, defaultTerms }: { owners: { id: string; name: string }[]; me: string; defaultTerms: number }) {
+export function NewSupplierForm({ owners, me, defaultTerms, canBank = true }: { owners: { id: string; name: string }[]; me: string; defaultTerms: number; canBank?: boolean }) {
   const { L, locale } = useI18n();
   const [v, setV] = useState<Record<string, string>>({ entityType: "company", ownerId: me, currency: "ILS", paymentTerms: String(defaultTerms), withholdingRate: "0" });
   const [portal, setPortal] = useState(false);
@@ -84,7 +84,7 @@ export function NewSupplierForm({ owners, me, defaultTerms }: { owners: { id: st
                 {F({ name: "withholdingUntil", type: "date", label: L("אישור ניכוי בתוקף עד", "Certificate valid until"), ltr: true })}
               </div>
             </section>
-            <section className="card card-pad">
+            {canBank && <section className="card card-pad">
               <h3 className="text-[15px]">{L("פרטי בנק (אופציונלי)", "Bank details (optional)")}</h3>
               <p className="mb-3 mt-1 text-[12.5px] text-ink-3">{L("החשבון יישמר כ״ממתין לאימות״ ותיפתח חריגת שינוי בנק. תשלומים חסומים עד שמשתמש אחר יאמת.", "The account is saved as pending verification and a bank-change exception is opened. Payments stay blocked until another user verifies it.")}</p>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -97,7 +97,8 @@ export function NewSupplierForm({ owners, me, defaultTerms }: { owners: { id: st
                 {foreign ? F({ name: "swift", label: "SWIFT", ltr: true }) : F({ name: "accountNumber", label: L("מספר חשבון", "Account number"), ltr: true })}
                 {F({ name: "holderName", label: L("שם בעל החשבון", "Account holder") })}
               </div>
-            </section>
+              {foreign && e.accountNumber && <div className="err mt-2">{e.accountNumber}</div>}
+            </section>}
             <section className="card card-pad">
               <label className="flex items-start gap-2.5">
                 <input type="checkbox" name="sendPortal" className="chk mt-0.5" checked={portal} onChange={(ev) => setPortal(ev.target.checked)} />

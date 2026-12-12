@@ -77,6 +77,16 @@ type PayInput = { date: Date; amount: number; reference: string; proof?: File | 
  * status transition, amount ≤ remaining. Records a Payment (TRN), USD rate at payment, receipt requirement,
  * webhook and supplier notice.
  */
+/** Run a follow-up step with a few retries (SQLite write contention); log instead of failing the caller. */
+async function afterwards(what: string, fn: () => Promise<unknown>) {
+  for (let i = 0; i < 4; i++) {
+    try { await fn(); return; } catch (e) {
+      if (i === 3) { console.error(`[payment] ${what} failed after retries:`, e instanceof Error ? e.message : e); return; }
+      await new Promise((ok) => setTimeout(ok, 300 * (i + 1)));
+    }
+  }
+}
+
 const ALREADY = "התשלום כבר נרשם — רעננו את המסך · This payment was already recorded — refresh the page";
 
 export async function markPaidCore(ctx: Ctx, requestId: string, i: PayInput) {
@@ -103,6 +113,7 @@ export async function markPaidCore(ctx: Ctx, requestId: string, i: PayInput) {
   // One transaction, guarded by the state that was validated above: of several identical submissions that arrive
   // together (double click, two tabs, a network retry) exactly one records the payment, the rest are refused.
   const pay = await db.$transaction(async (tx) => {
+    const paid = await (async () => {
     const claim = await tx.paymentRequest.updateMany({
       where: { id: r.id, status: r.status, paidAmount: r.paidAmount },
       data: full ? { paidAmount, status: "paid", paidAt: i.date, rateAtPayment: rate, holdReason: null } : { paidAmount, rateAtPayment: rate },
@@ -116,19 +127,29 @@ export async function markPaidCore(ctx: Ctx, requestId: string, i: PayInput) {
     // any other planned row (e.g. request sits in a batch) is superseded by this direct payment
     if (full) await tx.payment.deleteMany({ where: { requestId: r.id, status: "planned" } });
     return tx.payment.create({ data: { organizationId: ctx.org.id, number: number!, requestId: r.id, batchId: r.batchId, status: "paid", paidAt: i.date, amount: i.amount, currency: r.currency, rate, reference: i.reference, sourceAccount: src, markedById: ctx.user.id, markedByName: ctx.user.name } });
+    })();
+    // the audit row is part of the payment: both are written or neither
+    await audit(ctx, { action: "request.paid", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { status: r.status, paidAmount: r.paidAmount }, after: { status: full ? "paid" : r.status, paidAmount, payment: paid.number, amount: i.amount, reference: i.reference, rate, partial: !full } }, tx);
+    return paid;
+  }).catch((e: unknown) => {
+    const m = e instanceof Error ? e.message : String(e);
+    if (m === ALREADY) throw e;
+    if (/timed? ?out|SQLITE_BUSY|database is locked/i.test(m)) throw new Error("המערכת עמוסה ברגע זה והתשלום לא נרשם — נסו שוב · The system is busy and the payment was not recorded — try again");
+    throw e;
   });
   if (i.proof) {
     const saved = await saveUpload(i.proof, "proofs");
     const doc = await db.document.create({ data: { organizationId: ctx.org.id, code: await nextNumber(ctx.org.id, "DOC"), supplierId: r.supplierId, paymentRequestId: r.id, paymentId: pay.id, type: "proof", name: saved.name, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, uploadedBy: ctx.user.name } });
     await db.payment.update({ where: { id: pay.id }, data: { proofPath: doc.id } });
   }
-  await audit(ctx, { action: "request.paid", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { status: r.status, paidAmount: r.paidAmount }, after: { status: full ? "paid" : r.status, paidAmount, payment: pay.number, amount: i.amount, reference: i.reference, rate, partial: !full } });
-  await requireReceipt(pay.id, ctx);
+  // Follow-up work after the payment is recorded. It is retried, and a failure here never reports the payment itself
+  // as failed (it is already in the ledger); the receipt requirement is also re-created by the daily receipts job.
+  await afterwards("receipt request", () => requireReceipt(pay.id, ctx));
   if (i.notifySupplier) {
-    await tellSupplier(r.id, full ? `דרישה ${r.number} שולמה` : `תשלום חלקי עבור ${r.number}`,
-      `${i.amount.toLocaleString("en-US")} ${r.currency} · אסמכתא ${i.reference}${full ? "" : ` · יתרה ${(remaining - i.amount).toLocaleString("en-US")} ${r.currency}`}`);
+    await afterwards("supplier notice", () => tellSupplier(r.id, full ? `דרישה ${r.number} שולמה` : `תשלום חלקי עבור ${r.number}`,
+      `${i.amount.toLocaleString("en-US")} ${r.currency} · אסמכתא ${i.reference}${full ? "" : ` · יתרה ${(remaining - i.amount).toLocaleString("en-US")} ${r.currency}`}`));
   }
-  await emitWebhook(ctx.org.id, "payment.paid", { requestId: r.id, number: r.number, payment: pay.number, amount: i.amount, currency: r.currency, rate, reference: i.reference, paidAt: i.date.toISOString(), full, supplier: r.supplier.number });
+  await afterwards("webhook", () => emitWebhook(ctx.org.id, "payment.paid", { requestId: r.id, number: r.number, payment: pay.number, amount: i.amount, currency: r.currency, rate, reference: i.reference, paidAt: i.date.toISOString(), full, supplier: r.supplier.number }));
   return { payment: pay, full, remaining: Math.max(0, remaining - i.amount) };
 }
 

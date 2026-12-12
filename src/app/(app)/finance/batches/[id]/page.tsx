@@ -7,6 +7,7 @@ import { PageHeader, Card, Pill, Denied, Empty, Notice } from "@/components/ui";
 import { ActionButton } from "@/components/ui/client";
 import { maskAccount, isoMasked, pullPendingBankFromBatches } from "@/lib/payops";
 import { loadBatchFull } from "../data";
+import { masavConfigured } from "@/lib/bankfiles";
 import { BatchSettings, BatchPayButton } from "./BatchClient";
 import { removeFromBatchAction, cancelBatchAction } from "../actions";
 
@@ -61,6 +62,7 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
             : <BatchPayButton id={b.id} title={b.number} sum={[ils ? money(ils) : "", usd ? money(usd, "USD") : ""].filter(Boolean).join(" · ")} count={planned.length} />)}
         </>}
       />
+      {!masavConfigured() && <Notice tone="warn" title={L("קודי מס״ב לא הוגדרו", "MASAV codes are not configured")}>{L("קובץ מס״ב ייווצר עם קוד מוסד זמני שנגזר מח.פ החברה — מתאים לבדיקת מבנה בלבד, הבנק לא יקבל אותו. יש להגדיר MASAV_INSTITUTE_CODE ו־MASAV_SENDING_INSTITUTE לפי הקודים שקיבלתם ממס״ב.", "The MASAV file will use a placeholder institute code derived from the company ID — good for a format check only, the bank will not accept it. Set MASAV_INSTITUTE_CODE and MASAV_SENDING_INSTITUTE to the codes MASAV assigned you.")}</Notice>}
       {pulled.length > 0 && <Notice tone="warn" title={L("דרישות הוצאו ממרוכזים", "Requests removed from batches")}>{L(`שינוי חשבון בנק ממתין לאימות: ${pulled.join(", ")} הוצאו וסומנו בדגל.`, `Bank change pending verification: ${pulled.join(", ")} were removed and flagged.`)}</Notice>}
       {mineApproved.length > 0 && mineApproved.length < planned.length && ["draft", "exported"].includes(b.status) && <Notice tone="warn">{L(`הפרדת סמכויות: ${mineApproved.map((p) => p.request.number).join(", ")} אושרו על ידך ולא יסומנו כשולמו בסימון המרוכז.`, `Segregation of duties: ${mineApproved.map((p) => p.request.number).join(", ")} were approved by you and won't be marked paid.`)}</Notice>}
 

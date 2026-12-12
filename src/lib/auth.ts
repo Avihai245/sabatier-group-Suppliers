@@ -6,7 +6,7 @@ import { cache } from "react";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { db, j } from "./db";
-import { ROLE_DEFAULTS, ROLE_LABELS, SCREENS, type Access, type Action, type Role, type Screen, type Sensitive } from "./perms";
+import { ROLE_DEFAULTS, ROLE_LABELS, SCREENS, restrictActions, type Access, type Action, type Role, type Screen, type Sensitive } from "./perms";
 import type { Organization, User, Session } from "@prisma/client";
 
 export const SESSION_COOKIE = "pr_session";
@@ -56,7 +56,7 @@ export function appSecret() {
 
 const WINDOW_MS = 15 * 60000;
 /** Brute-force guard: failed attempts are audit events; too many in 15 minutes for one account (or one address) locks further tries. */
-export async function tooManyFailures(action: "auth.login_failed" | "auth.mfa_failed", key: { label?: string; actorId?: string; ip?: string }) {
+export async function tooManyFailures(action: "auth.login_failed" | "auth.mfa_failed" | "auth.reauth_failed", key: { label?: string; actorId?: string; ip?: string }) {
   const since = new Date(Date.now() - WINDOW_MS);
   const [byKey, byIp] = await Promise.all([
     key.label || key.actorId ? db.auditEvent.count({ where: { action, createdAt: { gt: since }, ...(key.actorId ? { actorId: key.actorId } : { entityLabel: key.label }) } }) : 0,
@@ -143,14 +143,16 @@ async function loadCtx(): Promise<Ctx | null> {
   if (role === realRole) Object.assign(actions, j<Record<string, boolean>>(user.permOverrides, {}));
   // personal screen access: which screens this user sees, on top of the role (never for admins, never while simulating)
   const screens = { ...rc.screens };
+  let acts = actions;
   if (role === realRole && realRole !== "admin") {
     const so = j<Record<string, string>>(user.screenOverrides, {});
     for (const s of SCREENS) if (so[s] === "full" || so[s] === "read" || so[s] === "none") screens[s] = so[s] as Access;
+    acts = restrictActions(actions, so, realRole) as typeof actions;
   }
   const { organization, ...u } = user;
   return {
     user: u as User, org: organization, session, role, realRole,
-    screens, sensitive: rc.sensitive, actions,
+    screens, sensitive: rc.sensitive, actions: acts,
     approvalLimit: user.approvalLimit ?? rc.approvalLimit, roleLabel: rc.label,
   };
 }

@@ -1,7 +1,17 @@
 import { PrismaClient } from "@prisma/client";
 
 const g = globalThis as unknown as { prisma?: PrismaClient };
-export const db = g.prisma ?? new PrismaClient();
+/**
+ * SQLite allows one writer at a time; Prisma's default wait for the write lock (5 s) is short when several payments
+ * are recorded together. Unless the URL sets its own value, wait up to 20 s before giving up.
+ */
+function dbUrl() {
+  const u = process.env.DATABASE_URL ?? "";
+  if (!u.startsWith("file:") || /[?&]socket_timeout=/.test(u)) return undefined;
+  return `${u}${u.includes("?") ? "&" : "?"}socket_timeout=20`;
+}
+const url = dbUrl();
+export const db = g.prisma ?? new PrismaClient(url ? { datasources: { db: { url } } } : undefined);
 if (process.env.NODE_ENV !== "production") g.prisma = db;
 
 // SQLite: WAL lets readers run while a write is in progress (persistent per DB file);

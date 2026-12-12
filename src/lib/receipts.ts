@@ -54,5 +54,17 @@ export async function recordReceipt(i: { paymentId: string; docNo: string; docDa
   }
   await db.payment.update({ where: { id: p.id }, data: { receiptStatus: "received", receiptDocNo: i.docNo, receiptDate: i.docDate, receiptAmount: i.amount, receiptDocId: docId ?? p.receiptDocId, receiptNextAt: null } });
   await db.documentRequest.updateMany({ where: { paymentId: p.id, status: "pending" }, data: { status: "fulfilled", documentId: docId } });
+  // The receipt should cover the payment: anything from the amount transferred up to its gross share (withholding
+  // included) is fine; outside that range finance gets an exception to check, the receipt itself is still recorded.
+  if (i.amount != null && i.amount > 0) {
+    const r = p.request;
+    const gross = r.netAmount > 0 && r.total > 0 ? (p.amount * r.total) / r.netAmount : p.amount;
+    if (i.amount < p.amount - 1 || i.amount > Math.max(p.amount, gross) + 1) {
+      await openException({ orgId: p.organizationId, type: "amount_gap", severity: "low",
+        title: `סכום הקבלה אינו תואם לתשלום · ${p.number}`, titleEn: `Receipt amount does not match the payment · ${p.number}`,
+        detail: `קבלה ${i.docNo}: ${i.amount.toLocaleString("en-US")} · שולם ${p.amount.toLocaleString("en-US")} ${p.currency}`, detailEn: `Receipt ${i.docNo}: ${i.amount.toLocaleString("en-US")} · paid ${p.amount.toLocaleString("en-US")} ${p.currency}`,
+        supplierId: r.supplierId, requestId: r.id, amount: i.amount, currency: p.currency });
+    }
+  }
   return { payment: p, docId };
 }

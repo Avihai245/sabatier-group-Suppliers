@@ -80,6 +80,7 @@ export async function createBatchAction(_: ActionResult, fd: FormData): Promise<
     for (const r of reqs) {
       if (r.status !== "approved") { skipped.push(`${r.number} (${L("לא מאושרת לתשלום", "not approved")})`); continue; }
       if (r.kind === "credit") { skipped.push(`${r.number} (${L("זיכוי", "credit note")})`); continue; }
+      if (remainingOf(r) <= 0) { skipped.push(`${r.number} (${L("אין יתרה לתשלום", "nothing left to pay")})`); continue; }
       const bl = await paymentBlockers(r.id);
       if (bl.length) { skipped.push(`${r.number} (${bl.map((b) => (locale === "en" ? b.en : b.he)).join(", ")})`); continue; }
       ok.push(r);

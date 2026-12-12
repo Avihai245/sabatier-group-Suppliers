@@ -225,7 +225,7 @@ export async function uploadCertificate(_: ActionResult, fd: FormData): Promise<
     let saved;
     try { saved = await saveUpload(file!, "docs"); } catch { return { ok: false, fieldErrors: { file: L("קובץ לא נתמך (PDF/JPG/PNG עד 10MB)", "Unsupported file (PDF/JPG/PNG up to 10MB)") } }; }
     const last = await db.document.findFirst({ where: { supplierId: sup.id, type }, orderBy: { version: "desc" } });
-    const required = prev?.required ?? last?.required ?? false;
+    // stays non-gating while pending; on approval it takes over "required" from the version it replaces
     const name = prev?.name ?? last?.name ?? DOC_TYPES[type][0];
     const doc = await db.document.create({ data: { organizationId: sup.organizationId, code: await nextNumber(sup.organizationId, "DOC"), supplierId: sup.id, type, name, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, validUntil, required: false, status: "pending", uploadedBy: actor, version: (last?.version ?? 0) + 1 } });
     // A supplier cannot certify themselves: the upload waits for an internal check and only then replaces the

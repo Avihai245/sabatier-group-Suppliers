@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCtx, sees } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { readStored } from "@/lib/files";
+import { readStored, downloadName } from "@/lib/files";
 import { getPortalSupplier } from "@/lib/portal";
 
 // Documents are never public: served only to a signed-in user of the same org (tax/bank docs need the
@@ -31,7 +31,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   return new NextResponse(new Uint8Array(buf), {
     headers: {
       "Content-Type": doc.mime || "application/octet-stream",
-      "Content-Disposition": `${dl ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(doc.name)}`,
+      "Content-Disposition": `${dl ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(downloadName(doc.name, doc.mime || ""))}`,
       "Cache-Control": "private, no-store",
     },
   });

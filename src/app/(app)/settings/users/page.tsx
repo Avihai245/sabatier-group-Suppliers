@@ -48,7 +48,7 @@ export default async function UsersSettings({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-5">
       <PageHeader kicker={L("הגדרות מערכת", "Settings")} title={L("משתמשים", "Users")} subtitle={L("תפקידים, מחלקות, תקרות אישור וממלאי מקום — מאשר בחופשה הוא הסיבה הנפוצה ביותר לתקיעת תשלום", "Roles, departments, approval limits and delegates — an approver on vacation is the most common reason a payment gets stuck")}
-        actions={editable ? <InviteUser roles={common.roles} depts={common.depts} screens={common.screens} roleScreens={common.roleScreens} /> : undefined} />
+        actions={editable ? <InviteUser roles={common.roles} depts={common.depts} screens={common.screens} roleScreens={common.roleScreens} isAdmin={ctx.realRole === "admin" && ctx.role === "admin"} /> : undefined} />
       {editable && !authed && <ReauthBox />}
       {!editable && <Notice tone="info">{L("צפייה בלבד — ניהול משתמשים דורש הרשאת ״ניהול משתמשים והרשאות״.", "Read-only — managing users requires the “Manage users & roles” permission.")}</Notice>}
 

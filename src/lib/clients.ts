@@ -270,7 +270,8 @@ export function parseCsv(text: string): string[][] {
 }
 
 export const csvCell = (v: unknown) => {
-  const s = v === null || v === undefined ? "" : String(v);
+  let s = v === null || v === undefined ? "" : String(v);
+  if (typeof v === "string" && /^[\s]*[=+@]|^[\s]*-(?![\d.]+$)/.test(s)) s = "'" + s; // spreadsheet formula guard
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 

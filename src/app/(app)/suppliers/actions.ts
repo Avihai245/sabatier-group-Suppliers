@@ -109,6 +109,8 @@ export async function createSupplierAction(_: ActionResult, fd: FormData): Promi
     const sendPortal = bool(fd, "sendPortal");
     const accountNumber = str(fd, "accountNumber"), iban = str(fd, "iban").replace(/\s/g, "").toUpperCase();
     const hasBank = !!(accountNumber || iban);
+    // bank details are sensitive: only roles allowed to edit bank accounts may enter them (still pending + dual control)
+    if (hasBank && !can(ctx, "editBank")) fe.accountNumber = L("אין לך הרשאה להזין פרטי בנק — השאירו ריק והספק ימלא בפורטל", "You may not enter bank details — leave empty and the supplier will fill them in the portal");
     if (!name) fe.name = L("שדה חובה", "Required");
     if (!ENTITY_TYPES[entityType]) fe.entityType = L("סוג ישות לא תקין", "Invalid entity type");
     if (legalId && entityType !== "foreign" && !israeliIdValid(legalId)) fe.legalId = L("מספר לא תקין (ספרת ביקורת)", "Invalid number (check digit)");
@@ -313,7 +315,9 @@ export async function runImportAction(_: ActionResult, fd: FormData): Promise<Ac
         },
       });
       if (r.contactName) await db.supplierContact.create({ data: { supplierId: s.id, name: r.contactName.trim(), email: s.email, phone: s.phone, isPrimary: true } });
-      if (r.accountNumber || r.iban) {
+      // per-supplier record of who created it (the bank dual-control rule relies on it)
+      await audit(ctx, { action: "supplier.imported", entityType: "Supplier", entityId: s.id, entityLabel: number, after: { name: s.name, email: s.email, source: "csv" } });
+      if ((r.accountNumber || r.iban) && can(ctx, "editBank")) {
         const b = await db.bankAccount.create({
           data: {
             supplierId: s.id, code: await nextNumber(ctx.org.id, "BNK"), bankName: bankNameOf(r.bankName) || r.bankName || "—", bankCode: r.bankCode || bankCodeOf(r.bankName),
@@ -328,6 +332,7 @@ export async function runImportAction(_: ActionResult, fd: FormData): Promise<Ac
     }
     const n = report.filter((r) => r.ok).length;
     await audit(ctx, { action: "supplier.imported", entityType: "Supplier", entityLabel: `CSV · ${n}/${rows.length}`, after: { created: n, skipped: rows.length - n, mode } });
-    return { ok: true, message: L(`יובאו ${n} מתוך ${rows.length} שורות`, `Imported ${n} of ${rows.length} rows`), data: { report } };
+    const skippedBank = !can(ctx, "editBank") && rows.some((r) => r.accountNumber || r.iban);
+    return { ok: true, message: L(`יובאו ${n} מתוך ${rows.length} שורות`, `Imported ${n} of ${rows.length} rows`) + (skippedBank ? L(" · פרטי בנק לא יובאו (אין הרשאת עריכת בנק)", " · bank details were not imported (no bank-edit permission)") : ""), data: { report } };
   });
 }

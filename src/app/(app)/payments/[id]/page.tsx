@@ -286,7 +286,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
               [L("מע״מ", "VAT"), <span key="b" className="num">{money(r.vatAmount, r.currency, { decimals: true })}</span>],
               [L("סה״כ", "Total"), <span key="c" className="num font-medium">{money(r.total, r.currency, { decimals: true })}</span>],
               [L("ניכוי במקור", "Withholding"), <span key="d" className="num">{money(r.withholding, r.currency, { decimals: true })}{s.withholdingRate ? ` · ${s.withholdingRate}%` : ""}{s.withholdingUntil && s.withholdingUntil < new Date() ? ` · ${L("אישור פג — 30%", "certificate expired — 30%")}` : ""}</span>],
-              [L("לתשלום נטו", "Net to pay"), <span key="e" className="num font-medium">{money(r.netAmount || r.total, r.currency, { decimals: true })}</span>],
+              [L("לתשלום נטו", "Net to pay"), <span key="e" className="num font-medium">{money(r.netAmount > 0 || r.creditApplied > 0 ? r.netAmount : r.total, r.currency, { decimals: true })}</span>],
               ...(r.paidAmount > 0 ? [[L("שולם / יתרה", "Paid / remaining"), <span key="pp" className="num">{money(r.paidAmount, r.currency, { decimals: true })} / {money(remaining, r.currency, { decimals: true })}</span>] as [string, React.ReactNode]] : []),
               [L("מטבע", "Currency"), <span key="f" className="num">{r.currency}{r.currency === "USD" && <> · {L("שער באישור", "rate at approval")} {r.rateAtApproval ?? "—"} · {L("בתשלום", "at payment")} {r.rateAtPayment ?? "—"}{r.rateAtApproval && r.rateAtPayment ? ` · ${L("הפרש", "diff")} ${money((r.rateAtPayment - r.rateAtApproval) * r.paidAmount)}` : ""}</>}</span>],
               [L("תנאי תשלום", "Payment terms"), termsLabel(s.paymentTerms, locale)],
@@ -330,7 +330,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
                     <Link href={`/payments/${c.id}`} className="ltr hover:text-accent">{c.number}</Link>
                     <span className="num">{money(c.total, c.currency)}</span>
                     <StatusPill map={REQUEST_STATUS} value={c.status} locale={locale} />
-                    {c.status === "approved" && canEdit(ctx, "finance") && c.currency === r.currency && ["finance", "approved", "scheduled", "hold"].includes(r.status) && <span className="ms-auto"><ActionButton action={applyCreditAction} fields={{ id: r.id, creditId: c.id }} size="sm" confirm={L("לקזז את הזיכוי מהסכום לתשלום?", "Apply this credit against the amount to pay?")}>{L("קיזוז", "Apply")}</ActionButton></span>}
+                    {c.status === "approved" && canEdit(ctx, "finance") && c.currency === r.currency && ["finance", "approved", "hold"].includes(r.status) && !r.batchId && <span className="ms-auto"><ActionButton action={applyCreditAction} fields={{ id: r.id, creditId: c.id }} size="sm" confirm={L("לקזז את הזיכוי מהסכום לתשלום?", "Apply this credit against the amount to pay?")}>{L("קיזוז", "Apply")}</ActionButton></span>}
                   </li>
                 ))}
               </ul>

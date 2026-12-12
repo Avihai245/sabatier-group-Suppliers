@@ -14,7 +14,7 @@ export default async function RolesSettings() {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
   if (!mayViewSettings(ctx)) return <Denied screen={L("הגדרות מערכת", "Settings")} locale={locale} />;
-  const editable = mayManageUsers(ctx);
+  const editable = mayManageUsers(ctx) && ctx.realRole === "admin" && ctx.role === "admin";
   const authed = recentlyAuthed(ctx);
   const configs = await db.roleConfig.findMany({ where: { organizationId: ctx.org.id } });
   const counts = await db.user.groupBy({ by: ["role"], where: { organizationId: ctx.org.id, status: "active" }, _count: true });
@@ -31,7 +31,7 @@ export default async function RolesSettings() {
     <div className="space-y-5">
       <PageHeader kicker={L("הגדרות מערכת", "Settings")} title={L("הרשאות ותפקידים", "Roles & permissions")} subtitle={L("מי רואה מה בכל מסך, אילו נתונים רגישים נחשפים ומה מותר לעשות", "Who sees what on each screen, which sensitive data is exposed and what each role may do")} />
       {editable && !authed && <ReauthBox />}
-      {!editable && <Notice tone="info">{L("צפייה בלבד — שינוי הרשאות דורש הרשאת ״ניהול משתמשים והרשאות״.", "Read-only — changing permissions requires “Manage users & roles”.")}</Notice>}
+      {!editable && <Notice tone="info">{L("צפייה בלבד — רק מנהל מערכת משנה את מטריצת ההרשאות.", "Read-only — only an administrator changes the roles matrix.")}</Notice>}
       {ctx.role !== ctx.realRole && <Notice tone="warn">{L("את/ה צופה במערכת בתור תפקיד אחר — ההרשאות המוצגות הן של הארגון כולו.", "You are viewing as another role — the matrix shows the organization-wide configuration.")}</Notice>}
 
       <div className="grid gap-3 lg:grid-cols-2">

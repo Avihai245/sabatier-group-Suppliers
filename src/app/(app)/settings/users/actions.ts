@@ -5,7 +5,7 @@ import { run, str, numv, type ActionResult } from "@/lib/action";
 import { token } from "@/lib/auth";
 import { nextCode } from "../_shared/codes";
 import { sendMail, appUrl, btn } from "@/lib/mail";
-import { ROLES, ACTIONS, SCREENS, ROLE_LABELS, type Role } from "@/lib/perms";
+import { ROLES, ACTIONS, SCREENS, ROLE_LABELS, ROLE_DEFAULTS, type Role } from "@/lib/perms";
 import { DEPARTMENTS } from "@/lib/status";
 import { redirect } from "next/navigation";
 import { viewAs } from "@/app/actions/prefs";
@@ -31,6 +31,20 @@ function parseScreens(raw: string) {
 /** Settings and the audit log are opened to a non-admin only by a real administrator. */
 const ADMIN_GRANTED = ["settings", "audit"];
 
+/**
+ * Privileged roles: admin, or any role whose configuration opens settings or the audit log. Only a real administrator
+ * assigns them, edits users who hold them, or changes personal permissions and approval limits — otherwise a user
+ * manager could raise someone (or an accomplice) above themselves.
+ */
+async function privilegedRole(orgId: string, role: string) {
+  if (role === "admin") return true;
+  const rc = await db.roleConfig.findUnique({ where: { organizationId_role: { organizationId: orgId, role } } });
+  const screens = { ...(ROLE_DEFAULTS[role as Role]?.screens ?? {}), ...j<Record<string, string>>(rc?.screens, {}) } as Record<string, string>;
+  const actions = { ...(ROLE_DEFAULTS[role as Role]?.actions ?? {}), ...j<Record<string, boolean>>(rc?.actions, {}) } as Record<string, boolean>;
+  return ADMIN_GRANTED.some((s) => screens[s] && screens[s] !== "none") || !!actions.manageUsers || !!actions.manageRules;
+}
+const realAdmin = (ctx: { realRole: string; role: string }) => ctx.realRole === "admin" && ctx.role === "admin";
+
 const parseDepts = (fd: FormData) => fd.getAll("departments").map(String).filter((d) => DEPARTMENTS.some((x) => x[0] === d));
 
 export async function inviteUserAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
@@ -44,6 +58,8 @@ export async function inviteUserAction(_: ActionResult, fd: FormData): Promise<A
     const limit = numv(fd, "approvalLimit");
     if (!isNaN(limit) && limit < 0) fe.approvalLimit = L("סכום לא תקין", "Invalid amount");
     if (Object.keys(fe).length) return { ok: false, error: L("יש לתקן את השדות המסומנים", "Fix the highlighted fields"), fieldErrors: fe };
+    if (!realAdmin(ctx) && ROLES.includes(role) && (await privilegedRole(ctx.org.id, role))) return { ok: false, error: L("רק מנהל מערכת יכול להזמין משתמש בתפקיד זה (מנהל, הגדרות או יומן ביקורת)", "Only an administrator can invite a user with this role (admin, settings or audit access)"), fieldErrors: { role: L("דורש מנהל מערכת", "Requires an administrator") } };
+    if (!realAdmin(ctx) && !isNaN(limit)) return { ok: false, error: L("רק מנהל מערכת קובע תקרת אישור אישית", "Only an administrator sets a personal approval limit"), fieldErrors: { approvalLimit: L("דורש מנהל מערכת", "Requires an administrator") } };
     const screens = role === "admin" ? {} : parseScreens(str(fd, "screens"));
     if (ctx.realRole !== "admin" && ADMIN_GRANTED.some((s) => screens[s] && screens[s] !== "none")) return { ok: false, error: L("רק מנהל מערכת יכול לפתוח את מסכי ההגדרות ויומן הביקורת", "Only an administrator can open the settings and audit screens") };
     if (role === "admin" || Object.keys(screens).length) await assertReauth(ctx);
@@ -81,6 +97,7 @@ export async function setUserStatusAction(_: ActionResult, fd: FormData): Promis
     if (!u) return { ok: false, error: L("משתמש לא נמצא", "User not found") };
     const to = str(fd, "status") === "disabled" ? "disabled" : u.passwordHash ? "active" : "invited";
     if (u.id === ctx.user.id) return { ok: false, error: L("אי אפשר להשבית את עצמך", "You can't disable yourself") };
+    if (!realAdmin(ctx) && (await privilegedRole(ctx.org.id, u.role))) return { ok: false, error: L("רק מנהל מערכת יכול לשנות סטטוס של משתמש בתפקיד זה", "Only an administrator can change the status of a user with this role") };
     if (to === "disabled" && u.role === "admin") {
       const admins = await db.user.count({ where: { organizationId: ctx.org.id, role: "admin", status: "active" } });
       if (admins <= 1) return { ok: false, error: L("חייב להישאר לפחות מנהל מערכת פעיל אחד", "At least one active admin must remain") };
@@ -141,7 +158,8 @@ export async function updateUserAction(_: ActionResult, fd: FormData): Promise<A
       const before = j<Record<string, string>>(u.screenOverrides, {});
       const changed = SCREENS.filter((s) => (before[s] ?? "") !== (screens[s] ?? ""));
       if (changed.length && u.id === ctx.user.id) return { ok: false, error: L("אי אפשר לשנות את הגישה למסכים של עצמך", "You can't change your own screen access") };
-      if (ctx.realRole !== "admin" && changed.some((s) => ADMIN_GRANTED.includes(s))) return { ok: false, error: L("רק מנהל מערכת יכול לשנות גישה למסכי ההגדרות ויומן הביקורת", "Only an administrator can change access to the settings and audit screens") };
+      // closing settings/audit (or clearing an override back to the non-privileged role default) is allowed; opening them is not
+      if (ctx.realRole !== "admin" && changed.some((s) => ADMIN_GRANTED.includes(s) && screens[s] && screens[s] !== "none")) return { ok: false, error: L("רק מנהל מערכת יכול לשנות גישה למסכי ההגדרות ויומן הביקורת", "Only an administrator can change access to the settings and audit screens") };
     } else if (data.role === "admin") data.screenOverrides = "{}";
     if (Object.keys(fe).length) return { ok: false, error: L("יש לתקן את השדות המסומנים", "Fix the highlighted fields"), fieldErrors: fe };
 
@@ -149,6 +167,13 @@ export async function updateUserAction(_: ActionResult, fd: FormData): Promise<A
     if (!d.changed) return { ok: true, message: L("אין שינויים", "No changes") };
     const permChange = ["role", "approvalLimit", "permOverrides", "screenOverrides"].some((k) => k in d.after);
     if (permChange) await assertReauth(ctx);
+    if (!realAdmin(ctx)) {
+      const deny = (he: string, en: string) => ({ ok: false as const, error: L(he, en) });
+      if (await privilegedRole(ctx.org.id, u.role)) return deny("רק מנהל מערכת יכול לערוך משתמש בתפקיד מנהל, הגדרות או יומן ביקורת", "Only an administrator can edit a user with admin, settings or audit access");
+      if ("role" in d.after && (await privilegedRole(ctx.org.id, String(data.role)))) return deny("רק מנהל מערכת יכול להקצות תפקיד זה", "Only an administrator can assign this role");
+      if ("permOverrides" in d.after || "approvalLimit" in d.after) return deny("רק מנהל מערכת משנה הרשאות פעולה אישיות ותקרות אישור", "Only an administrator changes personal action permissions and approval limits");
+    }
+    if (u.id === ctx.user.id && ("permOverrides" in d.after || "approvalLimit" in d.after)) return { ok: false, error: L("אי אפשר לשנות את ההרשאות או תקרת האישור של עצמך", "You can't change your own permissions or approval limit") };
     if ("role" in d.after && u.id === ctx.user.id) return { ok: false, error: L("אי אפשר לשנות את התפקיד של עצמך", "You can't change your own role") };
     if ("role" in d.after && u.role === "admin" && u.status === "active") {
       const admins = await db.user.count({ where: { organizationId: ctx.org.id, role: "admin", status: "active" } });

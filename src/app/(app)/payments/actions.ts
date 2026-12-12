@@ -186,16 +186,24 @@ export async function applyCreditAction(_: ActionResult, fd: FormData): Promise<
     const c = await loadReq(ctx.org.id, str(fd, "creditId"));
     if (c.kind !== "credit" || c.supplierId !== r.supplierId || c.status !== "approved") throw new Error(L("זיכוי לא תקף לקיזוז (חייב להיות מאושר ושל אותו ספק)", "Credit note not eligible (must be approved, same supplier)"));
     if (c.currency !== r.currency) throw new Error(L("מטבע הזיכוי שונה ממטבע הדרישה", "Credit currency differs from the request"));
-    if (!["finance", "approved", "scheduled", "hold"].includes(r.status)) throw new Error(L("ניתן לקזז רק לפני תשלום", "Credits can be applied only before payment"));
+    if (!["finance", "approved", "hold"].includes(r.status)) throw new Error(L("ניתן לקזז רק לפני תשלום", "Credits can be applied only before payment"));
+    // A request inside a payment batch has a planned transfer (and maybe a bank file already sent): changing its amount
+    // here would leave the bank paying the old figure. It has to leave the batch first.
+    if (r.batchId || (await db.payment.count({ where: { requestId: r.id, status: "planned" } }))) throw new Error(L("הדרישה נמצאת במרוכז תשלום — יש להוציא אותה מהמרוכז לפני קיזוז", "The request is in a payment batch — remove it from the batch before applying a credit"));
     const rem = remainingOf(r);
     if (c.total > rem + 0.01) throw new Error(L("הזיכוי גבוה מהיתרה לתשלום", "Credit exceeds the remaining balance"));
     const net = Math.max(0, Math.round((rem + r.paidAmount - c.total) * 100) / 100);
-    // both rows move together, and only if the credit is still unused (two people applying the same credit: one wins)
-    const used = await db.paymentRequest.updateMany({ where: { id: c.id, status: "approved" }, data: { status: "credited", description: `${c.description ?? ""}${c.description ? " · " : ""}→ ${r.number}` } });
-    if (used.count !== 1) throw new Error(L("הזיכוי כבר קוזז", "This credit was already applied"));
-    const settled = net - r.paidAmount <= 0.005 && ["approved", "scheduled"].includes(r.status);
-    if (settled) await db.payment.deleteMany({ where: { requestId: r.id, status: "planned" } });
-    await db.paymentRequest.update({ where: { id: r.id }, data: { netAmount: net, creditApplied: Math.round((r.creditApplied + c.total) * 100) / 100, ...(settled ? { status: "paid", paidAt: new Date(), holdReason: null, batchId: null } : {}), description: `${r.description ?? ""}${r.description ? " · " : ""}${L("קוזז זיכוי", "credit applied")} ${c.number}` } });
+    const settled = net - r.paidAmount <= 0.005 && r.status === "approved";
+    // Both rows change together, and only from the state checked above: of two credits applied at the same moment to
+    // one invoice, or one credit applied to two invoices, exactly one goes through.
+    await db.$transaction(async (tx) => {
+      const used = await tx.paymentRequest.updateMany({ where: { id: c.id, status: "approved" }, data: { status: "credited", description: `${c.description ?? ""}${c.description ? " · " : ""}→ ${r.number}` } });
+      const inv = await tx.paymentRequest.updateMany({
+        where: { id: r.id, netAmount: r.netAmount, creditApplied: r.creditApplied, paidAmount: r.paidAmount, status: r.status, batchId: null },
+        data: { netAmount: net, creditApplied: Math.round((r.creditApplied + c.total) * 100) / 100, ...(settled ? { status: "paid", paidAt: new Date(), holdReason: null } : {}), description: `${r.description ?? ""}${r.description ? " · " : ""}${L("קוזז זיכוי", "credit applied")} ${c.number}` },
+      });
+      if (used.count !== 1 || inv.count !== 1) throw new Error(L("הדרישה או הזיכוי השתנו בינתיים — רעננו ונסו שוב", "The request or the credit changed meanwhile — refresh and try again"));
+    });
     await audit(ctx, { action: "request.credit_applied", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { netAmount: r.netAmount, status: r.status }, after: { netAmount: net, credit: c.number, creditAmount: c.total, status: settled ? "paid" : r.status, settledByCredit: settled } });
     return { ok: true, message: L(`הזיכוי ${c.number} קוזז · נטו לתשלום עודכן`, `Credit ${c.number} applied · net to pay updated`) };
   });

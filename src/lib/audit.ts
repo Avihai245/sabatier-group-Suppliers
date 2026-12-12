@@ -11,12 +11,12 @@ type AuditInput = {
 const str = (v: unknown) => (v === undefined || v === null ? null : typeof v === "string" ? v : JSON.stringify(v));
 
 /** Append-only audit trail: who, what, when, previous and new value, IP, source. */
-export async function audit(ctx: Ctx | null, a: AuditInput) {
+export async function audit(ctx: Ctx | null, a: AuditInput, client: Pick<typeof db, "auditEvent"> = db) {
   const orgId = a.orgId ?? ctx?.org.id;
   if (!orgId) return;
   let ip: string | null = null;
   try { ip = await clientIp(); } catch { ip = null; }
-  await db.auditEvent.create({
+  await client.auditEvent.create({
     data: {
       organizationId: orgId,
       actorId: a.actorId ?? ctx?.user.id ?? null,

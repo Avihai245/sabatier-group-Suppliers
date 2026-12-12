@@ -333,8 +333,9 @@ async function drawSignature(page) {
   const oldLink = linkFrom(await lastMail(sup2.email, /sign/), "/sign/");
   await step("reminder: counted and shown in tracking", async () => {
     await page.locator("button", { hasText: /תזכורת|Remind/ }).first().click();
-    await page.waitForSelector('[role="status"]');
-    const s = await db.signature.findFirst({ where: { contractId: c2, order: 1 } });
+    // poll the DB: a toast from an earlier step may still be on screen
+    let s;
+    for (let i = 0; i < 40; i++) { s = await db.signature.findFirst({ where: { contractId: c2, order: 1 } }); if (s.reminders >= 1) break; await page.waitForTimeout(250); }
     if (s.reminders !== 1 || !s.remindedAt) throw new Error("reminders " + s.reminders);
     const m = await lastMail(sup2.email, /תזכורת/);
     if (!m) throw new Error("no reminder email");

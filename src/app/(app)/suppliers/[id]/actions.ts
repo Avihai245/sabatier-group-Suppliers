@@ -2,7 +2,7 @@
 // Supplier profile actions: status machine, review decision, edits, contacts, bank change, documents, budgets,
 // contracts, recurring commitments, notes. Every mutation is permission-checked here and audited.
 import { db, j } from "@/lib/db";
-import { requireAction, canEdit, can, recentlyAuthed, verifyPassword, type Ctx } from "@/lib/auth";
+import { requireAction, canEdit, can, recentlyAuthed, verifyPassword, tooManyFailures, type Ctx } from "@/lib/auth";
 import { PermissionError } from "@/lib/auth";
 import { run, str, numv, bool, dateOrNull, type ActionResult } from "@/lib/action";
 import { audit, diff } from "@/lib/audit";
@@ -156,6 +156,10 @@ export async function updateSupplierAction(_: ActionResult, fd: FormData): Promi
     if (!d.changed) return { ok: true, message: L("לא בוצעו שינויים", "No changes") };
     await db.supplier.update({ where: { id: s.id }, data: next });
     await audit(ctx, { action: "supplier.updated", entityType: "Supplier", entityId: s.id, entityLabel: s.number, before: d.before, after: d.after });
+    // a changed main e-mail moves portal access: the previous address is told, so an unauthorised change is noticed
+    if (s.email && (email || null) !== s.email)
+      await sendMail(ctx.org.id, s.email, `כתובת המייל של חשבון הספק שונתה · E-mail changed (${s.number})`,
+        `<p>כתובת המייל של חשבון הספק שלכם אצל ${esc(ctx.org.name)} שונתה ל־${esc(email || "—")}. אם השינוי אינו מוכר לכם, פנו אלינו מיד.</p><p dir="ltr">The e-mail of your supplier account with ${esc(ctx.org.name)} was changed to ${esc(email || "—")}. If you do not recognise this change, contact us immediately.</p>`, "supplier-email-changed");
     return { ok: true, message: L(`פרטי ${s.number} עודכנו`, `${s.number} updated`) };
   });
 }
@@ -219,7 +223,11 @@ export async function bankChangeAction(_: ActionResult, fd: FormData): Promise<A
     if (!recentlyAuthed(ctx)) {
       const pw = str(fd, "password");
       if (!pw) return { ok: false, fieldErrors: { password: L("נדרשת סיסמה לאימות מחדש", "Password required to re-authenticate") }, error: L("שינוי בנק מחייב אימות מחדש", "Bank change requires re-authentication") };
-      if (!(await verifyPassword(ctx.user.email, pw))) return { ok: false, fieldErrors: { password: L("סיסמה שגויה", "Wrong password") }, error: L("סיסמה שגויה", "Wrong password") };
+      if (await tooManyFailures("auth.reauth_failed", { actorId: ctx.user.id })) return { ok: false, error: L("יותר מדי ניסיונות. נסו שוב בעוד 15 דקות.", "Too many attempts. Try again in 15 minutes.") };
+      if (!(await verifyPassword(ctx.user.email, pw))) {
+        await audit(ctx, { action: "auth.reauth_failed", entityType: "User", entityId: ctx.user.id, entityLabel: ctx.user.email });
+        return { ok: false, fieldErrors: { password: L("סיסמה שגויה", "Wrong password") }, error: L("סיסמה שגויה", "Wrong password") };
+      }
       await db.session.update({ where: { id: ctx.session.id }, data: { reauthAt: new Date() } });
     }
     const foreign = s.entityType === "foreign" || !!str(fd, "iban");
@@ -329,9 +337,13 @@ export async function reviewDocAction(_: ActionResult, fd: FormData): Promise<Ac
     const reason = str(fd, "reason");
     if (!ok && reason.length < 3) return { ok: false, fieldErrors: { reason: L("נימוק חובה", "A reason is required") }, error: L("נימוק חובה לדחייה", "A reason is required to reject") };
     if (ok) {
-      await db.document.update({ where: { id: d.id }, data: { status: docState({ validUntil: d.validUntil, status: "valid" }) } });
-      // only now does it supersede earlier versions of the same type (they stop gating payments)
-      await db.document.updateMany({ where: { supplierId: s.id, type: d.type, id: { not: d.id }, required: true }, data: { required: false } });
+      // only now does it supersede earlier versions of the same type: it takes over their "required" flag (so the new
+      // version keeps gating payments and expiry reminders), and the older versions stop gating
+      const inherits = (await db.document.count({ where: { supplierId: s.id, type: d.type, id: { not: d.id }, required: true } })) > 0;
+      await db.$transaction([
+        db.document.update({ where: { id: d.id }, data: { status: docState({ validUntil: d.validUntil, status: "valid" }), required: d.required || inherits } }),
+        db.document.updateMany({ where: { supplierId: s.id, type: d.type, id: { not: d.id }, required: true }, data: { required: false } }),
+      ]);
     } else {
       await db.document.update({ where: { id: d.id }, data: { status: "rejected", required: false } });
       if (s.email) await sendMail(ctx.org.id, s.email, `המסמך שהעליתם נדחה · Document rejected (${s.number})`, `<p>${esc(d.name)}: ${esc(reason)}</p><p>נא להעלות מסמך תקין באזור האישי. · Please upload a valid document in your portal.</p>${btn(appUrl("/portal"), "לאזור האישי · Open portal")}`, "doc-rejected");

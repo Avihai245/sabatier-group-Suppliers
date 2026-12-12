@@ -9,7 +9,9 @@ export default async function AcceptInvite({ params }: { params: Promise<{ token
   const { token } = await params;
   const { L, locale } = await getI18n();
   const u = await db.user.findUnique({ where: { inviteToken: token }, include: { organization: true } });
-  const valid = !!u && u.status === "invited";
+  const INVITE_DAYS = 14; // must match the accept action
+  const expired = !!u && u.status === "invited" && Date.now() - (u.inviteSentAt ?? u.createdAt).getTime() > INVITE_DAYS * 86400000;
+  const valid = !!u && u.status === "invited" && !expired;
   const org = u?.organization;
   const rc = u ? await db.roleConfig.findUnique({ where: { organizationId_role: { organizationId: u.organizationId, role: u.role } } }) : null;
   const role = u ? (locale === "en" ? rc?.labelEn ?? ROLE_LABELS[u.role as Role]?.[1] : rc?.labelHe ?? ROLE_LABELS[u.role as Role]?.[0]) ?? u.role : "";
@@ -34,8 +36,9 @@ export default async function AcceptInvite({ params }: { params: Promise<{ token
             </>
           ) : (
             <>
-              <h1 className="text-[20px]">{L("ההזמנה אינה תקפה", "This invitation is not valid")}</h1>
-              <p className="mt-2 text-[13.5px] text-ink-2">{L("ייתכן שכבר נעשה בה שימוש, שנשלחה הזמנה חדשה או שהמשתמש הושבת. בקשו ממנהל המערכת לשלוח הזמנה מחדש.", "It may have been used already, replaced by a newer invitation, or the user was disabled. Ask your administrator to resend it.")}</p>
+              <h1 className="text-[20px]" data-testid={expired ? "invite-expired" : "invite-invalid"}>{expired ? L("פג תוקף ההזמנה", "This invitation has expired") : L("ההזמנה אינה תקפה", "This invitation is not valid")}</h1>
+              {expired && <p className="mt-2 text-[13.5px] text-ink-2">{L(`הזמנות תקפות ${INVITE_DAYS} ימים. בקשו ממנהל המערכת לשלוח הזמנה מחדש.`, `Invitations are valid for ${INVITE_DAYS} days. Ask your administrator to resend it.`)}</p>}
+              {!expired && <p className="mt-2 text-[13.5px] text-ink-2">{L("ייתכן שכבר נעשה בה שימוש, שנשלחה הזמנה חדשה או שהמשתמש הושבת. בקשו ממנהל המערכת לשלוח הזמנה מחדש.", "It may have been used already, replaced by a newer invitation, or the user was disabled. Ask your administrator to resend it.")}</p>}
               <Link href="/login" className="btn mt-4">{L("למסך הכניסה", "Go to sign in")}</Link>
             </>
           )}

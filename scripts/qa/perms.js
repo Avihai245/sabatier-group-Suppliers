@@ -195,6 +195,33 @@ const DENIED = /אין לך הרשאה|אין הרשאה|Permission denied|don't
     if (canInvite) throw new Error("invite offered");
     if (!DENIED.test(t) && !/צפייה בלבד|Read-only/.test(t)) throw new Error("no denial");
   });
+  await step("user manager who is not an admin cannot invite an administrator or promote anyone to admin", async () => {
+    const dana = await db.user.findFirst({ where: { email: "dana@sabatier.demo" } });
+    await db.user.update({ where: { id: dana.id }, data: { permOverrides: JSON.stringify({ manageUsers: true }), screenOverrides: JSON.stringify({ settings: "full" }) } });
+    try {
+      const d = await login(browser, "dana@sabatier.demo");
+      const evil = `qa-evil-${stamp}@example.test`;
+      await d.page.goto(BASE + "/settings/users", { waitUntil: "networkidle" });
+      await d.page.getByRole("button", { name: /הזמנת משתמש|Invite user/ }).click();
+      const dlg = d.page.locator("dialog[open], [role=dialog]").last();
+      await dlg.locator("input[name=name]").fill("Evil Admin"); await dlg.locator("input[name=email]").fill(evil);
+      await dlg.locator("select[name=role]").selectOption("admin");
+      await dlg.locator("button[type=submit]").last().click();
+      await d.page.waitForSelector(".err, [role=alert], .notice-bad", { timeout: 15000 }).catch(() => {});
+      await d.page.waitForTimeout(800);
+      if (await db.user.findFirst({ where: { email: evil, role: "admin" } })) throw new Error("admin invited by a non-admin");
+      if (!(await d.page.getByText(/רק מנהל מערכת|Only an administrator/).count())) throw new Error("no refusal message shown");
+      // promote via the role selector in the table
+      const noam = await db.user.findFirst({ where: { email: "noam@sabatier.demo" } });
+      await d.page.goto(BASE + "/settings/users?q=noam", { waitUntil: "networkidle" });
+      const sel = d.page.locator(`td[data-user="noam@sabatier.demo"]`).locator("xpath=..").locator("select[name=role]");
+      if (await sel.count()) { await sel.selectOption("admin"); await d.page.waitForTimeout(1500); }
+      if ((await db.user.findUnique({ where: { id: noam.id } })).role === "admin") throw new Error("noam promoted to admin by a non-admin");
+      await d.ctx.close();
+    } finally {
+      await db.user.update({ where: { id: dana.id }, data: { permOverrides: dana.permOverrides, screenOverrides: dana.screenOverrides } });
+    }
+  });
   check("no browser errors on the admin side during the flow", admin.errors.filter((e) => !/favicon|404|403/.test(e)).length === 0, admin.errors.slice(0, 3).join(" | "));
   await browser.close();
   const failed = summary("perms");

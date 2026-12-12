@@ -48,11 +48,12 @@ export function ScreenAccess({ screens, base, value, onChange, disabled }: { scr
         })}
       </div>
       <div className="hint">{L(`המשתמש יראה ${visible.length} מתוך ${screens.length} מסכים. מסך חסום נעלם מהתפריט, וגם כניסה ישירה לכתובת או לייצוא שלו נחסמת בשרת.`, `The user will see ${visible.length} of ${screens.length} screens. A hidden screen disappears from the menu, and its address and exports are refused by the server too.`)}</div>
+      <div className="hint">{L("מסך מוסתר או לצפייה בלבד מכבה גם את הפעולות שלו: אישורים (אישור דרישות), כספים (תשלום ומרוכזים), חריגות (אימות בנק), ספקים (שינוי בנק והזמנה), חוזים (חתימה), הגדרות (ניהול משתמשים וכללים).", "A hidden or read-only screen also turns off its actions: Approvals (approve), Finance (pay, batches), Exceptions (verify bank), Suppliers (bank change, invite), Contracts (sign), Settings (manage users and rules).")}</div>
     </div>
   );
 }
 
-export function InviteUser({ roles, depts, screens, roleScreens }: { roles: Opt[]; depts: Opt[]; screens: Opt[]; roleScreens: Record<string, Record<string, string>> }) {
+export function InviteUser({ roles, depts, screens, roleScreens, isAdmin = true }: { roles: Opt[]; depts: Opt[]; screens: Opt[]; roleScreens: Record<string, Record<string, string>>; isAdmin?: boolean }) {
   const { L, locale } = useI18n();
   const [role, setRole] = useState("viewer");
   const [sc, setSc] = useState<Record<string, string>>({});
@@ -74,7 +75,7 @@ export function InviteUser({ roles, depts, screens, roleScreens }: { roles: Opt[
                   <select name="locale" defaultValue={locale} className="sel inp"><option value="he">עברית</option><option value="en">English</option></select>
                 </label>
               </div>
-              <label className="block"><span className="lbl">{L("תקרת אישור (₪) — ריק = לפי התפקיד", "Approval limit (₪) — empty = role default")}</span><input name="approvalLimit" inputMode="numeric" className="inp ltr" />{s.fieldErrors?.approvalLimit && <div className="err">{s.fieldErrors.approvalLimit}</div>}</label>
+              <label className="block"><span className="lbl">{L("תקרת אישור (₪) — ריק = לפי התפקיד", "Approval limit (₪) — empty = role default")}</span><input name="approvalLimit" inputMode="numeric" className="inp ltr" disabled={!isAdmin} />{s.fieldErrors?.approvalLimit && <div className="err">{s.fieldErrors.approvalLimit}</div>}</label>
               <fieldset><span className="lbl">{L("מחלקות", "Departments")}</span>
                 <div className="flex flex-wrap gap-2">{depts.map((d) => <label key={d.key} className="chip"><input type="checkbox" name="departments" value={d.key} className="chk" />{d.label}</label>)}</div>
               </fieldset>
@@ -142,7 +143,7 @@ function EditUser({ u, c }: { u: URow; c: Common }) {
             <>
               <input type="hidden" name="id" value={u.id} />
               <input type="hidden" name="deptsField" value="1" />
-              <input type="hidden" name="overrides" value={JSON.stringify(ov)} />
+              {c.isAdmin && <input type="hidden" name="overrides" value={JSON.stringify(ov)} />}
               <input type="hidden" name="screens" value={JSON.stringify(role === "admin" ? {} : sc)} />
               {!c.authed && <div className="notice notice-warn text-[13px]">{L("שינוי תפקיד, תקרת אישור או הרשאות אישיות דורש אימות מחדש — אמתו בראש העמוד לפני השמירה.", "Changing role, approval limit or personal permissions requires re-authentication — confirm at the top of the page first.")}</div>}
               <div className="grid gap-3 sm:grid-cols-2">
@@ -153,7 +154,7 @@ function EditUser({ u, c }: { u: URow; c: Common }) {
                   {s.fieldErrors?.role && <div className="err">{s.fieldErrors.role}</div>}
                 </label>
                 <label className="block"><span className="lbl">{L("תקרת אישור (₪)", "Approval limit (₪)")}</span>
-                  <input name="approvalLimit" defaultValue={u.approvalLimit ?? ""} inputMode="numeric" className="inp ltr" placeholder={c.roleLimits[role] == null ? L("ללא תקרה", "No limit") : String(c.roleLimits[role])} />
+                  <input name="approvalLimit" defaultValue={u.approvalLimit ?? ""} disabled={!c.isAdmin} inputMode="numeric" className="inp ltr" placeholder={c.roleLimits[role] == null ? L("ללא תקרה", "No limit") : String(c.roleLimits[role])} />
                   {s.fieldErrors?.approvalLimit ? <div className="err">{s.fieldErrors.approvalLimit}</div> : <div className="hint">{L("ריק = ברירת המחדל של התפקיד", "Empty = role default")}</div>}
                 </label>
                 <fieldset><span className="lbl">{L("מחלקות", "Departments")}</span>
@@ -171,7 +172,7 @@ function EditUser({ u, c }: { u: URow; c: Common }) {
               {role === "admin"
                 ? <div className="hint">{L("מנהל מערכת רואה תמיד את כל המסכים.", "An administrator always sees every screen.")}</div>
                 : <ScreenAccess screens={c.screens} base={c.roleScreens[role] ?? {}} value={sc} onChange={setSc} disabled={u.id === c.meId} />}
-              <div>
+              {c.isAdmin && <div>
                 <div className="lbl">{L("הרשאות פעולה אישיות · חריגה אישית גוברת על התפקיד", "Personal action permissions · an override wins over the role")}</div>
                 <div className="grid gap-1.5 sm:grid-cols-2">
                   {c.actions.map((a) => {
@@ -187,7 +188,7 @@ function EditUser({ u, c }: { u: URow; c: Common }) {
                   })}
                 </div>
                 <div className="hint">{L("לחיצה מחליפה: מהתפקיד → היפוך אישי → מהתפקיד", "Click to toggle: from role → personal override → from role")}</div>
-              </div>
+              </div>}
               <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={close}>{L("ביטול", "Cancel")}</button><SubmitButton>{L("שמירה", "Save")}</SubmitButton></div>
             </>
           )}

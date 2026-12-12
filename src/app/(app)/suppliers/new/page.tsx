@@ -1,4 +1,4 @@
-import { requireUser, canEdit } from "@/lib/auth";
+import { requireUser, canEdit, can } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getI18n } from "@/i18n";
 import { PageHeader, Denied } from "@/components/ui";
@@ -13,7 +13,7 @@ export default async function NewSupplierPage() {
     <div className="mx-auto max-w-4xl">
       <PageHeader back={{ href: "/suppliers", label: L("ספקים", "Suppliers") }} kicker={L("ספקים · יצירה ידנית", "Suppliers · manual create")} title={L("ספק חדש", "New supplier")}
         subtitle={L("לספק מוכר שכבר עובדים איתו. הספק נוצר פעיל; פרטי בנק שמוזנים כאן ממתינים לאימות של משתמש אחר במרכז החריגות.", "For a known supplier you already work with. The supplier is created active; bank details entered here await verification by another user in the exception center.")} />
-      <NewSupplierForm owners={users} me={ctx.user.id} defaultTerms={ctx.org.defaultTerms} />
+      <NewSupplierForm owners={users} me={ctx.user.id} defaultTerms={ctx.org.defaultTerms} canBank={can(ctx, "editBank")} />
     </div>
   );
 }

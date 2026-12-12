@@ -16,7 +16,7 @@ import { nextNumber } from "./numbering";
 import { saveBuffer, readStored } from "./files";
 import { newPdf, loadPdf, drawLine, wrap, visual } from "./pdf";
 import { emitWebhook } from "./webhooks";
-import { ROLE_DEFAULTS, type Role } from "./perms";
+import { ROLE_DEFAULTS, restrictActions, type Role } from "./perms";
 import type { Contract, ContractTemplate, Organization, Signature, Supplier, User } from "@prisma/client";
 
 export type SignInput = {
@@ -101,7 +101,7 @@ const addMonthsDate = (d: Date, n: number) => { const x = new Date(d); x.setMont
 export async function userCanSign(u: User) {
   if (u.status !== "active") return false;
   const rc = await db.roleConfig.findUnique({ where: { organizationId_role: { organizationId: u.organizationId, role: u.role } } });
-  const base = { ...(ROLE_DEFAULTS[u.role as Role]?.actions ?? {}), ...j<Record<string, boolean>>(rc?.actions, {}), ...j<Record<string, boolean>>(u.permOverrides, {}) };
+  const base = restrictActions({ ...(ROLE_DEFAULTS[u.role as Role]?.actions ?? {}), ...j<Record<string, boolean>>(rc?.actions, {}), ...j<Record<string, boolean>>(u.permOverrides, {}) }, j<Record<string, string>>(u.screenOverrides, {}), u.role);
   return !!base.sign;
 }
 

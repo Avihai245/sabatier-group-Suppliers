@@ -42,7 +42,9 @@ export function sanitize(html: string) {
     if (t !== "a" && !OK_TAGS.has(t)) return "";
     if (close) return `</${t}>`;
     const style = /\sstyle="([^"]*)"/i.exec(attrs)?.[1] ?? "";
-    const st = style && !/url\(|expression|@import/i.test(style) ? ` style="${style}"` : "";
+    // inline styles come from our own templates; anything that could load a resource or cover the page is dropped
+    // (CSS escapes and character references are refused outright rather than decoded)
+    const st = style && !/[\\&]|url|expression|@import|image|position|behavio|binding/i.test(style) ? ` style="${style}"` : "";
     if (t !== "a") return `<${t}${st}>`;
     const href = /\shref="([^"]*)"/i.exec(attrs)?.[1] ?? "";
     return href === base || href.startsWith(base + "/") ? `<a href="${href}"${st}>` : `<a${st}>`;
@@ -53,6 +55,8 @@ export function sanitize(html: string) {
 export function redact(html: string) {
   return html
     .replace(/href="[^"]*\/(sign|approve|invite|onboard|upload)\/[^"]*"/g, 'href="#"')
+    // the same links printed as plain text
+    .replace(/(https?:\/\/[^\s"<]*)?\/(sign|approve|invite|onboard|upload)\/[A-Za-z0-9_-]{8,}/g, "/$2/••••")
     .replace(/(letter-spacing:6px[^>]*>)\s*\d{6}/g, "$1••••••");
 }
 

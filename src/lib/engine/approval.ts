@@ -6,7 +6,7 @@ import { notify } from "../notify";
 import { sendMail, appUrl, btn } from "../mail";
 import { token } from "../auth";
 import type { Ctx } from "../auth";
-import { ROLE_DEFAULTS, type Role } from "../perms";
+import { ROLE_DEFAULTS, restrictActions, type Role } from "../perms";
 import { audit } from "../audit";
 import { parseFlags, hasBlock, validateRequest, type Flag } from "./validation";
 import type { PaymentRequest, Supplier, User } from "@prisma/client";
@@ -158,7 +158,7 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   // an email link carries the same permissions the user has when signed in: role configuration + personal overrides
   const rc = ctx ? null : await db.roleConfig.findUnique({ where: { organizationId_role: { organizationId: r.organizationId, role } } });
   const rd = ROLE_DEFAULTS[role as Role] ?? ROLE_DEFAULTS.viewer;
-  const mailActions = { ...rd.actions, ...j<Record<string, boolean>>(rc?.actions, {}), ...j<Record<string, boolean>>(actor.permOverrides, {}) };
+  const mailActions = restrictActions({ ...rd.actions, ...j<Record<string, boolean>>(rc?.actions, {}), ...j<Record<string, boolean>>(actor.permOverrides, {}) }, j<Record<string, string>>(actor.screenOverrides, {}), role);
   if (!ctx && !mailActions.approve && role !== "admin") throw new Error("אין הרשאת אישור · Missing approve permission");
   const isAdmin = role === "admin";
   const eligible = isAdmin || mayDecideStep(step, actor, role, r.department);
@@ -174,7 +174,7 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   // A manager above their own limit still gives the departmental sign-off when a CFO / CEO step follows: that step is the
   // approval that covers the amount. Without one, the limit stands.
   const covered = !!(await db.approvalStep.findFirst({ where: { requestId: r.id, decision: "pending", order: { gt: step.order }, kind: { in: ["cfo", "ceo"] } } }));
-  if (decision === "approved" && limit != null && limit > 0 && ils > limit && !isAdmin && !covered) throw new Error(`הסכום מעל תקרת האישור שלך (${limit.toLocaleString("en-US")}) · Above your approval limit`);
+  if (decision === "approved" && limit != null && ils > limit && !isAdmin && !covered) throw new Error(`הסכום מעל תקרת האישור שלך (${limit.toLocaleString("en-US")}) · Above your approval limit`);
 
   const flags = parseFlags(r.flags);
   // re-run the blocking checks: a supplier put on hold, an expired document or a lapsed contract after submission also block approval
@@ -212,7 +212,13 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
     await notifyStep(requestId);
     return "next";
   }
-  await db.paymentRequest.update({ where: { id: requestId }, data: { status: "approved", approvedAt: new Date(), rateAtApproval: r.currency === "USD" ? r.organization.usdRate : null } });
+  // a request whose credits already cover it has nothing left to transfer: it is settled at approval
+  const nothingDue = r.kind !== "credit" && r.creditApplied > 0 && r.netAmount - r.paidAmount <= 0.005;
+  await db.paymentRequest.update({ where: { id: requestId }, data: { status: nothingDue ? "paid" : "approved", approvedAt: new Date(), ...(nothingDue ? { paidAt: new Date() } : {}), rateAtApproval: r.currency === "USD" ? r.organization.usdRate : null } });
+  if (nothingDue) {
+    await audit(null, { orgId: r.organizationId, action: "request.settled_by_credit", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, after: { creditApplied: r.creditApplied }, source: "system", actorName: "system" });
+    return "approved";
+  }
   await tellSupplier(r.id, `דרישה ${r.number} אושרה לתשלום`, `מועד תשלום צפוי: ${r.dueDate ? r.dueDate.toLocaleDateString("en-GB") : "—"}`);
   const fin = await db.user.findMany({ where: { organizationId: r.organizationId, role: { in: ["finteam"] }, status: "active" } });
   await notify(fin.map((u) => u.id), { kind: "approval", title: `${r.number} מוכנה לתשלום`, titleEn: `${r.number} is ready for payment`, body: r.supplier.name, link: `/finance` });
