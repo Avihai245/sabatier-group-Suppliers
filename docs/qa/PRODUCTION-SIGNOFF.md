@@ -111,6 +111,51 @@ Every member re-tested on a fresh copy of the build that contained all round-2 f
 | C2 Payments | **REJECT** → fixed, re-verification in round 4 | N1, N5, N6, limit 0, amount gap, MASAV warning fixed; end-to-end passes | **B1** credit and payment at the same moment overpaid; **B2** credit during batch creation left a stale bank-file amount; **B3** two batches created at once took the same request. Fixed: the payment is guarded on the credit state; each request joins a batch in one transaction only from "approved, in no batch, no planned transfer, same amounts"; a credit is refused once a transfer is planned; open batches export only lines still planned for them |
 | C5 Performance | **REJECT** → fixed, re-verification in round 4 | demo size: every screen p95 ≤ 353 ms in the browser, 0 errors, 78 req/s at 50 users | **Blocker 1** five or more concurrent writes stalled the app (number allocation was an interactive SQLite transaction) — now one atomic `UPDATE … RETURNING`; **Blocker 2** at 1–3 years of data receipts, documents, contracts and clients rendered every row (up to 72 MB, GBs of memory) — now paged 50 per page with SQL counts, board columns capped, finance blockers loaded once per supplier, dashboard queries trimmed; cron could run twice at once — now a lease per organization; three missing indexes added; database errors are logged and shown as "system busy" |
 
+## Round 4 — payments and performance re-verification
+
+### C5 Performance & stability — **APPROVE WITH CONDITIONS**
+
+Same volume dataset as round 3 (3k suppliers, 30k requests, 27.5k payments, 39k documents, 3k contracts, 100k audit rows,
+50k outbox mails, 50k notifications), production build, 4-vCPU host shared with another reviewer.
+
+| Measure | Round 3 | Round 4 |
+|---|---|---|
+| Concurrent server-action writes (demo) | 5 writers: 1 of 14 succeeded, p50 5 s; 30 mixed: HTTP 500s, readers p50 45 s | 5 / 10 / 30 writers: 1063/1063, 1958/1958, 3775/3775 succeeded, p95 102–141 ms; 30 mixed + 10 readers: 2850/2850, readers p95 251 ms |
+| Concurrent writes (volume) | 5 writers: 3 of 16, socket timeouts | 5 / 10 / 30 writers: all succeeded, p95 320–444 ms |
+| Rows = acknowledgements, duplicate numbers, lock errors | no | yes, 0, 0 |
+| Receipts at volume (TTFB / full load / transfer / DOM nodes) | 9.6 s / 27.6 s / 17.6 MB / 581k | 65 ms / 0.19 s / 295 KB / 1.4k |
+| Documents | 2.5 s / 9.4 s / 8.8 MB / 296k | 147 ms / 0.26 s / 293 KB / 2.0k |
+| Contracts list / board / tracking (TTFB) | 0.65 / 0.54 / 1.15 s | 0.24 / 0.25 / 0.25 s |
+| Clients / finance / dashboard (TTFB) | 0.41 / 1.76 / 1.52 s | 0.07 / 0.31 / 0.27 s |
+| Memory, 6 simultaneous opens of the heaviest screen | 5.56 GB (receipts) | 306 MB (receipts); 1.15 GB peak (analytics, now the heaviest) |
+| Mixed reads, 50 users, no think time | 6.8 req/s, p95 11.6 s, 1 error, 2.9 GB | 10.6 req/s, p95 9.6 s, 0 errors, 1.4 GB |
+| Three overlapping cron runs | all three ran (duplicate e-mails) | one runs, two return "already running — skipped"; 0 duplicates |
+
+Condition before go-live — query-planner statistics (`ANALYZE`): **done** (`PRAGMA optimize` at start-up and in the daily
+jobs). After go-live: cache analytics / dashboard figures; a second instance (on PostgreSQL) before ~8 req/s sustained —
+about 100 active users; paginate the finance queue; index the client tax ID used by the API duplicate check; move document /
+contract / client filtering into SQL.
+
+Independent check in this environment (production build, 30 concurrent writers creating suppliers for 15 s): 5,054 / 5,054
+and, after the write queue below, 3,465 / 3,465 succeeded, p95 ≈ 100 ms, no duplicate numbers.
+
+### C2 Payments — **APPROVE WITH CONDITIONS** (round 4a)
+
+| Item | Result | Evidence |
+|---|---|---|
+| B1 credit vs payment | **Fixed** | 5 runs, both orders: exactly one side wins; paid + credit never exceeds the total |
+| B2 credit vs batch creation | **Fixed** | 5 runs: credit wins and the batch skips the request, or the batch wins and the credit is refused; planned amount = net owed every time |
+| B3 parallel batch creation | **Fixed** | 5 runs × 5 overlapping creates: never two planned transfers for one request; MASAV lines = planned transfers; paying batches twice in parallel paid nothing twice |
+| Money invariants over 103 test requests | **Hold** | no overpayment, no request in two batches, one `request.paid` audit per payment |
+| End-to-end regression | **Pass** | 6/6 |
+| Concurrent payments (≥ 5 at once) | **Not fixed in 4a** | interactive transactions on SQLite starved the query engine (money-safe, but most requests failed after 20–60 s) |
+| Remove-from-batch racing batch pay | **New, medium** | 1 of 5 runs left a paid request back in "approved" |
+
+Fixed after round 4a: every write statement and transaction goes through one in-process queue (re-entrant inside a
+transaction; reads are never queued); remove-from-batch is one guarded transaction and a batch is cancelled only if none of
+its transfers was paid meanwhile; infrastructure errors are logged and shown as "system busy" everywhere, including
+per-request loops. Re-verification (round 4b): see below.
+
 ## Open conditions before go-live
 
 These are not code defects the council could fix; they are deployment steps and business decisions. Go-live is approved
