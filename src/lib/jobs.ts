@@ -250,6 +250,13 @@ async function webhooksJob(): Promise<{ name: string; affected: number; note?: s
   return { name: "webhooks", affected };
 }
 
+// (j) Query-planner statistics (SQLite): ANALYZE what changed, so the planner keeps choosing the right indexes ────
+async function optimizeJob(): Promise<{ name: string; affected: number; note?: string }> {
+  if (!(process.env.DATABASE_URL ?? "").startsWith("file:")) return { name: "database", affected: 0, note: "not SQLite" };
+  await db.$queryRawUnsafe("PRAGMA optimize;");
+  return { name: "database", affected: 1, note: "statistics refreshed" };
+}
+
 const LEASE_MS = 30 * 60 * 1000;
 /** One run at a time per organization: an atomic lease row (expires on its own if a run dies). */
 async function takeLease(orgId: string, holder: string) {
@@ -288,6 +295,7 @@ async function runJobsLocked(orgId: string): Promise<JobReport> {
     ["contracts", () => contractsJob(orgId)],
     ["digest", () => digestJob(orgId)],
     ["webhooks", () => webhooksJob()],
+    ["database", () => optimizeJob()],
   ];
   const report: JobReport = [];
   for (const [name, fn] of jobs) {

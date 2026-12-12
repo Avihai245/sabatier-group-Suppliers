@@ -65,6 +65,8 @@ if (!gw.walReady && (process.env.DATABASE_URL ?? "").startsWith("file:")) {
   gw.walReady = db
     .$queryRawUnsafe("PRAGMA journal_mode=WAL;")
     .then(() => db.$queryRawUnsafe("PRAGMA synchronous=NORMAL;"))
+    // query-planner statistics: without them SQLite may pick a broad index over a precise one (refreshed daily by the jobs)
+    .then(() => db.$queryRawUnsafe("PRAGMA optimize=0x10002;"))
     .then(() => undefined)
     .catch(() => undefined);
 }

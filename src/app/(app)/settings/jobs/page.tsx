@@ -18,6 +18,8 @@ const JOBS: Record<string, [string, string, string, string]> = {
   contracts: ["חוזים", "Contracts", "30 יום לפני סיום — לחידוש; אחרי — פג", "30 days before end — renew; after — expired"],
   digest: ["סיכום יומי", "Daily digest", "מייל אחד עם ההתראות שלא נקראו למי שבחר digest", "One email of unread notifications for digest users"],
   webhooks: ["Webhooks", "Webhooks", "ניסיון חוזר למשלוחים שנכשלו", "Retry failed deliveries"],
+  database: ["מסד נתונים", "Database", "רענון סטטיסטיקות לבחירת אינדקסים", "Refresh query-planner statistics"],
+  lock: ["נעילה", "Lock", "ריצה מקבילה דולגה", "Overlapping run skipped"],
 };
 
 export default async function JobsPage() {
