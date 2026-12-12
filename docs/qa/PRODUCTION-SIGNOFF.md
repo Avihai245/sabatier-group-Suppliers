@@ -12,13 +12,13 @@ The council is five independent reviewers. Each worked on its own isolated copy 
 
 Round 1 tested the system as it stood after the e-signature work. Every finding was fixed or explicitly accepted as a condition, and round 2 re-tested the fixed build.
 
-Automated suites (production build, fresh seed), latest run:
+Automated suites (production build of the final code, fresh seed before each suite), final run:
 
 | Suite | Result |
 |---|---|
 | `qa:esign` — e-signature end to end | 38 / 38 |
-| `qa:smoke` — 47 screens × 9 roles, public pages, unauthenticated access | 28 / 28 · navigation median 624 ms, p95 722 ms, max 800 ms |
-| `qa:perms` — users, per-user screen access | 24 / 24 |
+| `qa:smoke` — 47 screens × 9 roles, public pages, unauthenticated access | 28 / 28 · navigation median 601 ms, p95 681 ms, max 834 ms (423 loads) |
+| `qa:perms` — users, per-user screen access, non-admin escalation | 25 / 25 |
 | `tsc --noEmit`, `eslint` | clean (0 errors) |
 | `next build` | succeeds; first-load JS shared 103 kB |
 
