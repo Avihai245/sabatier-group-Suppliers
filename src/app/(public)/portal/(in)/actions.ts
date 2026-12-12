@@ -291,9 +291,18 @@ export async function submitBankChange(_: ActionResult, fd: FormData): Promise<A
     let saved;
     try { saved = await saveUpload(file!, "bank", DOCS_ONLY); } catch { return { ok: false, fieldErrors: { file: L("קובץ לא נתמך (PDF/JPG/PNG עד 10MB)", "Unsupported file (PDF/JPG/PNG up to 10MB)") } }; }
     const doc = await db.document.create({ data: { organizationId: sup.organizationId, code: await nextNumber(sup.organizationId, "DOC"), supplierId: sup.id, type: "bank_ownership", name: saved.name, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, status: "pending", uploadedBy: actor } });
-    const acc = await db.bankAccount.create({
-      data: { supplierId: sup.id, code: await nextNumber(sup.organizationId, "BNK"), bankName, bankCode: bankCode || null, branch: branch || null, accountNumber, iban: iban || null, swift: swift || null, holderName, currency: sup.currency, status: "pending", enteredBy: "supplier", enteredByName: actor, documentId: doc.id },
+    const bnkCode = await nextNumber(sup.organizationId, "BNK");
+    // Re-check inside a transaction (serialized by the write queue) so parallel submissions cannot open two pending changes.
+    const acc = await db.$transaction(async (tx) => {
+      if (await tx.bankAccount.count({ where: { supplierId: sup.id, status: "pending" } })) return null;
+      return tx.bankAccount.create({
+      data: { supplierId: sup.id, code: bnkCode, bankName, bankCode: bankCode || null, branch: branch || null, accountNumber, iban: iban || null, swift: swift || null, holderName, currency: sup.currency, status: "pending", enteredBy: "supplier", enteredByName: actor, documentId: doc.id },
+      });
     });
+    if (!acc) {
+      await db.document.delete({ where: { id: doc.id } }).catch(() => {});
+      return { ok: false, error: L("כבר ממתינה בקשה לשינוי חשבון בנק — נעדכן אתכם כשתיבדק", "A bank change request is already pending — we will update you once it is reviewed") };
+    }
     await consumeBankGrant(grant.id);
     const nameMismatch = holderName.replace(/[\s"״׳'.,-]/g, "") !== sup.name.replace(/[\s"״׳'.,-]/g, "");
     const detailEn = `${sup.name} requested to change the bank account to ${bankName} ${bankCode ? bankCode + "-" : ""}${branch ? branch + "-" : ""}••••${accountNumber.slice(-4)}. Verified with a one-time email code.${nameMismatch ? ` Note: the account holder name (${holderName}) differs from the supplier name.` : ""} Independent phone verification with a documented contact is required.`;

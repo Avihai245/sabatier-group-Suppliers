@@ -253,12 +253,17 @@ export async function bankChangeAction(_: ActionResult, fd: FormData): Promise<A
       documentId = doc.id;
     }
     const prev = await db.bankAccount.findFirst({ where: { supplierId: s.id, status: "active" } });
-    const b = await db.bankAccount.create({
+    const bnkCode = await nextNumber(ctx.org.id, "BNK");
+    // Re-check inside a transaction (serialized by the write queue) so parallel posts cannot open two pending changes.
+    const b = await db.$transaction(async (tx) => {
+      if (await tx.bankAccount.count({ where: { supplierId: s.id, status: "pending" } })) throw new Error(L("כבר ממתין שינוי חשבון בנק לספק זה — יש לאמת או לדחות אותו קודם", "A bank change is already pending for this supplier — verify or reject it first"));
+      return tx.bankAccount.create({
       data: {
-        supplierId: s.id, code: await nextNumber(ctx.org.id, "BNK"), bankName: bankNameOf(bankName) || bankName, bankCode: str(fd, "bankCode") || bankCodeOf(bankName),
+        supplierId: s.id, code: bnkCode, bankName: bankNameOf(bankName) || bankName, bankCode: str(fd, "bankCode") || bankCodeOf(bankName),
         branch: foreign ? null : branch, accountNumber: foreign ? iban : acct, iban: foreign ? iban : null, swift: str(fd, "swift").toUpperCase() || null,
         holderName: holder, currency: s.currency, status: "pending", enteredBy: ctx.user.id, enteredByName: ctx.user.name, documentId,
       },
+      });
     });
     const nameMismatch = holder.replace(/[^\p{L}\p{N}]/gu, "") !== s.name.replace(/[^\p{L}\p{N}]/gu, "");
     const ex = await openException({

@@ -2,7 +2,7 @@
 import "server-only";
 import { db } from "../db";
 import { nextNumber } from "../numbering";
-import { saveUpload } from "../files";
+import { saveUpload, DOCS_ONLY } from "../files";
 import { audit } from "../audit";
 import { notify } from "../notify";
 import type { Ctx } from "../auth";
@@ -63,7 +63,7 @@ export async function submitPaymentRequest(i: RequestInput, ctx: Ctx | null): Pr
   const total = i.total ?? Math.round((i.amountBeforeVat + vat) * 100) / 100;
 
   let saved: Awaited<ReturnType<typeof saveUpload>> | null = null;
-  if (i.file) saved = await saveUpload(i.file, "invoices");
+  if (i.file) saved = await saveUpload(i.file, "invoices", DOCS_ONLY);
   const fileHash = saved?.sha256 ?? i.fileHash ?? null;
 
   let flags = await validateRequest({
@@ -110,7 +110,7 @@ export async function resubmitRequest(requestId: string, patch: Partial<Pick<Req
   if (r.status !== "changes") throw new Error("הדרישה אינה ממתינה לתיקון · Request is not awaiting changes");
   let fileHash = r.fileHash;
   if (patch.file) {
-    const saved = await saveUpload(patch.file, "invoices");
+    const saved = await saveUpload(patch.file, "invoices", DOCS_ONLY);
     fileHash = saved.sha256;
     await db.document.create({ data: { organizationId: r.organizationId, code: await nextNumber(r.organizationId, "DOC"), supplierId: r.supplierId, paymentRequestId: r.id, type: "invoice", name: saved.name, filePath: saved.path, mime: saved.mime, size: saved.size, sha256: saved.sha256, uploadedBy: actorName, version: 2 } });
   }
