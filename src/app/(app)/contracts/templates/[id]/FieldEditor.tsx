@@ -8,8 +8,10 @@ import { usePdf, PdfPageCanvas, useWidth } from "@/components/signature/pdf-clie
 import { clsx } from "@/components/ui";
 import { saveFields } from "../actions";
 
-type FieldType = "signature" | "name" | "date" | "legalId" | "text";
-type Role = "supplier" | "company" | "third";
+type FieldType = "signature" | "name" | "date" | "legalId" | "text" | "input" | "checkbox";
+// "sender" = filled in by whoever sends the contract, before it goes out. The others fill their fields while signing.
+type Role = "supplier" | "company" | "third" | "sender";
+const SENDER_TYPES: FieldType[] = ["input", "checkbox", "date", "text"];
 export type EField = { id: string; type: FieldType; signer: Role; page: number; x: number; y: number; w: number; h: number; required?: boolean; label?: string; text?: string };
 
 const TYPES: { type: FieldType; he: string; en: string; w: number; h: number }[] = [
@@ -17,17 +19,32 @@ const TYPES: { type: FieldType; he: string; en: string; w: number; h: number }[]
   { type: "name", he: "שם מלא", en: "Full name", w: 170, h: 22 },
   { type: "legalId", he: "ח.פ / ע.מ", en: "Company ID", w: 130, h: 22 },
   { type: "date", he: "תאריך", en: "Date", w: 110, h: 20 },
+  { type: "input", he: "טקסט למילוי", en: "Text to fill in", w: 170, h: 22 },
+  { type: "checkbox", he: "תיבת סימון", en: "Checkbox", w: 16, h: 16 },
   { type: "text", he: "טקסט קבוע", en: "Fixed text", w: 160, h: 22 },
 ];
+const HOW: Record<FieldType, [string, string]> = {
+  signature: ["החותם מצייר או מקליד חתימה", "The signer draws or types a signature"],
+  name: ["מתמלא אוטומטית בשם החותם", "Filled automatically with the signer's name"],
+  legalId: ["מתמלא אוטומטית מפרטי הספק / החברה", "Filled automatically from the supplier / company record"],
+  date: ["מתמלא אוטומטית בתאריך החתימה / השליחה", "Filled automatically with the signing / sending date"],
+  input: ["מוקלד על ידי מי שהשדה מוקצה לו", "Typed by the party the field is assigned to"],
+  checkbox: ["מסומן על ידי מי שהשדה מוקצה לו", "Ticked by the party the field is assigned to"],
+  text: ["טקסט קבוע שמוטבע במסמך", "Fixed text stamped on the document"],
+};
 const ROLE_TONE: Record<Role, string> = {
   supplier: "border-accent bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent-ink",
   company: "border-ok bg-[color-mix(in_srgb,var(--ok)_16%,transparent)] text-ok-ink",
   third: "border-warn bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] text-warn-ink",
+  sender: "border-[var(--ink-3)] bg-[color-mix(in_srgb,var(--ink-3)_20%,transparent)] text-ink",
 };
 const MAXW = 820;
 
-export function FieldEditor({ templateId, pdfUrl, initial, signers, readOnly }: { templateId: string; pdfUrl: string; initial: EField[]; signers: { role: Role; label: string }[]; readOnly?: boolean }) {
+export function FieldEditor({ templateId, pdfUrl, initial, signers: realSigners, readOnly }: { templateId: string; pdfUrl: string; initial: EField[]; signers: { role: Role; label: string }[]; readOnly?: boolean }) {
   const { L, locale } = useI18n();
+  // every party that can own a field: the signers (in signing order) + the sender who pre-fills before sending
+  const signers = useMemo(() => [...realSigners, { role: "sender" as Role, label: locale === "en" ? "Sender · pre-fill" : "השולח · מילוי מראש" }], [realSigners, locale]);
+  const typesFor = (r: Role) => (r === "sender" ? TYPES.filter((t) => SENDER_TYPES.includes(t.type)) : TYPES);
   const [version, setVersion] = useState(0);
   const { doc, sizes, error } = usePdf(`${pdfUrl}?v=${version}`);
   const [fields, setFields] = useState<EField[]>(initial);
@@ -64,9 +81,15 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers, readOnly }: 
       window.removeEventListener("pointerup", up);
       setGhost(null);
       const r = overlay.current?.getBoundingClientRect();
-      if (!r || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) return;
+      if (!r) return;
+      // a plain click (no drag) drops the field in the middle of the visible part of the page
+      const click = Math.abs(ev.clientX - e.clientX) < 4 && Math.abs(ev.clientY - e.clientY) < 4;
+      const inside = ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+      if (!inside && !click) return;
       const t = TYPES.find((x) => x.type === type)!;
-      const px = (ev.clientX - r.left) / scale, pyTop = (ev.clientY - r.top) / scale;
+      const cx = click ? r.left + r.width / 2 : ev.clientX;
+      const cy = click ? Math.max(r.top, 0) + (Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0)) / 2 : ev.clientY;
+      const px = (cx - r.left) / scale, pyTop = (cy - r.top) / scale;
       const f = clamp({ id: newId(), type, signer, page, w: t.w, h: t.h, x: px - t.w / 2, y: ps.h - pyTop - t.h / 2, required: true, label: type === "signature" ? `${L("חתימת", "Signature ·")} ${signerLabel(signer)}` : `${typeLabel(type)} · ${signerLabel(signer)}` }, ps);
       setFields((fs) => [...fs, f]);
       setSel(f.id);
@@ -85,7 +108,7 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers, readOnly }: 
     const move = (ev: PointerEvent) => {
       const dx = (ev.clientX - sx) / scale, dy = (ev.clientY - sy) / scale;
       if (mode === "move") update(f.id, { x: o.x + dx, y: o.y - dy });
-      else { const h = Math.max(10, o.h + dy); update(f.id, { w: Math.max(16, o.w + dx), h, y: o.y + o.h - h }); }
+      else { const h = Math.max(10, o.h + dy); update(f.id, { w: Math.max(10, o.w + dx), h, y: o.y + o.h - h }); }
     };
     const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
     window.addEventListener("pointermove", move);
@@ -110,7 +133,7 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers, readOnly }: 
   });
 
   const byPage = useMemo(() => [...fields].sort((a, b) => a.page - b.page || b.y - a.y), [fields]);
-  const missingSig = signers.filter((s) => !fields.some((f) => f.signer === s.role && f.type === "signature"));
+  const missingSig = realSigners.filter((s) => !fields.some((f) => f.signer === s.role && f.type === "signature"));
 
   return (
     <div className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
@@ -125,14 +148,16 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers, readOnly }: 
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {TYPES.map((t) => (
+              {typesFor(signer).map((t) => (
                 <div key={t.type} data-palette={t.type} onPointerDown={startPaletteDrag(t.type)} style={{ touchAction: "none" }}
                   className={clsx("cursor-grab select-none rounded-lg border border-dashed px-2.5 py-2 text-[12.5px] active:cursor-grabbing", ROLE_TONE[signer])}>
                   ⠿ {locale === "en" ? t.en : t.he}
                 </div>
               ))}
             </div>
-            <p className="hint">{L("גרירת שדה מהרשימה ממקמת אותו על המסמך. הספק יראה רק את השדות שמסומנים עבורו.", "Drag a field onto the document. Each signer only fills the fields assigned to them.")}</p>
+            <p className="hint">{signer === "sender"
+              ? L("שדות שאתם ממלאים בעצמכם בעת השליחה (סכום, תיאור שירות…). הערך מוטבע במסמך לפני שהוא נשלח לחתימה.", "Fields you fill in yourself when sending (amount, scope…). The value is stamped on the document before it goes out.")
+              : L("בחרו מי ממלא, ואז גררו (או לחצו) סוג שדה אל המסמך. כל צד ממלא רק את השדות שהוקצו לו, בתורו.", "Choose who fills it, then drag (or click) a field type onto the document. Each party fills only its own fields, on its turn.")}</p>
           </div>
         )}
 
@@ -140,9 +165,10 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers, readOnly }: 
           <div className="card card-pad space-y-3" data-testid="inspector">
             <div className="flex items-center gap-2"><span className="flex-1 text-[13px] font-medium">{L("שדה נבחר", "Selected field")}</span>{!readOnly && <button type="button" className="btn btn-ghost btn-sm" onClick={() => remove(selected.id)}>{L("מחיקה", "Delete")}</button>}</div>
             <div className="grid grid-cols-2 gap-2">
-              <label className="block"><span className="lbl">{L("סוג", "Type")}</span><select className="sel" disabled={readOnly} value={selected.type} onChange={(e) => update(selected.id, { type: e.target.value as FieldType })}>{TYPES.map((t) => <option key={t.type} value={t.type}>{locale === "en" ? t.en : t.he}</option>)}</select></label>
-              <label className="block"><span className="lbl">{L("חותם", "Signer")}</span><select className="sel" disabled={readOnly} value={selected.signer} onChange={(e) => update(selected.id, { signer: e.target.value as Role })}>{signers.map((s) => <option key={s.role} value={s.role}>{s.label}</option>)}</select></label>
+              <label className="block"><span className="lbl">{L("סוג", "Type")}</span><select className="sel" disabled={readOnly} value={selected.type} onChange={(e) => update(selected.id, { type: e.target.value as FieldType })}>{typesFor(selected.signer).map((t) => <option key={t.type} value={t.type}>{locale === "en" ? t.en : t.he}</option>)}</select></label>
+              <label className="block"><span className="lbl">{L("מי ממלא", "Filled by")}</span><select className="sel" disabled={readOnly} value={selected.signer} onChange={(e) => { const r = e.target.value as Role; update(selected.id, { signer: r, ...(r === "sender" && !SENDER_TYPES.includes(selected.type) ? { type: "input" as FieldType } : {}) }); }}>{signers.map((s) => <option key={s.role} value={s.role}>{s.label}</option>)}</select></label>
             </div>
+            <div className="hint" data-testid="field-how">{locale === "en" ? HOW[selected.type][1] : HOW[selected.type][0]} · {selected.signer === "sender" ? L("לפני השליחה", "before sending") : L(`בתור של ${signerLabel(selected.signer)}`, `on ${signerLabel(selected.signer)}'s turn`)}</div>
             <label className="block"><span className="lbl">{L("תווית", "Label")}</span><input className="inp" disabled={readOnly} value={selected.label ?? ""} onChange={(e) => update(selected.id, { label: e.target.value })} /></label>
             {selected.type === "text" && <label className="block"><span className="lbl">{L("טקסט שיוטבע", "Text to stamp")}</span><input className="inp" disabled={readOnly} value={selected.text ?? ""} onChange={(e) => update(selected.id, { text: e.target.value })} /></label>}
             <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="chk" disabled={readOnly} checked={selected.required !== false} onChange={(e) => update(selected.id, { required: e.target.checked })} /> {L("שדה חובה", "Required")}</label>
@@ -199,7 +225,7 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers, readOnly }: 
                 {fields.filter((f) => f.page === page).map((f) => (
                   <div key={f.id} data-field={f.id} onPointerDown={startMove(f, "move")} style={{ left: f.x * scale, top: (ps.h - f.y - f.h) * scale, width: f.w * scale, height: f.h * scale, touchAction: "none" }}
                     className={clsx("absolute select-none overflow-hidden rounded-[3px] border text-[10.5px] leading-tight", ROLE_TONE[f.signer], readOnly ? "cursor-default" : "cursor-move", sel === f.id && "ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-transparent")}>
-                    <span className="block truncate px-1 pt-0.5 font-medium" dir="auto">{fieldText(f)}</span>
+                    <span className="block truncate px-1 pt-0.5 font-medium text-[#13233a]" dir="auto">{fieldText(f)}</span>
                     {!readOnly && sel === f.id && <span onPointerDown={startMove(f, "resize")} data-resize={f.id} className="absolute bottom-0 right-0 h-3 w-3 cursor-nwse-resize bg-[var(--accent)]" style={{ touchAction: "none" }} />}
                   </div>
                 ))}
@@ -218,6 +244,6 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers, readOnly }: 
 }
 
 function clamp(f: EField, ps: { w: number; h: number }): EField {
-  const w = Math.max(16, Math.min(ps.w, f.w)), h = Math.max(10, Math.min(ps.h, f.h));
+  const w = Math.max(10, Math.min(ps.w, f.w)), h = Math.max(10, Math.min(ps.h, f.h));
   return { ...f, w, h, x: Math.max(0, Math.min(ps.w - w, f.x)), y: Math.max(0, Math.min(ps.h - h, f.y)) };
 }

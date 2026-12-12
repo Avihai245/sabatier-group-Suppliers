@@ -11,7 +11,7 @@ import { notify } from "@/lib/notify";
 import { sendMail, appUrl, btn } from "@/lib/mail";
 import { saveUpload, fileFrom } from "@/lib/files";
 import { openException } from "@/lib/engine/requests";
-import { createContractFromTemplate } from "@/lib/contracts";
+import { createContractFromTemplate, prefillFields } from "@/lib/contracts";
 import { getI18n } from "@/i18n";
 import { SUPPLIER_TRANSITIONS, SUPPLIER_STATUS, CATEGORIES, DEPARTMENTS, DOC_TYPES, ENTITY_TYPES, label } from "@/lib/status";
 import { emailValid, phoneValid, israeliIdValid, bankCodeOf, bankNameOf } from "../_lib/form";
@@ -402,6 +402,7 @@ export async function sendContractAction(_: ActionResult, fd: FormData): Promise
     if (["archived", "blocked"].includes(s.status)) return { ok: false, error: L("לא ניתן לשלוח הסכם לספק חסום / בארכיון", "Can't send a contract to a blocked / archived supplier") };
     const tpl = await db.contractTemplate.findFirst({ where: { id: str(fd, "templateId"), organizationId: ctx.org.id } });
     if (!tpl) return { ok: false, fieldErrors: { templateId: L("יש לבחור תבנית", "Choose a template") }, error: L("יש לבחור תבנית הסכם", "Choose a contract template") };
+    if (prefillFields(tpl).some((f) => f.required !== false)) return { ok: false, error: L("לתבנית זו יש שדות שהשולח ממלא לפני השליחה — יש לשלוח ממסך החוזים", "This template has fields the sender fills in before sending — send it from the Contracts screen") };
     let res;
     try {
       res = await createContractFromTemplate({ orgId: ctx.org.id, supplierId: s.id, templateId: tpl.id, createdById: ctx.user.id, title: str(fd, "title") || tpl.name, value: str(fd, "value") || undefined, send: true });

@@ -1,32 +1,40 @@
 import Link from "next/link";
-import { requireUser, canView, canEdit } from "@/lib/auth";
+import { requireUser, canView, canEdit, can } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getI18n } from "@/i18n";
 import { date, daysBetween, ago } from "@/lib/format";
 import { CONTRACT_STATUS } from "@/lib/status";
 import { PageHeader, Card, Kpi, StatusPill, Empty, Tabs, ButtonLink, Pill, Denied, clsx } from "@/components/ui";
-import { refreshContractStatuses, templateFields, templateSigners, SIGNER_ROLES } from "@/lib/contracts";
+import { refreshContractStatuses, templateFields, templateSigners, prefillFields, SIGNER_ROLES, type SignerRole } from "@/lib/contracts";
 import { NewContractButton } from "./NewContract";
+import { Board } from "./Board";
+import { Tracking, TRACK_FILTERS } from "./Tracking";
 
 const STATUS_FILTERS = ["all", "pending", "active", "renew", "expired", "declined"] as const;
 
-export default async function ContractsPage({ searchParams }: { searchParams: Promise<{ tab?: string; status?: string; q?: string }> }) {
+export default async function ContractsPage({ searchParams }: { searchParams: Promise<{ tab?: string; status?: string; q?: string; d?: string; new?: string }> }) {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
   if (!canView(ctx, "contracts")) return <Denied screen={L("חוזים", "Contracts")} locale={locale} />;
   const sp = await searchParams;
-  const tab = sp.tab === "templates" ? "templates" : "list";
+  const tab = ["templates", "board", "tracking"].includes(sp.tab ?? "") ? sp.tab! : "list";
+  const track = (TRACK_FILTERS as readonly string[]).includes(sp.d ?? "") ? sp.d! : "all";
   const status = (STATUS_FILTERS as readonly string[]).includes(sp.status ?? "") ? sp.status! : "all";
   const q = (sp.q ?? "").trim();
   const O = ctx.org.id;
   const edit = canEdit(ctx, "contracts");
   await refreshContractStatuses(O);
 
-  const [contracts, templates, suppliers] = await Promise.all([
-    db.contract.findMany({ where: { organizationId: O }, include: { supplier: { select: { id: true, name: true, number: true } }, signatures: { select: { status: true, order: true } } }, orderBy: [{ createdAt: "desc" }] }),
+  const sigSelect = { id: true, name: true, email: true, signerRole: true, order: true, status: true, userId: true, sentAt: true, viewedAt: true, signedAt: true, remindedAt: true, reminders: true, emailStatus: true, emailError: true, declineReason: true } as const;
+  const [contracts, templates, suppliers, mails, without] = await Promise.all([
+    db.contract.findMany({ where: { organizationId: O }, select: { id: true, number: true, title: true, status: true, sentAt: true, createdAt: true, validFrom: true, validTo: true, value: true, templateId: true, supplierId: true, supplier: { select: { id: true, name: true, number: true } }, signatures: { select: sigSelect } }, orderBy: [{ createdAt: "desc" }] }),
     db.contractTemplate.findMany({ where: { organizationId: O }, orderBy: { code: "asc" } }),
     edit ? db.supplier.findMany({ where: { organizationId: O, status: { in: ["active", "signature", "review", "hold", "missing", "onboarding"] } }, select: { id: true, name: true, number: true, status: true }, orderBy: { name: "asc" } }) : Promise.resolve([]),
+    tab === "tracking" ? db.emailOutbox.findMany({ where: { organizationId: O, kind: "contract" }, select: { id: true, to: true, subject: true, status: true, error: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 100 }) : Promise.resolve([]),
+    tab === "tracking" ? db.supplier.findMany({ where: { organizationId: O, status: { in: ["active", "signature", "review", "hold", "missing", "onboarding"] }, contracts: { none: {} } }, select: { id: true, name: true, number: true, email: true, status: true }, orderBy: { name: "asc" } }) : Promise.resolve([]),
   ]);
+  const roleLabel = (r: string) => (locale === "en" ? SIGNER_ROLES[r as SignerRole]?.[1] : SIGNER_ROLES[r as SignerRole]?.[0]) ?? r;
+  const newFor = edit && sp.new && suppliers.some((s) => s.id === sp.new) ? sp.new : undefined;
   const tplName = (id: string | null) => { const t = templates.find((x) => x.id === id); return t ? (locale === "en" ? t.nameEn || t.name : t.name) : "—"; };
   const now = new Date();
   const in30 = new Date(Date.now() + 30 * 86400000);
@@ -44,7 +52,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
   });
   const usedBy = (id: string) => new Set(contracts.filter((c) => c.templateId === id).map((c) => c.supplierId)).size;
   const signerLine = (t: (typeof templates)[number]) => templateSigners(t).map((s) => s.label || (locale === "en" ? SIGNER_ROLES[s.role][1] : SIGNER_ROLES[s.role][0])).join(" → ") || "—";
-  const tplOpts = templates.map((t) => ({ id: t.id, label: locale === "en" ? t.nameEn || t.name : t.name, months: t.validityMonths, signers: signerLine(t) }));
+  const tplOpts = templates.map((t) => ({ id: t.id, label: locale === "en" ? t.nameEn || t.name : t.name, months: t.validityMonths, signers: signerLine(t), prefill: prefillFields(t).map((f) => ({ id: f.id, type: f.type, label: f.label || (f.type === "checkbox" ? L("תיבת סימון", "Checkbox") : L("טקסט", "Text")), required: f.required !== false })) }));
   const supOpts = suppliers.map((s) => ({ id: s.id, label: s.name, sub: s.number }));
 
   const statusLabel = (k: string) => k === "all" ? L("הכל", "All") : k === "pending" ? L("ממתינים לחתימה", "Awaiting signature") : (locale === "en" ? CONTRACT_STATUS[k].en : CONTRACT_STATUS[k].he);
@@ -59,7 +67,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
         actions={edit && (
           <>
             <ButtonLink href="/contracts/templates/new">{L("תבנית חדשה", "New template")}</ButtonLink>
-            {templates.length > 0 && <NewContractButton suppliers={supOpts} templates={tplOpts} />}
+            {templates.length > 0 && <NewContractButton key={newFor ?? "new"} suppliers={supOpts} templates={tplOpts} defaultSupplier={newFor} />}
           </>
         )}
       />
@@ -71,7 +79,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
         <Kpi label={L("פגי תוקף", "Expired")} value={expired.length} tone={expired.length ? "bad" : undefined} sub={L("חוסם דרישות חדשות", "Blocks new requests")} href="/contracts?status=expired" />
       </div>
 
-      <Tabs base="/contracts" current={tab} tabs={[{ key: "list", label: L("חוזים", "Contracts"), count: contracts.length }, { key: "templates", label: L("תבניות ושדות חתימה", "Templates & signature fields"), count: templates.length }]} />
+      <Tabs base="/contracts" current={tab} tabs={[{ key: "list", label: L("חוזים", "Contracts"), count: contracts.length }, { key: "board", label: L("לוח מעקב חתימות", "Signature board"), count: pending.length }, { key: "tracking", label: L("נמענים ומיילים", "Recipients & emails") }, { key: "templates", label: L("תבניות ושדות חתימה", "Templates & signature fields"), count: templates.length }]} />
 
       {tab === "list" ? (
         <>
@@ -137,6 +145,10 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
             )}
           </div>
         </>
+      ) : tab === "board" ? (
+        <Board contracts={contracts} L={L} locale={locale} edit={edit} userId={ctx.user.id} canSign={can(ctx, "sign")} />
+      ) : tab === "tracking" ? (
+        <Tracking contracts={contracts} mails={mails} without={without} filter={track} q={q} L={L} locale={locale} edit={edit} roleLabel={roleLabel} />
       ) : (
         templates.length === 0 ? (
           <Card><Empty title={L("אין תבניות חוזה", "No contract templates")} body={L("העלו PDF או כתבו נוסח — ואז גררו עליו שדות חתימה.", "Upload a PDF or write the text — then drag signature fields onto it.")} action={edit ? <ButtonLink href="/contracts/templates/new" variant="primary">{L("תבנית חדשה", "New template")}</ButtonLink> : undefined} /></Card>

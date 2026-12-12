@@ -1,20 +1,26 @@
 "use client";
-import { useMemo, useState } from "react";
-import { ActionForm, ModalButton, SubmitButton } from "@/components/ui/client";
+import { useCallback, useMemo, useState } from "react";
+import { ActionForm, Modal, SubmitButton } from "@/components/ui/client";
 import { useI18n } from "@/i18n/client";
 import { createContract } from "./actions";
 
 type Opt = { id: string; label: string; sub?: string };
-type Tpl = Opt & { months: number; signers: string };
+type Tpl = Opt & { months: number; signers: string; prefill?: { id: string; type: string; label: string; required: boolean }[] };
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 export function NewContractButton({ suppliers, templates, defaultSupplier, variant = "primary" }: { suppliers: Opt[]; templates: Tpl[]; defaultSupplier?: string; variant?: "primary" | "secondary" }) {
   const { L } = useI18n();
+  // opened directly (e.g. "send contract" next to a supplier that has none) when a default supplier is passed
+  const [open, setOpen] = useState(!!defaultSupplier);
+  const close = useCallback(() => setOpen(false), []);
   return (
-    <ModalButton label={L("חוזה חדש", "New contract")} title={L("חוזה חדש לחתימה", "New contract for signature")} variant={variant} wide>
-      {(close) => <NewContractForm suppliers={suppliers} templates={templates} defaultSupplier={defaultSupplier} onDone={close} />}
-    </ModalButton>
+    <>
+      <button type="button" className={`btn${variant === "primary" ? " btn-primary" : ""}`} onClick={() => setOpen(true)}>{L("חוזה חדש", "New contract")}</button>
+      <Modal open={open} onClose={close} title={L("חוזה חדש לחתימה", "New contract for signature")} wide>
+        <NewContractForm suppliers={suppliers} templates={templates} defaultSupplier={defaultSupplier} onDone={close} />
+      </Modal>
+    </>
   );
 }
 
@@ -68,6 +74,18 @@ function NewContractForm({ suppliers, templates, defaultSupplier, onDone }: { su
               <input name="value" className="inp" placeholder={L("לדוגמה ₪12,000 לחודש", "e.g. ₪12,000 / month")} maxLength={80} />
             </label>
           </div>
+          {tpl?.prefill && tpl.prefill.length > 0 && (
+            <fieldset className="space-y-3 rounded-lg border border-line p-3" data-testid="prefill">
+              <legend className="px-1 text-[12.5px] text-ink-2">{L("שדות שאתם ממלאים לפני השליחה · יוטבעו במסמך", "Fields you fill in before sending · stamped on the document")}</legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {tpl.prefill.map((f) => f.type === "checkbox" ? (
+                  <label key={f.id} className="flex items-center gap-2 text-[13.5px]"><input type="checkbox" name={`pf_${f.id}`} value="1" className="chk" required={f.required} /> {f.label}{f.required ? " *" : ""}</label>
+                ) : (
+                  <label key={f.id} className="block"><span className="lbl">{f.label}{f.required ? " *" : ""}</span><input name={`pf_${f.id}`} className="inp" maxLength={300} required={f.required} dir="auto" /></label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           <p className="hint">{L("המסמך יופק מהתבנית עם פרטי הספק, יישמר עם hash ויישלח לחותם הראשון עם קישור אישי ואימות בקוד חד־פעמי.", "The document is generated from the template with the supplier's details, hashed, and sent to the first signer with a personal link and one-time code verification.")}</p>
           <div className="flex justify-end gap-2 border-t border-line pt-3">
             <button type="button" className="btn btn-ghost" onClick={onDone}>{L("ביטול", "Cancel")}</button>

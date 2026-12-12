@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { getI18n } from "@/i18n";
 import { dateTime, date } from "@/lib/format";
-import { signatureByToken, signBlocker, currentSigner, SIGNER_ROLES, type SignerRole } from "@/lib/contracts";
+import { signatureByToken, signBlocker, currentSigner, signerFields, markViewed, SIGNER_ROLES, type SignerRole } from "@/lib/contracts";
+import { db } from "@/lib/db";
+import { clientIp } from "@/lib/auth";
 import { isSignVerified, maskEmail } from "@/lib/signing";
 import { SignFlow, LangSwitch } from "./SignFlow";
 
@@ -58,7 +60,13 @@ export default async function SignPage({ params }: { params: Promise<{ token: st
   } else if (block === "closed") {
     body = <State tone="info" title={L("המסמך אינו פתוח לחתימה", "This document is not open for signing")} body={L("פנו לשולח לקבלת עותק עדכני.", "Contact the sender for an up-to-date copy.")} />;
   } else {
-    body = <SignFlow token={token} mode="sign" verified={verified} signerName={sig.typedName || sig.name} maskedEmail={maskEmail(sig.email)} finalHash="" signedAt="" roleLabel={roleLabel(sig.signerRole)} orgName={orgName} />;
+    let fields: ReturnType<typeof signerFields> = [];
+    if (verified) {
+      const tpl = c.templateId ? await db.contractTemplate.findFirst({ where: { id: c.templateId, organizationId: c.organizationId }, select: { fields: true } }) : null;
+      fields = signerFields(c, tpl, sig.signerRole);
+      await markViewed(sig, await clientIp());
+    }
+    body = <SignFlow token={token} mode="sign" verified={verified} fields={fields} signerName={sig.typedName || sig.name} maskedEmail={maskEmail(sig.email)} finalHash="" signedAt="" roleLabel={roleLabel(sig.signerRole)} orgName={orgName} />;
   }
 
   return (

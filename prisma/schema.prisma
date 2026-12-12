@@ -297,7 +297,7 @@ model ContractTemplate {
   body           String? // template text (used to generate a PDF when no base PDF uploaded)
   basePdfPath    String?
   pageCount      Int      @default(1)
-  fields         String   @default("[]") // JSON [{id,type:signature|name|date|legalId|text,signer,page,x,y,w,h,required}]
+  fields         String   @default("[]") // JSON [{id,type:signature|name|date|legalId|text|input|checkbox,signer:supplier|company|third|sender,page,x,y,w,h,required}]
   signers        String   @default("[]") // JSON [{role:"supplier"|"company", label, order}]
   validityMonths Int      @default(12)
   autoRenew      Boolean  @default(false)
@@ -321,6 +321,8 @@ model Contract {
   finalPdfPath String?
   sha256       String?
   sentAt       DateTime?
+  fields       String    @default("[]") // JSON snapshot of the template fields at creation (a later template edit never moves a sent contract)
+  fieldValues  String    @default("{}") // JSON {fieldId: value} — fields the sender filled in before sending
   createdById  String?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -349,6 +351,13 @@ model Signature {
   docHash     String? // sha256 of the document version that was signed
   otpVerified Boolean   @default(false)
   declineReason String?
+  fieldValues String    @default("{}") // JSON {fieldId: value} — what this signer typed / ticked in their own fields
+  sentAt      DateTime? // last time the signing request was emailed to this signer
+  emailStatus String? // sent | logged (outbox, no SMTP) | failed | none (no address)
+  emailError  String?
+  viewedAt    DateTime? // first time the signer opened the document (after identity verification)
+  remindedAt  DateTime?
+  reminders   Int       @default(0)
   createdAt   DateTime  @default(now())
   @@index([contractId])
   @@index([userId, status])

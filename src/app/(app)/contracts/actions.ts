@@ -31,7 +31,7 @@ export async function createContract(_: ActionResult, fd: FormData): Promise<Act
     if (!sup) return { ok: false, error: L("ספק לא נמצא", "Supplier not found") };
     if (["archived", "blocked", "inactive"].includes(sup.status)) return { ok: false, error: L("לא ניתן לשלוח חוזה לספק לא פעיל או חסום", "Cannot send a contract to an inactive or blocked supplier") };
 
-    const { contractId } = await createContractFromTemplate({ orgId: ctx.org.id, supplierId, templateId, createdById: ctx.user.id, title: str(fd, "title"), value: str(fd, "value"), send: false });
+    const { contractId } = await createContractFromTemplate({ orgId: ctx.org.id, supplierId, templateId, createdById: ctx.user.id, title: str(fd, "title"), value: str(fd, "value"), send: false, prefill: Object.fromEntries([...fd.entries()].filter(([k]) => k.startsWith("pf_")).map(([k, v]) => [k.slice(3), String(v)])) });
     if (from || to) {
       const c = await db.contract.findUniqueOrThrow({ where: { id: contractId } });
       await db.contract.update({ where: { id: contractId }, data: { validFrom: from ?? c.validFrom, validTo: to ?? c.validTo } });
@@ -79,7 +79,7 @@ export async function renew(_: ActionResult, fd: FormData): Promise<ActionResult
     if (!c.templateId) return { ok: false, error: L("לחוזה אין תבנית", "Contract has no template") };
     const from = dateOrNull(fd, "validFrom"), to = dateOrNull(fd, "validTo");
     if (!from || !to || to <= from) return { ok: false, error: L("יש להזין תוקף חדש תקין", "Enter a valid new validity period"), fieldErrors: { validTo: L("תאריך סיום אחרי תחילה", "End after start") } };
-    const { contractId } = await createContractFromTemplate({ orgId: ctx.org.id, supplierId: c.supplierId, templateId: c.templateId, createdById: ctx.user.id, title: str(fd, "title") || c.title, value: str(fd, "value") || c.value || undefined, send: false });
+    const { contractId } = await createContractFromTemplate({ orgId: ctx.org.id, supplierId: c.supplierId, templateId: c.templateId, createdById: ctx.user.id, title: str(fd, "title") || c.title, value: str(fd, "value") || c.value || undefined, send: false, prefill: JSON.parse(c.fieldValues || "{}") });
     await db.contract.update({ where: { id: contractId }, data: { validFrom: from, validTo: to } });
     await regenerateSourcePdf(contractId);
     await sendContract(contractId);
@@ -125,7 +125,7 @@ export async function signInternal(_: ActionResult, fd: FormData): Promise<Actio
       await audit(ctx, { action: "contract.reassigned", entityType: "Contract", entityId: c.id, entityLabel: c.number, before: { signer: cur.name }, after: { signer: ctx.user.name } });
     }
     const h = await headers();
-    const r = await applySignature(cur.token, { imageData: str(fd, "imageData"), typedName: str(fd, "typedName"), ip: await clientIp(), userAgent: h.get("user-agent") ?? "", otpVerified: false });
-    return { ok: true, message: r.completed ? L(`${c.number} נחתם במלואו · העותק החתום נשלח לצדדים`, `${c.number} fully signed · signed copy sent`) : L("נחתם · נשלח לחותם הבא", "Signed · sent to the next signer") };
+    const r = await applySignature(cur.token, { imageData: str(fd, "imageData"), typedName: str(fd, "typedName"), ip: await clientIp(), userAgent: h.get("user-agent") ?? "", otpVerified: false, values: (() => { try { const v = JSON.parse(str(fd, "values") || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } })() });
+    return { ok: true, redirect: `/contracts/${c.id}`, message: r.completed ? L(`${c.number} נחתם במלואו · העותק החתום נשלח לצדדים`, `${c.number} fully signed · signed copy sent`) : L("נחתם · נשלח לחותם הבא", "Signed · sent to the next signer") };
   });
 }

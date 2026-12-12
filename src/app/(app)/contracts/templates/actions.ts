@@ -7,7 +7,7 @@ import { getI18n } from "@/i18n";
 import { run, str, numv, bool, type ActionResult } from "@/lib/action";
 import { saveUpload, fileFrom } from "@/lib/files";
 import { nextNumber } from "@/lib/numbering";
-import { FIELD_TYPES, SIGNER_ROLES, templatePreviewPdf, type TemplateField, type TemplateSigner, type FieldType, type SignerRole } from "@/lib/contracts";
+import { FIELD_TYPES, SIGNER_ROLES, SENDER_TYPES, templatePreviewPdf, type TemplateField, type TemplateSigner, type FieldType, type SignerRole, type FieldParty } from "@/lib/contracts";
 
 function parseSigners(raw: string): TemplateSigner[] {
   let arr: unknown;
@@ -115,7 +115,7 @@ export async function updateTemplate(_: ActionResult, fd: FormData): Promise<Act
     }
     // fields of signers that were removed are dropped
     const roles = new Set(f.signers.map((s) => s.role));
-    const fields = (JSON.parse(t.fields || "[]") as TemplateField[]).filter((x) => roles.has(x.signer) && x.page < ((data.pageCount as number) ?? t.pageCount));
+    const fields = (JSON.parse(t.fields || "[]") as TemplateField[]).filter((x) => (x.signer === "sender" || roles.has(x.signer as SignerRole)) && x.page < ((data.pageCount as number) ?? t.pageCount));
     data.fields = JSON.stringify(fields);
     const before = { name: t.name, note: t.note, validityMonths: t.validityMonths, signers: t.signers };
     const nt = await db.contractTemplate.update({ where: { id: t.id }, data });
@@ -139,14 +139,16 @@ export async function saveFields(_: ActionResult, fd: FormData): Promise<ActionR
     if (!Array.isArray(raw) || raw.length > 80) return { ok: false, error: "bad fields" };
     const pageSizes = JSON.parse(str(fd, "pageSizes") || "[]") as { w: number; h: number }[];
     const roles = new Set((JSON.parse(t.signers || "[]") as TemplateSigner[]).map((s) => s.role));
+    const parties = new Set<FieldParty>([...roles, "sender"]);
     const out: TemplateField[] = [];
     const missing: string[] = [];
     for (const [i, x] of (raw as Record<string, unknown>[]).entries()) {
-      const type = String(x.type) as FieldType, signer = String(x.signer) as SignerRole;
-      if (!(type in FIELD_TYPES) || !roles.has(signer)) continue;
+      const type = String(x.type) as FieldType, signer = String(x.signer) as FieldParty;
+      if (!(type in FIELD_TYPES) || !parties.has(signer)) continue;
+      if (signer === "sender" && !SENDER_TYPES.includes(type)) continue;
       const page = Math.max(0, Math.min(t.pageCount - 1, Math.round(Number(x.page) || 0)));
       const ps = pageSizes[page] ?? { w: 595.28, h: 841.89 };
-      const w = Math.max(16, Math.min(ps.w, Number(x.w) || 0)), h = Math.max(10, Math.min(ps.h, Number(x.h) || 0));
+      const w = Math.max(10, Math.min(ps.w, Number(x.w) || 0)), h = Math.max(10, Math.min(ps.h, Number(x.h) || 0));
       const xx = Math.max(0, Math.min(ps.w - w, Number(x.x) || 0)), yy = Math.max(0, Math.min(ps.h - h, Number(x.y) || 0));
       out.push({ id: String(x.id || `f${i + 1}`).slice(0, 20), type, signer, page, x: +xx.toFixed(2), y: +yy.toFixed(2), w: +w.toFixed(2), h: +h.toFixed(2), required: x.required !== false, label: String(x.label ?? "").slice(0, 60) || undefined, text: type === "text" ? String(x.text ?? "").slice(0, 120) : undefined });
     }

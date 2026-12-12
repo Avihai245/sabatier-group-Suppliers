@@ -26,6 +26,7 @@ const MAP: Record<string, [string, string]> = {
   "contract.resent": ["שלח/ה חוזה מחדש לחתימה", "resent a contract for signature"],
   "contract.renewed": ["חידש/ה חוזה", "renewed a contract"],
   "contract.cancelled": ["ביטל/ה חוזה", "cancelled a contract"],
+  "contract.viewed": ["פתח/ה את המסמך לחתימה", "opened the document to sign"],
   "contract.otp": ["אימות זהות לחתימה", "verified identity for signing"],
   "contract.reassigned": ["העביר/ה חתימה לחותם אחר", "reassigned a signer"],
   "template.created": ["יצר/ה תבנית חוזה", "created a contract template"],

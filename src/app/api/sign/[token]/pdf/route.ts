@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { signatureByToken, ensureContractPdf } from "@/lib/contracts";
+import { signatureByToken, progressPdf } from "@/lib/contracts";
 import { isSignVerified } from "@/lib/signing";
 import { readStored } from "@/lib/files";
 
@@ -14,8 +14,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
   const completed = !!c.finalPdfPath && ["active", "renew", "expired"].includes(c.status);
   const pending = sig.status === "pending" && ["pending_supplier", "pending_company"].includes(c.status);
   if (!completed && !pending) return new NextResponse("not available", { status: 403 });
-  const rel = completed ? c.finalPdfPath! : await ensureContractPdf(c.id);
-  const buf = await readStored(rel);
+  // pending: the source document + whatever earlier signers already filled in and signed
+  const buf = completed ? await readStored(c.finalPdfPath!) : await progressPdf(c.id);
   const dl = new URL(req.url).searchParams.has("download");
   const fname = `${c.number}${completed ? "-signed" : ""}.pdf`;
   return new NextResponse(new Uint8Array(buf), {

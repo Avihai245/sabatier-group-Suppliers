@@ -19,12 +19,22 @@ import { emitWebhook } from "./webhooks";
 import { ROLE_DEFAULTS, type Role } from "./perms";
 import type { Contract, ContractTemplate, Organization, Signature, Supplier, User } from "@prisma/client";
 
-export type SignInput = { imageData: string; typedName: string; ip: string; userAgent: string; otpVerified: boolean };
+export type SignInput = {
+  imageData: string; typedName: string; ip: string; userAgent: string; otpVerified: boolean;
+  /** What the signer typed / ticked in their own fields ({fieldId: value}). */
+  values?: Record<string, string>;
+  /** Legacy in-form signature (supplier onboarding wizard) has no document overlay to fill fields on. */
+  skipFieldCheck?: boolean;
+};
 
 // ───────────────────────── types & labels ─────────────────────────
-export type FieldType = "signature" | "name" | "date" | "legalId" | "text";
+// A field is a rectangle on a page + what it holds (type) + who fills it (signer):
+//   supplier / company / third — that party fills it while signing (their turn in the signing order);
+//   sender — filled in by whoever sends the contract, before it goes out (stamped into the document that gets signed).
+export type FieldType = "signature" | "name" | "date" | "legalId" | "text" | "input" | "checkbox";
 export type SignerRole = "supplier" | "company" | "third";
-export type TemplateField = { id: string; type: FieldType; signer: SignerRole; page: number; x: number; y: number; w: number; h: number; required?: boolean; label?: string; text?: string };
+export type FieldParty = SignerRole | "sender";
+export type TemplateField = { id: string; type: FieldType; signer: FieldParty; page: number; x: number; y: number; w: number; h: number; required?: boolean; label?: string; text?: string };
 export type TemplateSigner = { role: SignerRole; label?: string; order: number };
 
 export const FIELD_TYPES: Record<FieldType, [string, string]> = {
@@ -32,8 +42,15 @@ export const FIELD_TYPES: Record<FieldType, [string, string]> = {
   name: ["שם מלא", "Full name"],
   date: ["תאריך", "Date"],
   legalId: ["ח.פ / ע.מ", "Company ID"],
-  text: ["טקסט", "Text"],
+  text: ["טקסט קבוע", "Fixed text"],
+  input: ["טקסט למילוי", "Text to fill in"],
+  checkbox: ["תיבת סימון", "Checkbox"],
 };
+/** Types the sender can pre-fill (a sender never signs through a field). */
+export const SENDER_TYPES: FieldType[] = ["input", "checkbox", "date", "text"];
+/** Types whose value is typed / ticked by a person (everything else is derived automatically). */
+export const FILLABLE: FieldType[] = ["input", "checkbox"];
+export const MAX_FIELD_VALUE = 300;
 export const SIGNER_ROLES: Record<SignerRole, [string, string]> = {
   supplier: ["ספק", "Supplier"],
   company: ["החברה", "Company"],
@@ -41,6 +58,33 @@ export const SIGNER_ROLES: Record<SignerRole, [string, string]> = {
 };
 
 export const templateFields = (t: Pick<ContractTemplate, "fields">) => j<TemplateField[]>(t.fields, []);
+/** Fields of a contract: the snapshot taken when it was created (legacy contracts fall back to the live template). */
+export function contractFields(c: Pick<Contract, "fields">, tpl: Pick<ContractTemplate, "fields"> | null) {
+  const snap = j<TemplateField[]>(c.fields, []);
+  return snap.length ? snap : tpl ? templateFields(tpl) : [];
+}
+/** Fields the sender has to fill in before sending (for the "new contract" form). */
+export const prefillFields = (t: Pick<ContractTemplate, "fields">) => templateFields(t).filter((f) => f.signer === "sender" && FILLABLE.includes(f.type));
+const isChecked = (v: string | undefined) => v === "1" || v === "true" || v === "on";
+
+/** Validate + normalise the values a party entered for its own fillable fields. Throws on a missing required field. */
+export function cleanFieldValues(fields: TemplateField[], party: FieldParty, raw: Record<string, unknown> | undefined, opts: { enforce?: boolean } = {}) {
+  const out: Record<string, string> = {};
+  for (const f of fields) {
+    if (f.signer !== party || !FILLABLE.includes(f.type)) continue;
+    const v = raw?.[f.id];
+    if (f.type === "checkbox") {
+      const on = isChecked(typeof v === "string" ? v : v === true ? "1" : "");
+      if (on) out[f.id] = "1";
+      else if (opts.enforce !== false && f.required !== false) throw new Error(`יש לסמן את השדה: ${f.label || "תיבת סימון"} · Required checkbox: ${f.label || f.id}`);
+    } else {
+      const t = String(v ?? "").replace(/[\r\n\t]+/g, " ").trim().slice(0, MAX_FIELD_VALUE);
+      if (t) out[f.id] = t;
+      else if (opts.enforce !== false && f.required !== false) throw new Error(`יש למלא את השדה: ${f.label || "טקסט"} · Required field: ${f.label || f.id}`);
+    }
+  }
+  return out;
+}
 export const templateSigners = (t: Pick<ContractTemplate, "signers">) =>
   j<TemplateSigner[]>(t.signers, []).filter((s) => ["supplier", "company", "third"].includes(s.role)).sort((a, b) => a.order - b.order);
 
@@ -101,7 +145,7 @@ function renderData(c: Pick<Contract, "number" | "validFrom" | "validTo" | "valu
 }
 
 function fieldLabel(f: TemplateField) {
-  return f.label || `${FIELD_TYPES[f.type]?.[0] ?? f.type} · ${SIGNER_ROLES[f.signer]?.[0] ?? f.signer}`;
+  return f.label || `${FIELD_TYPES[f.type]?.[0] ?? f.type} · ${f.signer === "sender" ? "השולח" : SIGNER_ROLES[f.signer]?.[0] ?? f.signer}`;
 }
 
 /** Render the template body into an A4 PDF. Body text flows around the signature-field area of each page. */
@@ -178,9 +222,24 @@ async function storePdf(orgId: string, buf: Buffer, name: string, contract: Pick
 async function generateSourcePdf(contractId: string) {
   const c = await db.contract.findUniqueOrThrow({ where: { id: contractId }, include: { supplier: { include: { organization: true } } } });
   const tpl = c.templateId ? await db.contractTemplate.findFirst({ where: { id: c.templateId, organizationId: c.organizationId } }) : null;
+  const fields = contractFields(c, tpl);
   let buf: Buffer;
   if (tpl?.basePdfPath) buf = await readStored(tpl.basePdfPath);
-  else buf = await renderBodyPdf(tpl ?? { body: c.title, fields: "[]", name: c.title }, renderData(c, c.supplier, c.supplier.organization));
+  else buf = await renderBodyPdf(tpl ? { ...tpl, fields: JSON.stringify(fields) } : { body: c.title, fields: "[]", name: c.title }, renderData(c, c.supplier, c.supplier.organization));
+  // fields the sender filled in become part of the document every party reviews and signs (and of its hash)
+  const senderFields = fields.filter((f) => f.signer === "sender");
+  if (senderFields.length) {
+    const { doc, regular, bold } = await loadPdf(buf);
+    const pages = doc.getPages();
+    const values = j<Record<string, string>>(c.fieldValues, {});
+    for (const f of senderFields) {
+      const page = pages[Math.min(Math.max(0, f.page), pages.length - 1)];
+      if (!page) continue;
+      const value = f.type === "date" ? dmy(c.createdAt) : f.type === "text" ? (f.text || f.label || "") : values[f.id] ?? "";
+      drawFieldValue(page, f, value, { regular, bold }, !tpl?.basePdfPath);
+    }
+    buf = Buffer.from(await doc.save());
+  }
   const { saved } = await storePdf(c.organizationId, buf, `${c.number}.pdf`, c, "system");
   await db.contract.update({ where: { id: c.id }, data: { sourcePdfPath: saved.path } });
   return saved.path;
@@ -215,11 +274,19 @@ export async function emailSigner(sigId: string, opts: { reminder?: boolean } = 
   const c = s.contract, org = c.supplier.organization;
   const link = appUrl("/sign/" + s.token);
   const subj = `${opts.reminder ? "תזכורת: " : ""}חוזה לחתימה · ${c.title} · ${c.number}`;
+  let emailStatus = "none", emailError: string | null = null;
   if (s.email) {
-    await sendMail(org.id, s.email, subj,
+    const row = await sendMail(org.id, s.email, subj,
       `<p>שלום ${s.name},</p><p>${org.name} שלחה אליך את המסמך <b>${c.title}</b> (${c.number}) לחתימה דיגיטלית.</p><p>לפני החתימה נאמת את זהותך בקוד חד־פעמי שיישלח לכתובת זו.</p>${btn(link, "צפייה וחתימה · Review & sign")}<p style="font-size:12px;color:#8a96a3">Hello ${s.name}, ${org.nameEn || org.name} sent you “${c.title}” (${c.number}) to sign. You will verify your identity with a one-time code.</p>`,
       "contract");
+    const sent = await db.emailOutbox.findUnique({ where: { id: row.id }, select: { status: true, error: true } });
+    emailStatus = sent?.status === "queued" ? "sent" : sent?.status ?? "sent";
+    emailError = sent?.error ?? null;
   }
+  const now = new Date();
+  await db.signature.update({ where: { id: s.id }, data: opts.reminder
+    ? { remindedAt: now, reminders: { increment: 1 }, emailStatus, emailError }
+    : { sentAt: now, emailStatus, emailError } });
   if (s.userId) {
     await notify([s.userId], { kind: "contract", title: `${opts.reminder ? "תזכורת · " : ""}ממתין לחתימתך · ${c.number}`, titleEn: `${opts.reminder ? "Reminder · " : ""}Awaiting your signature · ${c.number}`, body: `${c.title} · ${c.supplier.name}`, link: `/contracts/${c.id}` });
   }
@@ -238,7 +305,7 @@ export async function sendContract(contractId: string) {
 
 /** Create a Contract (status pending_supplier) from a template for a supplier, generate its PDF, create Signature rows
  *  per template signer order, and (optionally) email the first signer a /sign/[token] link. Returns the contract id. */
-export async function createContractFromTemplate(o: { orgId: string; supplierId: string; templateId: string; createdById?: string | null; title?: string; value?: string; send?: boolean }): Promise<{ contractId: string; firstSignatureToken: string | null }> {
+export async function createContractFromTemplate(o: { orgId: string; supplierId: string; templateId: string; createdById?: string | null; title?: string; value?: string; send?: boolean; prefill?: Record<string, unknown> }): Promise<{ contractId: string; firstSignatureToken: string | null }> {
   const sup = await db.supplier.findFirst({ where: { id: o.supplierId, organizationId: o.orgId } });
   if (!sup) throw new Error("ספק לא נמצא · Supplier not found");
   const tpl = await db.contractTemplate.findFirst({ where: { id: o.templateId, organizationId: o.orgId } });
@@ -248,6 +315,9 @@ export async function createContractFromTemplate(o: { orgId: string; supplierId:
   const resolved = [];
   for (const s of signers) resolved.push({ ...s, ...(await resolveSigner(s.role, sup, o.orgId, o.createdById)) });
   if (resolved[0].role === "supplier" && !resolved[0].email) throw new Error("לספק אין כתובת אימייל — לא ניתן לשלוח לחתימה · Supplier has no email");
+  const fields = templateFields(tpl);
+  // required pre-fill fields are enforced when the caller collected them (contracts screen); automatic flows (onboarding) leave them blank
+  const senderValues = cleanFieldValues(fields, "sender", o.prefill, { enforce: o.prefill !== undefined });
 
   // numbers are per-org sequential; skip any number already taken (e.g. imported / seeded contracts)
   let number = await nextNumber(o.orgId, "CON");
@@ -257,6 +327,7 @@ export async function createContractFromTemplate(o: { orgId: string; supplierId:
     data: {
       organizationId: o.orgId, number, supplierId: sup.id, templateId: tpl.id, title: o.title?.trim() || tpl.name,
       status: statusFor(resolved[0].role), validFrom: from, validTo: addMonthsDate(from, tpl.validityMonths || 12), value: o.value?.trim() || null, createdById: o.createdById ?? null,
+      fields: JSON.stringify(fields), fieldValues: JSON.stringify(senderValues),
     },
   });
   const sigs = [];
@@ -279,6 +350,22 @@ export async function signatureByToken(tok: string) {
   if (!tok || tok.length < 10) return null;
   return db.signature.findUnique({ where: { token: tok }, include: { contract: { include: { signatures: true, supplier: { include: { organization: true } } } } } });
 }
+
+/** Record the first time a signer opened the document (after identity verification). */
+export async function markViewed(sig: Pick<Signature, "id" | "viewedAt" | "name" | "signerRole" | "userId"> & { contract: Pick<Contract, "id" | "organizationId" | "number"> }, ip?: string) {
+  if (sig.viewedAt) return;
+  const upd = await db.signature.updateMany({ where: { id: sig.id, viewedAt: null }, data: { viewedAt: new Date() } });
+  if (upd.count) await audit(null, { orgId: sig.contract.organizationId, actorId: sig.userId, actorName: sig.name, source: sig.userId ? "UI" : "portal", action: "contract.viewed", entityType: "Contract", entityId: sig.contract.id, entityLabel: sig.contract.number, after: { signer: sig.name, role: sig.signerRole, ip } });
+}
+
+/** The fields a signer fills on screen (their own), with the values that are derived automatically. */
+export function signerFields(c: Contract & { supplier: Supplier & { organization: Organization } }, tpl: Pick<ContractTemplate, "fields"> | null, role: string) {
+  return contractFields(c, tpl).filter((f) => f.signer === role).map((f) => ({
+    id: f.id, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required !== false, label: f.label || FIELD_TYPES[f.type]?.[0] || f.type,
+    auto: f.type === "legalId" ? (role === "supplier" ? c.supplier.legalId || "—" : c.supplier.organization.legalId || "—") : f.type === "text" ? (f.text || f.label || "") : "",
+  }));
+}
+export type SignerField = ReturnType<typeof signerFields>[number];
 
 /** Why a signature cannot be signed right now (null = it can). */
 export function signBlocker(s: Signature & { contract: Contract & { signatures: Signature[] } }) {
@@ -310,19 +397,21 @@ export async function applySignature(tok: string, s: SignInput): Promise<{ contr
   if (imageData.length > 1_500_000) throw new Error("קובץ החתימה גדול מדי · Signature image too large");
 
   const c = sig.contract;
+  const tpl = c.templateId ? await db.contractTemplate.findFirst({ where: { id: c.templateId, organizationId: c.organizationId } }) : null;
+  const values = cleanFieldValues(contractFields(c, tpl), sig.signerRole as SignerRole, s.values, { enforce: !s.skipFieldCheck });
   const srcPath = c.sourcePdfPath ?? (await generateSourcePdf(c.id));
   const docHash = sha256(await readStored(srcPath));
   const now = new Date();
   // Optimistic guard against double submission: only a pending row is updated.
   const upd = await db.signature.updateMany({
     where: { id: sig.id, status: "pending" },
-    data: { status: "signed", signedAt: now, imageData, typedName, ip: (s.ip || "").slice(0, 64), userAgent: (s.userAgent || "").slice(0, 300), otpVerified: !!s.otpVerified, docHash },
+    data: { status: "signed", signedAt: now, imageData, typedName, ip: (s.ip || "").slice(0, 64), userAgent: (s.userAgent || "").slice(0, 300), otpVerified: !!s.otpVerified, docHash, fieldValues: JSON.stringify(values), viewedAt: sig.viewedAt ?? now },
   });
   if (upd.count !== 1) throw new Error("החתימה כבר בוצעה · Already signed");
   await audit(null, {
     orgId: c.organizationId, actorId: sig.userId, actorName: typedName, source: sig.userId && !s.otpVerified ? "UI" : "portal",
     action: "contract.signed", entityType: "Contract", entityId: c.id, entityLabel: `${c.number} · ${c.supplier.name}`,
-    after: { signer: sig.name, role: sig.signerRole, ip: s.ip, otp: !!s.otpVerified, docHash },
+    after: { signer: sig.name, role: sig.signerRole, ip: s.ip, otp: !!s.otpVerified, docHash, fields: Object.keys(values).length },
   });
 
   const sigs = await db.signature.findMany({ where: { contractId: c.id } });
@@ -362,32 +451,60 @@ function fitText(text: string, font: PDFFont, maxW: number, maxSize: number) {
   return size;
 }
 
-async function stampFinal(c: Contract & { signatures: Signature[]; supplier: Supplier & { organization: Organization } }, tpl: ContractTemplate | null) {
-  const src = await readStored(c.sourcePdfPath!);
-  const srcHash = sha256(src);
-  const { doc, regular, bold } = await loadPdf(src);
+type Fonts = { regular: PDFFont; bold: PDFFont };
+
+/** Draw one field's content into its rectangle (text fitted to the box, RTL aware; a tick for checkboxes). */
+function drawFieldValue(page: PDFPage, f: TemplateField, value: string, { regular }: Fonts, generated: boolean) {
+  if (generated) {
+    // replace our dashed placeholder by a clean line
+    page.drawRectangle({ x: f.x - 1.2, y: f.y - 1.2, width: f.w + 2.4, height: f.h + 2.4, color: rgb(1, 1, 1) });
+    if (f.type !== "checkbox") page.drawLine({ start: { x: f.x, y: f.y }, end: { x: f.x + f.w, y: f.y }, thickness: 0.6, color: rgb(0.55, 0.6, 0.66) });
+  }
+  if (f.type === "checkbox") {
+    const sz = Math.max(6, Math.min(f.w, f.h) - 2), bx = f.x + (f.w - sz) / 2, by = f.y + (f.h - sz) / 2;
+    if (generated) page.drawRectangle({ x: bx, y: by, width: sz, height: sz, borderColor: rgb(0.45, 0.5, 0.56), borderWidth: 0.7 });
+    if (isChecked(value)) {
+      const t = Math.max(1, sz * 0.13);
+      page.drawLine({ start: { x: bx + sz * 0.2, y: by + sz * 0.52 }, end: { x: bx + sz * 0.42, y: by + sz * 0.26 }, thickness: t, color: rgb(...INK) });
+      page.drawLine({ start: { x: bx + sz * 0.42, y: by + sz * 0.26 }, end: { x: bx + sz * 0.82, y: by + sz * 0.78 }, thickness: t, color: rgb(...INK) });
+    }
+    return;
+  }
+  if (!value) return;
+  const t = visual(value);
+  const size = fitText(t, regular, f.w - 6, Math.min(12, f.h * 0.62));
+  const rtl = /[\u0590-\u05FF]/.test(value);
+  const w = regular.widthOfTextAtSize(t, size);
+  page.drawText(t, { x: rtl ? f.x + f.w - w - 3 : f.x + 3, y: f.y + (f.h - size) / 2 + 1, size, font: regular, color: rgb(...INK) });
+}
+
+type FullContract = Contract & { signatures: Signature[]; supplier: Supplier & { organization: Organization } };
+
+/** Stamp the fields of every signer who already signed (signature image, name, date, typed values) onto the pages. */
+async function stampSigned(doc: Awaited<ReturnType<typeof loadPdf>>["doc"], fonts: Fonts, c: FullContract, tpl: ContractTemplate | null) {
+  const { regular, bold } = fonts;
   const pages = doc.getPages();
-  const fields = tpl ? templateFields(tpl) : [];
+  const fields = contractFields(c, tpl);
   const generated = !tpl?.basePdfPath;
   const sigs = [...c.signatures].sort((a, b) => a.order - b.order);
   const byRole = (r: string) => sigs.find((s) => s.signerRole === r && s.status === "signed");
   const org = c.supplier.organization;
   const images = new Map<string, Awaited<ReturnType<typeof doc.embedPng>>>();
-  for (const s of sigs) if (s.imageData && PNG_RE.test(s.imageData)) {
+  for (const s of sigs) if (s.status === "signed" && s.imageData && PNG_RE.test(s.imageData)) {
     try { images.set(s.id, await doc.embedPng(Buffer.from(s.imageData.split(",")[1], "base64"))); } catch { /* skip broken image */ }
   }
 
   const captions: { page: (typeof pages)[number]; text: string; x: number; y: number }[] = [];
   for (const f of fields) {
+    if (f.signer === "sender") continue; // already part of the source document
     const s = byRole(f.signer);
     const page = pages[Math.min(Math.max(0, f.page), pages.length - 1)];
     if (!page || !s) continue;
-    if (generated) {
-      // replace our dashed placeholder by a clean signing line
-      page.drawRectangle({ x: f.x - 1.2, y: f.y - 1.2, width: f.w + 2.4, height: f.h + 2.4, color: rgb(1, 1, 1) });
-      page.drawLine({ start: { x: f.x, y: f.y }, end: { x: f.x + f.w, y: f.y }, thickness: 0.6, color: rgb(0.55, 0.6, 0.66) });
-    }
     if (f.type === "signature") {
+      if (generated) {
+        page.drawRectangle({ x: f.x - 1.2, y: f.y - 1.2, width: f.w + 2.4, height: f.h + 2.4, color: rgb(1, 1, 1) });
+        page.drawLine({ start: { x: f.x, y: f.y }, end: { x: f.x + f.w, y: f.y }, thickness: 0.6, color: rgb(0.55, 0.6, 0.66) });
+      }
       const img = images.get(s.id);
       if (img) {
         const sc = Math.min((f.w - 4) / img.width, (f.h - 4) / img.height);
@@ -402,18 +519,36 @@ async function stampFinal(c: Contract & { signatures: Signature[]; supplier: Sup
       captions.push({ page, text: `${dmyhm(s.signedAt)} · ${s.id.slice(-8)}`, x: f.x + 1, y: f.y - 7 });
       continue;
     }
+    const vals = j<Record<string, string>>(s.fieldValues, {});
     const value = f.type === "name" ? (s.typedName || s.name)
       : f.type === "date" ? dmy(s.signedAt)
       : f.type === "legalId" ? (f.signer === "supplier" ? c.supplier.legalId || "—" : org.legalId || "—")
+      : f.type === "input" || f.type === "checkbox" ? vals[f.id] ?? ""
       : (f.text || f.label || "");
-    if (!value) continue;
-    const t = visual(value);
-    const size = fitText(t, regular, f.w - 6, Math.min(12, f.h * 0.62));
-    const rtl = /[֐-׿]/.test(value);
-    const w = regular.widthOfTextAtSize(t, size);
-    page.drawText(t, { x: rtl ? f.x + f.w - w - 3 : f.x + 3, y: f.y + (f.h - size) / 2 + 1, size, font: regular, color: rgb(...INK) });
+    drawFieldValue(page, f, value, fonts, generated);
   }
   for (const k of captions) k.page.drawText(k.text, { x: k.x, y: k.y, size: 5.5, font: regular, color: rgb(...GRAY) });
+  return { images, sigs, pages, org };
+}
+
+/** The document as it stands right now: source + the fields of everyone who signed so far (no audit page).
+ *  This is what the next signer reviews; the hash every signer commits to is always the source document's. */
+export async function progressPdf(contractId: string): Promise<Buffer> {
+  const c = await db.contract.findUniqueOrThrow({ where: { id: contractId }, include: { signatures: true, supplier: { include: { organization: true } } } });
+  if (c.finalPdfPath) return readStored(c.finalPdfPath);
+  const src = await readStored(c.sourcePdfPath ?? (await generateSourcePdf(c.id)));
+  if (!c.signatures.some((s) => s.status === "signed")) return src;
+  const tpl = c.templateId ? await db.contractTemplate.findUnique({ where: { id: c.templateId } }) : null;
+  const { doc, regular, bold } = await loadPdf(src);
+  await stampSigned(doc, { regular, bold }, c, tpl);
+  return Buffer.from(await doc.save());
+}
+
+async function stampFinal(c: FullContract, tpl: ContractTemplate | null) {
+  const src = await readStored(c.sourcePdfPath!);
+  const srcHash = sha256(src);
+  const { doc, regular, bold } = await loadPdf(src);
+  const { images, sigs, pages, org } = await stampSigned(doc, { regular, bold }, c, tpl);
 
   // ── audit trail page(s) ──
   const [PW, PH] = A4, M = 50, W = PW - M * 2;
@@ -460,6 +595,9 @@ async function stampFinal(c: Contract & { signatures: Signature[]; supplier: Sup
     kv("User agent", s.userAgent || "—");
     kv("Verification / אימות", s.otpVerified ? `Email one-time code to ${s.email} / קוד חד־פעמי באימייל` : s.userId ? "Authenticated internal user session / משתמש מחובר למערכת" : "—");
     kv("Document hash / hash", s.docHash || "—");
+    kv("Opened / נפתח", s.viewedAt ? dmyhm(s.viewedAt) : "—");
+    const filled = Object.keys(j<Record<string, string>>(s.fieldValues, {})).length;
+    if (filled) kv("Fields filled / שדות שמולאו", String(filled));
     const img = images.get(s.id);
     if (img) {
       const sc = Math.min(120 / img.width, 40 / img.height);
@@ -505,7 +643,7 @@ export async function resendContract(contractId: string) {
   const c = await db.contract.findUniqueOrThrow({ where: { id: contractId }, include: { signatures: true } });
   if (c.status === "active" || c.status === "renew" || c.status === "expired") throw new Error("החוזה כבר נחתם · Contract already signed");
   for (const s of c.signatures.filter((x) => x.status !== "signed")) {
-    await db.signature.update({ where: { id: s.id }, data: { token: mkToken(24), status: "pending", declineReason: null } });
+    await db.signature.update({ where: { id: s.id }, data: { token: mkToken(24), status: "pending", declineReason: null, viewedAt: null, reminders: 0, remindedAt: null } });
   }
   await sendContract(contractId);
 }

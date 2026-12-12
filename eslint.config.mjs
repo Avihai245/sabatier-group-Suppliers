@@ -18,6 +18,10 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      ".claude/**",
+      "public/scrollcraft/**",
+      "scripts/**",
+      ".qa-out/**",
     ],
   },
 ];

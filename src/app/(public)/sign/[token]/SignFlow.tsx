@@ -1,8 +1,8 @@
 "use client";
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ActionForm, SubmitButton, ModalButton } from "@/components/ui/client";
-import { SignaturePad, type SignaturePadHandle } from "@/components/signature/SignaturePad";
+import { SignWorkspace, type WField } from "@/components/signature/SignWorkspace";
 import { PdfPages } from "@/components/signature/pdf-client";
 import { useI18n } from "@/i18n/client";
 import { setLang } from "@/app/actions/prefs";
@@ -19,7 +19,7 @@ export function LangSwitch() {
   );
 }
 
-type Props = { token: string; mode: "sign" | "completed"; verified: boolean; signerName: string; maskedEmail: string; finalHash: string; signedAt: string; roleLabel?: string; orgName?: string };
+type Props = { token: string; mode: "sign" | "completed"; verified: boolean; signerName: string; maskedEmail: string; finalHash: string; signedAt: string; roleLabel?: string; orgName?: string; fields?: WField[] };
 
 export function SignFlow(p: Props) {
   if (!p.verified) return <Identity {...p} />;
@@ -62,55 +62,16 @@ function Identity({ token, maskedEmail, mode }: Props) {
   );
 }
 
-function Sign({ token, signerName, roleLabel, orgName }: Props) {
+function Sign({ token, signerName, roleLabel, orgName, fields = [] }: Props) {
   const { L } = useI18n();
-  const pad = useRef<SignaturePadHandle>(null);
-  const [img, setImg] = useState("");
-  const [name, setName] = useState(signerName);
-  const [consent, setConsent] = useState(false);
-  const router = useRouter();
-  const pdf = `/api/sign/${token}/pdf`;
   return (
-    <div className="space-y-5">
-      <section className="card">
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-          <div className="flex-1 text-[14px] font-medium">{L("המסמך לחתימה", "Document to sign")}</div>
-          <a href={pdf} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm">{L("פתיחה בחלון חדש", "Open in new tab")}</a>
-          <a href={`${pdf}?download=1`} className="btn btn-sm">{L("הורדה", "Download")}</a>
-        </div>
-        <div className="max-h-[70vh] overflow-y-auto bg-fill/50 p-3 sm:p-4"><PdfPages url={pdf} maxWidth={760} /></div>
-      </section>
-
-      <ActionForm action={signDocument} onDone={() => router.refresh()}>
-        {(s) => (
-          <section className="card card-pad space-y-4">
-            <input type="hidden" name="token" value={token} />
-            <input type="hidden" name="imageData" value={img} />
-            <div>
-              <div className="text-[12px] text-ink-3">{L("שלב 2 מתוך 2", "Step 2 of 2")}</div>
-              <h2 className="mt-1 text-[18px]">{L("חתימה", "Sign")}{roleLabel ? ` · ${roleLabel}` : ""}</h2>
-            </div>
-            <SignaturePad ref={pad} onChange={(e) => setImg(e ? "" : pad.current?.toDataURL() ?? "")} />
-            <label className="block">
-              <span className="lbl">{L("שם מלא", "Full name")}</span>
-              <input name="typedName" className="inp" value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} autoComplete="name" />
-            </label>
-            <label className="flex items-start gap-2.5 text-[13.5px]">
-              <input type="checkbox" name="consent" value="1" className="chk mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-              <span>{L(`קראתי את המסמך ואני מסכים/ה לחתום עליו באופן אלקטרוני מול ${orgName ?? "החברה"}. חתימה זו מחייבת כחתימה בכתב יד.`, `I have read the document and agree to sign it electronically with ${orgName ?? "the company"}. This signature is binding like a handwritten one.`)}</span>
-            </label>
-            {s.fieldErrors?.consent && <div className="err">{s.fieldErrors.consent}</div>}
-            <p className="hint">{L("יתועדו: שם, זמן, כתובת IP, דפדפן, אימות האימייל ו־hash של המסמך.", "Recorded: name, time, IP address, browser, email verification and the document hash.")}</p>
-            <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:items-center">
-              <DeclineButton token={token} />
-              <div className="flex-1" />
-              <SubmitButton size="lg" disabled={!img || !consent || !name.trim()} className="w-full sm:w-auto">{L("חתימה על המסמך", "Sign the document")}</SubmitButton>
-            </div>
-            {(!img || !consent) && <div className="text-[12.5px] text-ink-3 sm:text-end">{!img ? L("נדרשת חתימה בתיבה", "Draw your signature in the box") : L("יש לאשר את ההצהרה", "Accept the statement")}</div>}
-          </section>
-        )}
-      </ActionForm>
-    </div>
+    <SignWorkspace
+      pdfUrl={`/api/sign/${token}/pdf`} fields={fields} signerName={signerName} action={signDocument} hidden={{ token }} maxWidth={760}
+      stepLabel={L("שלב 2 מתוך 2", "Step 2 of 2")} title={`${L("מילוי וחתימה", "Fill in & sign")}${roleLabel ? ` · ${roleLabel}` : ""}`}
+      consentText={L(`קראתי את המסמך ואני מסכים/ה לחתום עליו באופן אלקטרוני מול ${orgName ?? "החברה"}. חתימה זו מחייבת כחתימה בכתב יד.`, `I have read the document and agree to sign it electronically with ${orgName ?? "the company"}. This signature is binding like a handwritten one.`)}
+      recordedHint={L("יתועדו: שם, זמן, כתובת IP, דפדפן, אימות האימייל, השדות שמולאו ו־hash של המסמך.", "Recorded: name, time, IP address, browser, email verification, the fields you filled and the document hash.")}
+      submitLabel={L("חתימה על המסמך", "Sign the document")} secondary={<DeclineButton token={token} />}
+    />
   );
 }
 

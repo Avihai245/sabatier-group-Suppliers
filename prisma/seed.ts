@@ -228,7 +228,7 @@ async function main() {
     for (let i = 0; i < signers.length; i++) {
       const sg = signers[i];
       const done = i < signed;
-      await db.signature.create({ data: { contractId: c.id, signerRole: sg.role, order: i + 1, name: sg.name, email: sg.email, userId: (sg as { userId?: string }).userId, token: tok(), status: done ? "signed" : "pending", signedAt: done ? new Date(from.getTime() + i * day) : null, ip: done ? "84.229.11." + (10 + i) : null, typedName: done ? sg.name : null, otpVerified: done, docHash: done ? crypto.createHash("sha256").update(c.number).digest("hex") : null } });
+      await db.signature.create({ data: { contractId: c.id, signerRole: sg.role, order: i + 1, name: sg.name, email: sg.email, userId: (sg as { userId?: string }).userId, token: tok(), status: done ? "signed" : "pending", ...(done || i === signed ? { sentAt: status.startsWith("pending") ? daysAgo(status === "pending_company" && i > 0 ? 3 : status === "pending_company" ? 4 : 1) : new Date(from.getTime() + i * day), emailStatus: "sent" } : {}), ...(done ? { viewedAt: new Date(from.getTime() + i * day) } : {}), signedAt: done ? new Date(from.getTime() + i * day) : null, ip: done ? "84.229.11." + (10 + i) : null, typedName: done ? sg.name : null, otpVerified: done, docHash: done ? crypto.createHash("sha256").update(c.number).digest("hex") : null } });
     }
   }
 

@@ -9,7 +9,7 @@ import { auditLabel } from "@/lib/auditLabels";
 import { PageHeader, Card, StatusPill, KV, Notice, Denied, ButtonLink, Pill, clsx } from "@/components/ui";
 import { contractDocs, currentSigner, ensureContractPdf, SIGNER_ROLES, type SignerRole } from "@/lib/contracts";
 import { PdfPages } from "@/components/signature/pdf-client";
-import { SignAsCompany, RemindButton, ResendButton, RenewButton, CancelButton } from "./ContractActions";
+import { RemindButton, ResendButton, RenewButton, CancelButton } from "./ContractActions";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -38,7 +38,6 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
   const doc = docs.final ?? docs.source;
   const signed = c.signatures.filter((s) => s.status === "signed").length;
   const roleLabel = (r: string) => (locale === "en" ? SIGNER_ROLES[r as SignerRole]?.[1] : SIGNER_ROLES[r as SignerRole]?.[0]) ?? r;
-  const sourceHash = docs.source?.sha256 ?? "";
   const defaultRenewFrom = c.validTo && c.validTo > new Date() ? c.validTo : new Date();
   const renewTo = new Date(defaultRenewFrom); renewTo.setMonth(renewTo.getMonth() + (tpl?.validityMonths ?? 12));
 
@@ -55,7 +54,7 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
         subtitle={<span className="inline-flex flex-wrap items-center gap-2"><StatusPill map={CONTRACT_STATUS} value={c.status} locale={locale} /><Link href={`/suppliers/${c.supplier.id}`} className="hover:text-accent">{c.supplier.name}</Link><span className="text-ink-3">· {locale === "en" ? tpl?.nameEn || tpl?.name : tpl?.name}</span></span>}
         actions={
           <>
-            {signable && <SignAsCompany contractId={c.id} name={ctx.user.name} label={cur!.signerRole === "third" ? L("חתימה כיועץ משפטי", "Sign as legal counsel") : L("חתימה בשם החברה", "Sign as company")} docHashShort={sourceHash ? `${sourceHash.slice(0, 6)}…${sourceHash.slice(-4)}` : ""} />}
+            {signable && <ButtonLink href={`/contracts/${c.id}/sign`} variant="primary">{cur!.signerRole === "third" ? L("חתימה כיועץ משפטי", "Sign as legal counsel") : L("מילוי וחתימה בשם החברה", "Fill in & sign as company")}</ButtonLink>}
             {edit && pendingState && <RemindButton contractId={c.id} label={cur?.signerRole === "supplier" ? L("שליחת תזכורת לספק", "Remind supplier") : L("שליחת תזכורת לחותם", "Remind signer")} />}
             {edit && (pendingState || c.status === "declined") && <ResendButton contractId={c.id} label={L("שליחת חוזה מחדש לחתימה", "Resend for signature")} confirm={L("לשלוח קישורים חדשים? הקישורים הקודמים יבוטלו.", "Send new links? Previous links will stop working.")} />}
             {edit && ["active", "renew", "expired"].includes(c.status) && tpl && <RenewButton contractId={c.id} title={c.title} value={c.value ?? ""} from={iso(defaultRenewFrom)} to={iso(renewTo)} />}
@@ -83,7 +82,7 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
           pad={false}
         >
           {doc ? (
-            <div className="max-h-[82vh] overflow-y-auto bg-fill/50 p-4"><PdfPages url={`/api/files/${doc.id}`} maxWidth={820} /></div>
+            <div className="max-h-[82vh] overflow-y-auto bg-fill/50 p-4"><PdfPages url={docs.final ? `/api/files/${doc.id}` : `/api/contracts/${c.id}/pdf?v=${signed}`} maxWidth={820} /></div>
           ) : <div className="p-6 text-ink-3">{L("אין מסמך", "No document")}</div>}
         </Card>
 
@@ -115,6 +114,13 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{s.name}</span><Pill>{roleLabel(s.signerRole)}</Pill>{isCur && <Pill tone="warn" shape="hollow">{L("תורו לחתום", "Current")}</Pill>}</div>
                       <div className="text-[12.5px] text-ink-3"><span className="ltr">{s.email || "—"}</span> · {state}</div>
+                      {s.status !== "signed" && (s.sentAt || s.viewedAt || s.reminders > 0 || s.emailStatus === "failed") && (
+                        <div className="mt-1 flex flex-wrap gap-x-2 text-[12px] text-ink-3" data-testid="sig-tracking">
+                          {s.emailStatus === "failed" ? <span className="text-bad-ink">{L("שליחת המייל נכשלה", "Email failed")}</span> : s.sentAt && <span>{L("נשלח", "Sent")} <span className="num">{dateTime(s.sentAt)}</span></span>}
+                          <span>· {s.viewedAt ? <>{L("נפתח", "Opened")} <span className="num">{dateTime(s.viewedAt)}</span></> : L("טרם נפתח", "Not opened yet")}</span>
+                          {s.reminders > 0 && <span>· {L(`${s.reminders} תזכורות`, `${s.reminders} reminders`)}</span>}
+                        </div>
+                      )}
                       {s.status === "signed" && (
                         <div className="mt-1 text-[12px] text-ink-3">
                           IP <span className="ltr num">{s.ip || "—"}</span> · {s.otpVerified ? L("אימות קוד באימייל", "Email code verified") : s.userId ? L("משתמש מחובר", "Signed-in user") : "—"}

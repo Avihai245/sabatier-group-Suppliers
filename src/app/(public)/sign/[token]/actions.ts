@@ -14,6 +14,7 @@ async function load(token: string) {
   if (!sig) throw new Error("קישור חתימה לא תקין · Invalid signing link");
   return sig;
 }
+const jsonObj = (raw: string): Record<string, string> => { try { const v = JSON.parse(raw || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
 const completedOf = (c: { finalPdfPath: string | null; status: string }) => !!c.finalPdfPath && ["active", "renew", "expired"].includes(c.status);
 
 export async function requestCode(_: ActionResult, fd: FormData): Promise<ActionResult> {
@@ -52,7 +53,7 @@ export async function signDocument(_: ActionResult, fd: FormData): Promise<Actio
     if (!(await isSignVerified(sig))) return { ok: false, error: L("פג תוקף האימות — יש לאמת שוב את הזהות", "Verification expired — please verify again") };
     if (!str(fd, "consent")) return { ok: false, error: L("יש לאשר את הצהרת החתימה", "Please accept the signing statement"), fieldErrors: { consent: L("חובה", "Required") } };
     const h = await headers();
-    const r = await applySignature(token, { imageData: str(fd, "imageData"), typedName: str(fd, "typedName"), ip: await clientIp(), userAgent: h.get("user-agent") ?? "", otpVerified: true });
+    const r = await applySignature(token, { imageData: str(fd, "imageData"), typedName: str(fd, "typedName"), ip: await clientIp(), userAgent: h.get("user-agent") ?? "", otpVerified: true, values: jsonObj(str(fd, "values")) });
     return { ok: true, message: r.completed ? L("החוזה נחתם על ידי כל הצדדים", "Signed by all parties") : L("החתימה נקלטה · תודה", "Signature received · thank you") };
   });
 }
