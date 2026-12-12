@@ -3,7 +3,7 @@
 import "server-only";
 import { db, j } from "../db";
 import { notify } from "../notify";
-import { sendMail, appUrl, btn } from "../mail";
+import { sendMail, appUrl, btn, esc } from "../mail";
 import { token } from "../auth";
 import type { Ctx } from "../auth";
 import { ROLE_DEFAULTS, restrictActions, type Role } from "../perms";
@@ -134,7 +134,7 @@ async function notifyStep(requestId: string) {
   if (approver && s.emailToken) {
     // approve-from-email (spec §9: one-time link)
     await sendMail(r.organizationId, approver.email, `אישור מהיר · ${r.number}`,
-      `<p>${r.supplier.name} · ${r.invoiceNumber} · ${r.total.toLocaleString("en-US")} ${r.currency}</p>${btn(appUrl(`/approve/${s.emailToken}`), "צפייה ואישור · Review & approve")}`, "approval-link");
+      `<p>${esc(r.supplier.name)} · ${esc(r.invoiceNumber)} · ${r.total.toLocaleString("en-US")} ${r.currency}</p>${btn(appUrl(`/approve/${s.emailToken}`), "צפייה ואישור · Review & approve")}`, "approval-link");
   }
 }
 

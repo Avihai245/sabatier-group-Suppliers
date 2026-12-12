@@ -164,7 +164,11 @@ export async function resubmitPortalRequest(_: ActionResult, fd: FormData): Prom
     if (Object.keys(fe).length) return { ok: false, fieldErrors: fe, error: L("יש לתקן את השדות המסומנים", "Please fix the highlighted fields") };
 
     const res = await resubmitRequest(r.id, { invoiceNumber, billingMonth, amountBeforeVat: r2(before), vatAmount: r2(vat), description: str(fd, "description").slice(0, 1000) || undefined, budgetId, file }, actor, null);
-    if (!res.ok) return { ok: false, fieldErrors: flagsToFields(res.flags, locale), data: { flags: res.flags }, error: L("ההגשה החוזרת נחסמה", "Resubmission was blocked") };
+    if (!res.ok) {
+      const fe2 = flagsToFields(res.flags, locale);
+      // blocks that belong to no form field (supplier on hold, missing certificates…) go in the message itself
+      return { ok: false, fieldErrors: fe2, data: { flags: res.flags }, error: L("ההגשה החוזרת נחסמה", "Resubmission was blocked") + (fe2._general ? ` — ${fe2._general}` : "") };
+    }
     await db.message.create({ data: { organizationId: sup.organizationId, entityType: "request", entityId: r.id, channel: "supplier", authorName: actor, fromSupplier: true, text: L("הדרישה תוקנה והוגשה מחדש.", "The request was corrected and resubmitted.") } });
     revalidatePath("/portal", "layout");
     return { ok: true, message: `${L("הדרישה הוגשה מחדש", "Request resubmitted")} · ${r.number}` };

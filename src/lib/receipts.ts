@@ -3,7 +3,7 @@ import "server-only";
 import { db } from "./db";
 import { token } from "./auth";
 import { nextNumber } from "./numbering";
-import { sendMail, appUrl, btn } from "./mail";
+import { sendMail, appUrl, btn, esc } from "./mail";
 import { openException } from "./engine/requests";
 
 /** Cadence after payment: reminder on day 3, again on day 7 and day 14, then escalation (exception). */
@@ -34,7 +34,7 @@ export async function sendReceiptReminder(paymentId: string) {
   const n = p.receiptReminders + 1;
   if (s.email) {
     await sendMail(p.organizationId, s.email, `תזכורת ${n}: חשבונית מס / קבלה עבור ${p.number}`,
-      `<p>שלום ${s.contactName ?? s.name},</p><p>טרם התקבלה חשבונית מס / קבלה עבור התשלום ${p.number} (${p.amount.toLocaleString("en-US")} ${p.currency}, ${p.paidAt ? p.paidAt.toLocaleDateString("en-GB") : ""}, חודש ${p.request.billingMonth}).</p><p>מספר ספק: <b>${s.number}</b></p>${btn(appUrl(`/upload/${dr.token}`), "העלאת המסמך · Upload")}`, "receipt-reminder");
+      `<p>שלום ${esc(s.contactName ?? s.name)},</p><p>טרם התקבלה חשבונית מס / קבלה עבור התשלום ${p.number} (${p.amount.toLocaleString("en-US")} ${p.currency}, ${p.paidAt ? p.paidAt.toLocaleDateString("en-GB") : ""}, חודש ${esc(p.request.billingMonth)}).</p><p>מספר ספק: <b>${s.number}</b></p>${btn(appUrl(`/upload/${dr.token}`), "העלאת המסמך · Upload")}`, "receipt-reminder");
   }
   const gaps = [4, 7];
   const escalated = n >= ESCALATE_AT;

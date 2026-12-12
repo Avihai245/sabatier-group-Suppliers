@@ -5,7 +5,7 @@
 import "server-only";
 import { db, j } from "./db";
 import { notify } from "./notify";
-import { sendMail, appUrl, btn } from "./mail";
+import { sendMail, appUrl, btn, esc } from "./mail";
 import { token } from "./auth";
 import { audit } from "./audit";
 import { nextNumber } from "./numbering";
@@ -66,7 +66,7 @@ async function slaJob(orgId: string, slaDays: number) {
       // in-app notification + an explicit email (the SLA reminder is always emailed, digest users get it in the digest)
       await db.notification.create({ data: { userId: s.approverId, kind: "approval", title: `תזכורת: ${r.number} ממתינה לאישורך מעבר ל־SLA · Past SLA`, body: `${r.supplier.name} · ${r.total.toLocaleString("en-US")} ${r.currency}`, link: `/payments/${r.id}` } });
       if (u && !u.digest) {
-        await sendMail(orgId, u.email, `תזכורת SLA · ${r.number}`, `<p>${r.supplier.name} · ${r.invoiceNumber} · ${r.total.toLocaleString("en-US")} ${r.currency}</p><p>הדרישה ממתינה לאישורך מעבר לזמן היעד · This request is waiting for your approval past its SLA.</p>${s.emailToken ? btn(appUrl(`/approve/${s.emailToken}`), "צפייה ואישור · Review & approve") : btn(appUrl(`/payments/${r.id}`), "פתיחה · Open")}`, "sla-reminder");
+        await sendMail(orgId, u.email, `תזכורת SLA · ${r.number}`, `<p>${esc(r.supplier.name)} · ${esc(r.invoiceNumber)} · ${r.total.toLocaleString("en-US")} ${r.currency}</p><p>הדרישה ממתינה לאישורך מעבר לזמן היעד · This request is waiting for your approval past its SLA.</p>${s.emailToken ? btn(appUrl(`/approve/${s.emailToken}`), "צפייה ואישור · Review & approve") : btn(appUrl(`/payments/${r.id}`), "פתיחה · Open")}`, "sla-reminder");
       }
       reminded++;
     }
@@ -115,7 +115,7 @@ async function documentsJob(orgId: string) {
     const subj = want === "expired" ? `מסמך פג תוקף · ${d.name}` : `מסמך יפוג בקרוב · ${d.name}`;
     const subjEn = want === "expired" ? `Document expired · ${d.name}` : `Document expiring soon · ${d.name}`;
     if (s.email && ["active", "hold", "missing", "review", "signature"].includes(s.status)) {
-      await sendMail(orgId, s.email, subj, `<p>${s.name}: ${want === "expired" ? "תוקף המסמך פג ב" : "תוקף המסמך יפוג ב"}־${until}. נא להעלות מסמך מעודכן דרך פורטל הספקים.</p><p>${d.name} · ${want === "expired" ? "expired on" : "expires on"} ${until}. Please upload an updated document in the supplier portal.</p>${btn(appUrl("/portal"), "לפורטל הספקים · Supplier portal")}`, "doc-expiry");
+      await sendMail(orgId, s.email, subj, `<p>${esc(s.name)}: ${want === "expired" ? "תוקף המסמך פג ב" : "תוקף המסמך יפוג ב"}־${until}. נא להעלות מסמך מעודכן דרך פורטל הספקים.</p><p>${esc(d.name)} · ${want === "expired" ? "expired on" : "expires on"} ${until}. Please upload an updated document in the supplier portal.</p>${btn(appUrl("/portal"), "לפורטל הספקים · Supplier portal")}`, "doc-expiry");
     }
     await notify([s.ownerId], { kind: "doc", title: `${subj} · ${s.name}`, titleEn: `${subjEn} · ${s.name}`, body: `${until}`, link: `/suppliers/${s.id}` });
     notified++;
@@ -139,7 +139,7 @@ async function receiptsJob(orgId: string) {
         if (!dr) dr = await db.documentRequest.create({ data: { organizationId: orgId, supplierId: s.id, type: "tax_invoice_receipt", period: ym(p.paidAt!), paymentId: p.id, token: token(18), note: p.request.number } });
         await db.documentRequest.update({ where: { id: dr.id }, data: { reminders: { increment: 1 }, lastReminderAt: now } });
         if (s.email) {
-          await sendMail(orgId, s.email, `תזכורת: חסרה קבלה לתשלום ${p.number} · Receipt reminder`, `<p>${s.name}, שילמנו ${p.amount.toLocaleString("en-US")} ${p.currency} בתאריך ${p.paidAt!.toLocaleDateString("en-GB")} (${p.request.number}). נא להעלות חשבונית מס / קבלה.</p><p>We paid ${p.amount.toLocaleString("en-US")} ${p.currency} on ${p.paidAt!.toLocaleDateString("en-GB")}. Please upload the tax invoice / receipt.</p>${btn(appUrl(`/upload/${dr.token}`), "העלאת קבלה · Upload receipt")}`, "receipt-reminder");
+          await sendMail(orgId, s.email, `תזכורת: חסרה קבלה לתשלום ${p.number} · Receipt reminder`, `<p>${esc(s.name)}, שילמנו ${p.amount.toLocaleString("en-US")} ${p.currency} בתאריך ${p.paidAt!.toLocaleDateString("en-GB")} (${p.request.number}). נא להעלות חשבונית מס / קבלה.</p><p>We paid ${p.amount.toLocaleString("en-US")} ${p.currency} on ${p.paidAt!.toLocaleDateString("en-GB")}. Please upload the tax invoice / receipt.</p>${btn(appUrl(`/upload/${dr.token}`), "העלאת קבלה · Upload receipt")}`, "receipt-reminder");
         }
         const next = RECEIPT_DAYS[n + 1];
         await db.payment.update({ where: { id: p.id }, data: { receiptReminders: n + 1, receiptNextAt: next ? new Date(p.paidAt!.getTime() + next * DAY) : null } });
@@ -175,7 +175,7 @@ async function invitationsJob(orgId: string) {
     const age = (now.getTime() - i.createdAt.getTime()) / DAY;
     const due = i.remindersSent === 0 && age >= 3 ? 1 : i.remindersSent === 1 && age >= 7 ? 2 : 0;
     if (!due || !(await once(orgId, "invite-reminder", `${i.id}:${due}`))) continue;
-    await sendMail(orgId, i.email, `תזכורת: השלמת הקליטה כספק · Reminder to complete onboarding`, `<p>${i.name ?? ""} — טרם הושלם טופס הקליטה. אפשר להמשיך מהמקום שבו עצרתם.</p><p>Your supplier onboarding is not complete yet — you can continue where you left off.</p>${btn(appUrl(`/onboard/${i.token}`), "המשך מילוי · Continue")}${i.expiresAt ? `<p>הקישור בתוקף עד ${i.expiresAt.toLocaleDateString("en-GB")} · Link valid until ${i.expiresAt.toLocaleDateString("en-GB")}</p>` : ""}`, "invite-reminder");
+    await sendMail(orgId, i.email, `תזכורת: השלמת הקליטה כספק · Reminder to complete onboarding`, `<p>${esc(i.name ?? "")} — טרם הושלם טופס הקליטה. אפשר להמשיך מהמקום שבו עצרתם.</p><p>Your supplier onboarding is not complete yet — you can continue where you left off.</p>${btn(appUrl(`/onboard/${i.token}`), "המשך מילוי · Continue")}${i.expiresAt ? `<p>הקישור בתוקף עד ${i.expiresAt.toLocaleDateString("en-GB")} · Link valid until ${i.expiresAt.toLocaleDateString("en-GB")}</p>` : ""}`, "invite-reminder");
     await db.invitation.update({ where: { id: i.id }, data: { remindersSent: due } });
     reminded++;
   }
@@ -233,7 +233,7 @@ async function digestJob(orgId: string) {
     const unread = await db.notification.findMany({ where: { userId: u.id, read: false }, orderBy: { createdAt: "desc" }, take: 30 });
     if (!unread.length) continue;
     if (!(await once(orgId, "digest", `${u.id}:${day}`))) continue;
-    const items = unread.map((x) => `<li style="margin:6px 0">${x.link ? `<a href="${appUrl(x.link)}" style="color:#9cc2e6">${x.title}</a>` : x.title}${x.body ? ` <span style="color:#78838f">· ${x.body}</span>` : ""}</li>`).join("");
+    const items = unread.map((x) => `<li style="margin:6px 0">${x.link ? `<a href="${appUrl(x.link)}" style="color:#9cc2e6">${esc(x.title)}</a>` : esc(x.title)}${x.body ? ` <span style="color:#78838f">· ${esc(x.body)}</span>` : ""}</li>`).join("");
     await sendMail(orgId, u.email, `סיכום יומי · ${unread.length} התראות שלא נקראו · Daily digest`, `<ul style="padding-inline-start:18px">${items}</ul>${btn(appUrl("/notifications"), "למרכז ההתראות · Notifications")}`, "digest");
     n++;
   }

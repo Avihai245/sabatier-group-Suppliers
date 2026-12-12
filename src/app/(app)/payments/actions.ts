@@ -5,7 +5,7 @@ import { getI18n } from "@/i18n";
 import { run, str, numv, bool, dateOrNull, type ActionResult } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { notify } from "@/lib/notify";
-import { sendMail, appUrl, btn } from "@/lib/mail";
+import { sendMail, appUrl, btn, esc } from "@/lib/mail";
 import { fileFrom } from "@/lib/files";
 import { emitWebhook } from "@/lib/webhooks";
 import { decide, currentStep, tellSupplier, releaseBudget, type Decision } from "@/lib/engine/approval";
@@ -111,7 +111,7 @@ export async function remindAction(_: ActionResult, fd: FormData): Promise<Actio
     if (!step?.approverId) return { ok: false, error: L("אין מאשר משויך לשלב הנוכחי", "No approver assigned to the current step") };
     await notify([step.approverId], { kind: "approval", title: `תזכורת: ${r.number} ממתינה לאישורך`, titleEn: `Reminder: ${r.number} awaits your approval`, body: `${r.supplier.name} · ${r.total.toLocaleString("en-US")} ${r.currency} · ${ctx.user.name}`, link: `/payments/${r.id}` });
     const u = await db.user.findUnique({ where: { id: step.approverId } });
-    if (u && step.emailToken) await sendMail(ctx.org.id, u.email, `תזכורת · ${r.number}`, `<p>${r.supplier.name} · ${r.invoiceNumber} · ${r.total.toLocaleString("en-US")} ${r.currency}</p>${btn(appUrl(`/approve/${step.emailToken}`), "צפייה ואישור · Review & approve")}`, "approval-reminder");
+    if (u && step.emailToken) await sendMail(ctx.org.id, u.email, `תזכורת · ${r.number}`, `<p>${esc(r.supplier.name)} · ${esc(r.invoiceNumber)} · ${r.total.toLocaleString("en-US")} ${r.currency}</p>${btn(appUrl(`/approve/${step.emailToken}`), "צפייה ואישור · Review & approve")}`, "approval-reminder");
     await audit(ctx, { action: "request.reminder", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, after: { to: step.approverName } });
     return { ok: true, message: L(`תזכורת נשלחה ל${step.approverName}`, `Reminder sent to ${step.approverName}`) };
   });
