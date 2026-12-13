@@ -12,6 +12,7 @@ import { audit } from "./audit";
 import { nextNumber } from "./numbering";
 import { ym } from "./format";
 import * as webhooks from "./webhooks";
+import { closeSettledExceptions } from "./engine/exceptions";
 
 export type JobReport = { name: string; affected: number; note?: string }[];
 
@@ -203,10 +204,12 @@ async function overdueJob(orgId: string) {
   const today = new Date(new Date().setHours(0, 0, 0, 0));
   const reqs = await db.paymentRequest.findMany({ where: { organizationId: orgId, status: { in: ["approved", "scheduled"] }, dueDate: { lt: today } }, include: { supplier: true } });
   let n = 0;
+  // first: overdue / approval-deadline exceptions whose request has since been paid, cancelled, rejected or credited
+  const closed = await closeSettledExceptions(orgId);
   for (const r of reqs) {
     if (await exceptionOnce(orgId, `overdue:${r.id}`, { type: "overdue", severity: "high", title: `תשלום באיחור · ${r.number}`, titleEn: `Overdue payment · ${r.number}`, detail: `${r.supplier.name} · מועד תשלום ${r.dueDate!.toLocaleDateString("en-GB")}`, detailEn: `${r.supplier.name} · due ${r.dueDate!.toLocaleDateString("en-GB")}`, supplierId: r.supplierId, requestId: r.id, amount: r.total, currency: r.currency })) n++;
   }
-  return { name: "overdue", affected: n };
+  return { name: "overdue", affected: n + closed, note: `opened ${n} · closed automatically ${closed}` };
 }
 
 // (g) Contracts renewal / expiry ──────────────────────────────────────────────

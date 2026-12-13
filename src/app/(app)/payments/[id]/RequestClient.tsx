@@ -116,7 +116,7 @@ export function Thread({ id, messages, canWrite, supplierName, initial = "suppli
               <span className={clsx("avatar", m.fromSupplier && "bg-warn-bg text-warn-ink")}>{m.initials}</span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2 text-[12.5px]"><span className="font-medium text-ink">{m.who}</span><span className="text-ink-3">{m.role}</span><span className="text-ink-3">· {m.when}</span></div>
-                <div className="mt-0.5 whitespace-pre-wrap text-[13.5px] text-ink-2">{m.text}</div>
+                <div dir="auto" className="mt-0.5 whitespace-pre-wrap text-start text-[13.5px] text-ink-2">{m.text}</div>
               </div>
             </li>
           ))}
@@ -160,15 +160,21 @@ export function ResubmitInternalForm({ id, values, months, budgets, budgetOn, va
   months: Opt[]; budgets: Opt[]; budgetOn: boolean; vatRate: number; noVat: boolean; currency: string;
 }) {
   const { L } = useI18n();
+  const calc = (amount: number) => (noVat ? 0 : Math.round(amount * vatRate) / 100);
   const [before, setBefore] = useState(String(values.amountBeforeVat));
+  // as on /payments/new: VAT follows the amount until the user types a VAT figure of their own. A stored VAT that
+  // already differs from the rate was such an override, so it stays until "Compute" is pressed.
+  // (within the same 0.6-point tolerance the server's VAT-rate check allows, so a VAT rounded to whole shekels still follows)
+  const [vatTouched, setVatTouched] = useState(!noVat && values.amountBeforeVat > 0 && Math.abs((values.vatAmount / values.amountBeforeVat) * 100 - vatRate) > 0.6);
   const [vat, setVat] = useState(String(values.vatAmount));
+  const [sent, setSent] = useState(false);
   const b = Number(before.replace(/,/g, "")) || 0;
-  const v = Number(vat.replace(/,/g, "")) || 0;
+  const v = noVat ? 0 : vatTouched ? Number(vat.replace(/,/g, "")) || 0 : calc(b);
   const sym = currency === "USD" ? "$" : "₪";
   return (
-    <ModalButton label={L("עריכה והגשה מחדש", "Edit & resubmit")} title={L("עריכה והגשה מחדש", "Edit & resubmit")} variant="primary" wide>
+    <ModalButton label={sent ? L("נשלח…", "Sent…") : L("עריכה והגשה מחדש", "Edit & resubmit")} title={L("עריכה והגשה מחדש", "Edit & resubmit")} variant="primary" wide disabled={sent}>
       {(close) => (
-        <ActionForm action={resubmitInternalAction} onDone={close} reset={false} className="space-y-4">
+        <ActionForm action={resubmitInternalAction} onDone={() => { setSent(true); close(); }} reset={false} className="space-y-4">
           {(st) => {
             const fe = st.fieldErrors ?? {};
             const Err = ({ k }: { k: string }) => (fe[k] ? <div className="err">{fe[k]}</div> : null);
@@ -183,16 +189,16 @@ export function ResubmitInternalForm({ id, values, months, budgets, budgetOn, va
                   </label>
                   <label className="block"><span className="lbl">{L("סכום לפני מע״מ", "Amount before VAT")} *</span><input name="amountBeforeVat" inputMode="decimal" className="inp num ltr" value={before} onChange={(e) => setBefore(e.target.value)} aria-invalid={!!fe.amountBeforeVat} /><Err k="amountBeforeVat" /></label>
                   <label className="block"><span className="lbl">{L("מע״מ", "VAT")}{noVat ? ` · ${L("פטור", "exempt")}` : ` · ${vatRate}%`}</span>
-                    <div className="flex gap-2"><input name="vatAmount" inputMode="decimal" className="inp num ltr min-w-0 flex-1" value={vat} onChange={(e) => setVat(e.target.value)} disabled={noVat} aria-invalid={!!fe.vatAmount} />
-                      {!noVat && <button type="button" className="btn btn-sm shrink-0 self-center" onClick={() => setVat(String(Math.round(b * vatRate) / 100))}>{L("חישוב", "Compute")}</button>}</div>
-                    <Err k="vatAmount" />
+                    <div className="flex gap-2"><input name="vatAmount" inputMode="decimal" className="inp num ltr min-w-0 flex-1" value={vatTouched ? vat : String(v)} onChange={(e) => { setVatTouched(true); setVat(e.target.value); }} disabled={noVat} aria-invalid={!!fe.vatAmount} />
+                      {!noVat && vatTouched && <button type="button" className="btn btn-sm shrink-0 self-center" onClick={() => setVatTouched(false)}>{L("חישוב לפי השיעור", "Compute at rate")}</button>}</div>
+                    {fe.vatAmount ? <Err k="vatAmount" /> : vatTouched && !noVat && b > 0 && Math.abs((v / b) * 100 - vatRate) > 0.6 ? <div className="hint text-warn-ink">{L(`שיעור מע״מ ${((v / b) * 100).toFixed(1)}% שונה מ־${vatRate}% — תסומן אזהרה`, `VAT rate ${((v / b) * 100).toFixed(1)}% differs from ${vatRate}% — will be flagged`)}</div> : null}
                   </label>
                   {budgetOn && (
                     <label className="block sm:col-span-2"><span className="lbl">{L("פרויקט ותקציב", "Project budget")}</span>
                       <select name="budgetId" className="sel" defaultValue={values.budgetId} aria-invalid={!!fe.budgetId}><option value="">{L("בחירת תקציב…", "Choose a budget…")}</option>{budgets.map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}</select><Err k="budgetId" />
                     </label>
                   )}
-                  <div className="sm:col-span-2"><span className="lbl">{L("סה״כ", "Total")}</span><div className="inp num ltr flex items-center bg-fill">{sym}{(Math.round((b + (noVat ? 0 : v)) * 100) / 100).toLocaleString("en-US")}</div></div>
+                  <div className="sm:col-span-2"><span className="lbl">{L("סה״כ", "Total")}</span><div className="inp num ltr flex items-center bg-fill">{sym}{(Math.round((b + v) * 100) / 100).toLocaleString("en-US")}</div></div>
                   <label className="block sm:col-span-2"><span className="lbl">{L("תיאור", "Description")}</span><textarea name="description" className="txt" rows={2} defaultValue={values.description} /></label>
                   <div className="sm:col-span-2"><span className="lbl">{L("קובץ חשבונית מתוקן (רשות)", "Corrected invoice file (optional)")}</span><FileDrop name="file" /><Err k="file" /></div>
                 </div>

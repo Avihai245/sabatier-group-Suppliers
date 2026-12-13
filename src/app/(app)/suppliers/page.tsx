@@ -6,7 +6,7 @@ import { money, date, termsLabel, num } from "@/lib/format";
 import { PageHeader, ButtonLink, Denied, Notice, Empty } from "@/components/ui";
 import { SUPPLIER_STATUS, CATEGORIES, DOC_TYPES, catLabel, label } from "@/lib/status";
 import { VIEWS, listWhere, supplierHealth, HEALTH_META, type ListParams } from "./_lib/server";
-import { SupplierTable, SavedViews, type Row } from "./ListClient";
+import { SupplierTable, SavedViews, FilterDisclosure, type Row } from "./ListClient";
 
 const PAGE = 50;
 const SORTS = ["last", "paid", "name", "number", "status", "created"] as const;
@@ -123,20 +123,21 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
         </div>
       </div>
 
+      <FilterDisclosure active={[p.cat, p.q, p.owner].filter(Boolean).length + (p.sort !== "last" || p.dir !== "desc" ? 1 : 0)}>
       <form method="get" action="/suppliers" className="card card-pad flex flex-wrap items-end gap-3">
         {p.view !== "all" && <input type="hidden" name="view" value={p.view} />}
-        <label className="min-w-[220px] flex-1">
+        <label className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
           <span className="lbl">{L("חיפוש", "Search")}</span>
           <input name="q" defaultValue={p.q} className="inp" placeholder={L("שם, מספר ספק, ח.פ או אימייל", "Name, supplier no., company ID or email")} />
         </label>
-        <label className="w-44">
+        <label className="w-[calc(50%-6px)] sm:w-44">
           <span className="lbl">{L("קטגוריה", "Category")}</span>
           <select name="cat" defaultValue={p.cat} className="sel">
             <option value="">{L("כל הקטגוריות", "All categories")}</option>
             {CATEGORIES.map((c) => <option key={c[0]} value={c[0]}>{locale === "en" ? c[2] : c[1]}</option>)}
           </select>
         </label>
-        <label className="w-44">
+        <label className="w-[calc(50%-6px)] sm:w-44">
           <span className="lbl">{L("אחראי", "Owner")}</span>
           <select name="owner" defaultValue={p.owner} className="sel">
             <option value="">{L("כולם", "Everyone")}</option>
@@ -144,17 +145,18 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
             {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
         </label>
-        <label className="w-44">
+        <label className="w-[calc(50%-6px)] sm:w-44">
           <span className="lbl">{L("מיון", "Sort")}</span>
           <select name="sort" defaultValue={p.sort} className="sel">{sortOpts.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         </label>
-        <label className="w-32">
+        <label className="w-[calc(50%-6px)] sm:w-32">
           <span className="lbl">{L("כיוון", "Direction")}</span>
           <select name="dir" defaultValue={p.dir} className="sel"><option value="desc">{L("יורד", "Descending")}</option><option value="asc">{L("עולה", "Ascending")}</option></select>
         </label>
         <button className="btn btn-primary" type="submit">{L("סינון", "Apply")}</button>
         {filtered && <Link href="/suppliers" className="btn btn-ghost">{L("איפוס", "Reset")}</Link>}
       </form>
+      </FilterDisclosure>
 
       {total === 0 ? (
         <div className="card">

@@ -12,6 +12,8 @@ import { decide, currentStep, tellSupplier, releaseBudget, returnTarget, type De
 import { submitPaymentRequest, resubmitRequest } from "@/lib/engine/requests";
 import type { Flag } from "@/lib/engine/validation";
 import { bi, assertMove, removeFromBatch, remainingOf } from "@/lib/payops";
+import { closeSettledExceptions } from "@/lib/engine/exceptions";
+import { plural } from "@/lib/plural";
 
 /** run() + engine messages shown in the UI language. */
 async function act(fn: (L: (he: string, en: string) => string, locale: "he" | "en") => Promise<ActionResult | void>): Promise<ActionResult> {
@@ -76,7 +78,7 @@ export async function bulkApproveAction(_: ActionResult, fd: FormData): Promise<
       }
     }
     if (!done.length) return { ok: false, error: L(`לא אושרה אף דרישה. דולגו: ${skipped.join(", ")}`, `Nothing approved. Skipped: ${skipped.join(", ")}`) };
-    return { ok: true, message: (done.length === 1 ? L(`דרישה אחת אושרה (${done[0]})`, `1 request approved (${done[0]})`) : L(`${done.length} דרישות אושרו`, `${done.length} requests approved`)) + (skipped.length ? L(` · ${skipped.length} דולגו: ${skipped.join(", ")}`, ` · ${skipped.length} skipped: ${skipped.join(", ")}`) : ""), data: { done, skipped } };
+    return { ok: true, message: (done.length === 1 ? L(`דרישה אחת אושרה (${done[0]})`, `1 request approved (${done[0]})`) : L(`${done.length} דרישות אושרו`, `${done.length} requests approved`)) + (skipped.length ? ` · ${L(...plural(skipped.length, "אחת דולגה", "{n} דולגו", "1 skipped", "{n} skipped"))}: ${skipped.join(", ")}` : ""), data: { done, skipped } };
   });
 }
 
@@ -132,6 +134,7 @@ export async function cancelAction(_: ActionResult, fd: FormData): Promise<Actio
     // a request returned for changes already gave its budget back — release only what is still held
     if (!["changes", "draft"].includes(r.status)) await releaseBudget(r.id);
     await tellSupplier(r.id, `דרישה ${r.number} בוטלה`, `נימוק: ${reason}`);
+    await closeSettledExceptions(ctx.org.id, [r.id]);
     await audit(ctx, { action: "request.cancelled", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { status: r.status }, after: { status: "cancelled", reason } });
     return { ok: true, message: L(`${r.number} בוטלה · התקציב שוחרר`, `${r.number} cancelled · budget released`) };
   });
@@ -206,6 +209,7 @@ export async function applyCreditAction(_: ActionResult, fd: FormData): Promise<
       });
       if (used.count !== 1 || inv.count !== 1) throw new Error(L("הדרישה או הזיכוי השתנו בינתיים — רעננו ונסו שוב", "The request or the credit changed meanwhile — refresh and try again"));
     });
+    await closeSettledExceptions(ctx.org.id, [r.id, c.id]);
     await audit(ctx, { action: "request.credit_applied", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { netAmount: r.netAmount, status: r.status }, after: { netAmount: net, credit: c.number, creditAmount: c.total, status: settled ? "paid" : r.status, settledByCredit: settled } });
     return { ok: true, message: L(`הזיכוי ${c.number} קוזז · נטו לתשלום עודכן`, `Credit ${c.number} applied · net to pay updated`) };
   });

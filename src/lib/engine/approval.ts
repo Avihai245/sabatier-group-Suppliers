@@ -10,6 +10,7 @@ import type { Ctx } from "../auth";
 import { ROLE_DEFAULTS, restrictActions, type Role } from "../perms";
 import { audit } from "../audit";
 import { parseFlags, hasBlock, validateRequest, type Flag } from "./validation";
+import { closeSettledExceptions } from "./exceptions";
 import type { PaymentRequest, Supplier, User } from "@prisma/client";
 
 export type Condition = { field: string; op: "gt" | "gte" | "lt" | "lte" | "eq" | "neq" | "in" | "not_in" | "contains"; value: unknown };
@@ -195,6 +196,7 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   if (decision === "rejected") {
     await db.approvalStep.updateMany({ where: { requestId, decision: "pending" }, data: { decision: "cancelled" } });
     await db.paymentRequest.update({ where: { id: requestId }, data: { status: "rejected" } });
+    await closeSettledExceptions(r.organizationId, [r.id]);
     await tellSupplier(r.id, `דרישה ${r.number} נדחתה`, `נימוק: ${comment}`);
     await releaseBudget(r.id);
     return "rejected";
@@ -221,6 +223,7 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   const nothingDue = r.kind !== "credit" && r.creditApplied > 0 && r.netAmount - r.paidAmount <= 0.005;
   await db.paymentRequest.update({ where: { id: requestId }, data: { status: nothingDue ? "paid" : "approved", approvedAt: new Date(), ...(nothingDue ? { paidAt: new Date() } : {}), rateAtApproval: r.currency === "USD" ? r.organization.usdRate : null } });
   if (nothingDue) {
+    await closeSettledExceptions(r.organizationId, [r.id]);
     await audit(null, { orgId: r.organizationId, action: "request.settled_by_credit", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, after: { creditApplied: r.creditApplied }, source: "system", actorName: "system" });
     return "approved";
   }

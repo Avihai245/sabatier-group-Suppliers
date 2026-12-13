@@ -63,7 +63,7 @@ export function FilterBar({ values, statuses, depts, suppliers, months }: { valu
 }
 
 export type Row = {
-  id: string; number: string; supplier: string; invoice: string; sub: string; amount: string; amountIls: number; status: string; statusLabel: string;
+  id: string; number: string; supplier: string; invoice: string; sub: string; amount: string; amountIls: number; total: number; currency: string; status: string; statusLabel: string;
   tone: string; shape: string; flag: string | null; flagBlock: boolean; flagCount: number; waiting: string; due: string; overdue: boolean; mine: boolean; kind: string;
   warnings: Warn[]; blocked: boolean;
 };
@@ -104,7 +104,7 @@ export function RequestsTable({ rows, canBulk, canExport, exportBase }: { rows: 
         {s.sel.length > 0 && (
           <div className="flex flex-wrap items-center gap-3 border-b border-line bg-accent-50 px-4 py-2.5 text-[13px]">
             <span className="font-medium">{s.sel.length === 1 ? L("דרישה אחת נבחרה", "1 request selected") : <><span className="num">{s.sel.length}</span> {L("דרישות נבחרו", "requests selected")}</>}</span>
-            {canBulk && <BulkApproveButton items={selMine.map((r) => ({ id: r.id, number: r.number, amountIls: r.amountIls, warnings: r.warnings }))} onDone={s.clear} />}
+            {canBulk && <BulkApproveButton items={selMine.map((r) => ({ id: r.id, number: r.number, amountIls: r.amountIls, total: r.total, currency: r.currency, warnings: r.warnings }))} onDone={s.clear} />}
             {canExport && <a className="btn btn-sm" href={`${exportBase}${exportBase.includes("?") ? "&" : "?"}ids=${s.sel.join(",")}`}>{L("ייצוא", "Export")}</a>}
             {canBulk && <span className="text-[12px] text-ink-3">{L("האישור מוחל רק על דרישות שממתינות לך", "Approval applies only to requests waiting on you")}</span>}
             <button type="button" className="btn btn-ghost btn-sm ms-auto" onClick={s.clear}>{L("ניקוי הבחירה", "Clear selection")}</button>

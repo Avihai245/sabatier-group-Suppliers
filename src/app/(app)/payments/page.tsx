@@ -5,13 +5,14 @@ import { getI18n } from "@/i18n";
 import { money, monthLabel, date, ym, addMonths } from "@/lib/format";
 import { PageHeader, Card, ButtonLink, Empty, Denied } from "@/components/ui";
 import { REQUEST_STATUS, DEPARTMENTS, deptLabel, label } from "@/lib/status";
-import { parseFlags, validateMany } from "@/lib/engine/validation";
+import { parseFlags, validateMany, liveFlags } from "@/lib/engine/validation";
 import { EXCEPTION_TYPES, pair } from "@/lib/status";
 import { ROLE_LABELS, type Role } from "@/lib/perms";
 import { buildWhere, orderBy, waitingOnMe, viewWhere, currentApprovers, VIEWS, type ListParams } from "./query";
 import { FilterBar, RequestsTable, type Row } from "./PaymentsClient";
 
 const PAGE = 50;
+const CLOSED = ["paid", "rejected", "cancelled", "credited", "draft"];
 /** The views offered as chips; the other views (changes, paid, closed) stay reachable by URL and the status filter. */
 const CHIPS = ["all", "mine", "pending", "ready", "overdue", "flagged"] as const;
 
@@ -54,10 +55,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   };
   const exportQs = new URLSearchParams(Object.entries({ ...p, view }).filter(([k, v]) => v && k !== "n") as [string, string][]).toString();
 
-  // rows whose current step is mine get a live re-check, so a bulk approval confirms what is true now
+  // every open row gets the same live re-check as /approvals (a warning recorded at submission may no longer hold);
+  // closed rows keep the checks as they were. Rows whose current step is mine also list their open exceptions for bulk approval.
+  const openRows = rows.filter((r) => !CLOSED.includes(r.status));
   const mineRows = rows.filter((r) => { const st = appr.get(r.id); return !!st && ["manager", "finance"].includes(r.status) && st.approverId === ctx.user.id; });
   const [live, openEx] = await Promise.all([
-    validateMany(mineRows),
+    validateMany(openRows),
     mineRows.length ? db.exception.findMany({ where: { organizationId: O, status: "open", OR: [{ requestId: { in: mineRows.map((r) => r.id) } }, { supplierId: { in: mineRows.map((r) => r.supplierId) } }] }, select: { id: true, number: true, type: true, requestId: true, supplierId: true } }) : Promise.resolve([]),
   ]);
   const roleName = (role: string) => { const x = ROLE_LABELS[role as Role]; return x ? (locale === "en" ? x[1] : x[0]) : role; };
@@ -69,14 +72,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     // "Me" only when the step is assigned to me by name; otherwise the real approver (or the role, when unassigned)
     const isMine = inApproval && s!.approverId === ctx.user.id;
     const lv = live.get(r.id);
-    const shown = lv ?? flags;
+    const shown = lv ? liveFlags(flags, lv) : flags;
     const warnings = isMine ? [
-      ...(lv ?? []).filter((f) => f.severity === "warn").map((f) => ({ text: locale === "en" ? f.en : f.he })),
+      ...shown.filter((f) => f.severity === "warn").map((f) => ({ text: locale === "en" ? f.en : f.he })),
       ...openEx.filter((e) => e.requestId === r.id || (!e.requestId && e.supplierId === r.supplierId)).map((e) => ({ text: `${L("חריגה פתוחה", "Open exception")}: ${pair(EXCEPTION_TYPES, e.type, locale)} · ${e.number}`, block: true, href: `/exceptions/${e.id}` })),
     ] : [];
     return {
       id: r.id, number: r.number, supplier: r.supplier.name, invoice: r.invoiceNumber, sub: [deptLabel(r.department, locale), monthLabel(r.billingMonth, locale)].filter((x) => x && x !== "—").join(" · "), amount: money(r.total, r.currency),
-      amountIls: r.currency === "USD" ? r.total * rate : r.total,
+      amountIls: r.currency === "USD" ? r.total * rate : r.total, total: r.total, currency: r.currency,
       status: r.status, statusLabel: label(REQUEST_STATUS, r.status, locale), tone: REQUEST_STATUS[r.status]?.tone ?? "neutral", shape: REQUEST_STATUS[r.status]?.shape ?? "hollow",
       flag: shown[0] ? (locale === "en" ? shown[0].en : shown[0].he) : null, flagBlock: shown.some((f) => f.severity === "block"), flagCount: shown.length,
       waiting: inApproval ? s!.approverName ?? roleName(s!.approverRole) : "", due: date(r.dueDate), overdue: !!r.dueDate && r.dueDate < now && !["paid", "rejected", "cancelled", "credited"].includes(r.status),

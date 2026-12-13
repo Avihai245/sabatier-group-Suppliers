@@ -4,6 +4,7 @@ import { requireAction, can } from "@/lib/auth";
 import { getI18n } from "@/i18n";
 import { run, str, bool, dateOrNull, type ActionResult, userError } from "@/lib/action";
 import { audit } from "@/lib/audit";
+import { plural } from "@/lib/plural";
 import { fileFrom } from "@/lib/files";
 import { bi, markPaidCore, removeFromBatch, sourceAccounts } from "@/lib/payops";
 
@@ -66,7 +67,7 @@ export async function cancelBatchAction(_: ActionResult, fd: FormData): Promise<
     const cancelled = await db.paymentBatch.updateMany({ where: { id: b.id, status: { in: ["draft", "exported"] } }, data: { status: "cancelled" } });
     if (cancelled.count !== 1) throw new Error(L("האצווה השתנתה בינתיים — רעננו", "The batch changed meanwhile — refresh"));
     await audit(ctx, { action: "batch.cancelled", entityType: "PaymentBatch", entityId: b.id, entityLabel: b.number, after: { released: reqs.map((r) => r.number) } });
-    return { ok: true, message: L(`אצווה ${b.number} בוטלה · ${reqs.length === 1 ? "דרישה אחת חזרה" : `${reqs.length} דרישות חזרו`} לתור`, `${b.number} cancelled · ${reqs.length} requests back in the queue`), redirect: "/finance/batches" };
+    return { ok: true, message: L(`אצווה ${b.number} בוטלה · ${reqs.length === 1 ? "דרישה אחת חזרה" : `${reqs.length} דרישות חזרו`} לתור`, `${b.number} cancelled · ${reqs.length === 1 ? "1 request" : `${reqs.length} requests`} back in the queue`), redirect: "/finance/batches" };
   });
 }
 
@@ -98,6 +99,6 @@ export async function markBatchPaidAction(_: ActionResult, fd: FormData): Promis
     if (done.length && left === 0) await db.paymentBatch.update({ where: { id: b.id }, data: { status: "paid", paidAt: date } });
     if (done.length) await audit(ctx, { action: "batch.paid", entityType: "PaymentBatch", entityId: b.id, entityLabel: b.number, after: { paid: done, failed, reference } });
     if (!done.length) return { ok: false, error: failed.join(" · ") };
-    return { ok: true, message: L(`${done.length} תשלומים סומנו כשולמו`, `${done.length} payments marked paid`) + (failed.length ? L(` · ${failed.length} נכשלו: ${failed.join(" · ")}`, ` · ${failed.length} failed: ${failed.join(" · ")}`) : L(" · הספקים עודכנו", " · suppliers notified")) };
+    return { ok: true, message: L(...plural(done.length, "תשלום אחד סומן כשולם", "{n} תשלומים סומנו כשולמו", "1 payment marked paid", "{n} payments marked paid")) + (failed.length ? ` · ${L(...plural(failed.length, "אחד נכשל", "{n} נכשלו", "1 failed", "{n} failed"))}: ${failed.join(" · ")}` : L(" · הספקים עודכנו", " · suppliers notified")) };
   });
 }
