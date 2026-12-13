@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { money, date, termsLabel, monthLabel, daysBetween } from "@/lib/format";
 import { Card, Kpi, StatusPill, Empty, Bar, ButtonLink, Notice } from "@/components/ui";
 import { SUPPLIER_STATUS, OPEN_REQUEST, DOC_TYPES } from "@/lib/status";
-import { portalCtx, budgetControlOn, ownerOf, orgName, docState, CERT_EXCLUDE } from "../_lib/ctx";
+import { portalCtx, budgetControlOn, ownerOf, orgName, docState, CERT_EXCLUDE, RECEIPT_TYPES } from "../_lib/ctx";
+import { supplierCanFix } from "../_lib/pstatus";
 
 export default async function PortalHome() {
   const { sup, org, L, locale, actor } = await portalCtx();
@@ -23,23 +24,30 @@ export default async function PortalHome() {
   const totalPaid = paid.reduce((s, p) => s + (p.currency === sup.currency ? p.amount : 0), 0);
   const last = paid[0];
   const openTotal = reqs.reduce((s, r) => s + (r.currency === sup.currency ? r.total : 0), 0);
-  const changes = reqs.filter((r) => r.status === "changes");
+  const changes = reqs.filter((r) => supplierCanFix(r)); // staff-entered requests go back to staff, not to the supplier
+  // approved and not yet transferred: what is coming in, and the nearest expected date
+  const coming = reqs.filter((r) => ["approved", "scheduled"].includes(r.status) && r.currency === sup.currency);
+  const comingNet = coming.reduce((s, r) => s + Math.max(0, r.netAmount - r.paidAmount), 0);
+  const nextDue = coming.map((r) => r.dueDate).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0];
   const missingReceipts = paid.filter((p) => p.receiptStatus === "missing");
   // the current version of each certificate type
   const latest = Object.values(docs.reduce<Record<string, (typeof docs)[number]>>((m, d) => { if (!m[d.type]) m[d.type] = d; return m; }, {}));
   const certIssues = latest.map((d) => ({ d, st: docState(d) })).filter((x) => x.st === "expired" || x.st === "expiring");
   const budgetOn = budgetControlOn(sup, org);
-  const canSubmit = sup.status === "active" && (!budgetOn || budgets.length > 0);
+  const openBudgets = budgets.filter((b) => b.budget - b.used > 0); // a fully used budget is not open for submission
+  const canSubmit = sup.status === "active" && (!budgetOn || openBudgets.length > 0);
   const ownerName = owner?.name ?? L("מנהל הספקים", "your vendor manager");
   const hour = new Date().getHours();
   const greet = hour < 12 ? L("בוקר טוב", "Good morning") : hour < 18 ? L("צהריים טובים", "Good afternoon") : L("ערב טוב", "Good evening");
   const Chevron = locale === "en" ? ChevronRight : ChevronLeft;
 
+  // signed in: receipts go through the portal payment form, certificates through the documents page
+  const docReqHref = (d: (typeof docReqs)[number]) => d.paymentId ? `/portal/payments#p-${d.paymentId}` : RECEIPT_TYPES.includes(d.type) && d.type !== "tax_invoice" ? "/portal/payments" : !CERT_EXCLUDE.includes(d.type) ? "/portal/documents" : `/upload/${d.token}`;
   type Item = { tone: "bad" | "warn" | "info"; text: string; href: string; cta: string };
   const items: Item[] = [
     ...changes.map((r) => ({ tone: "bad" as const, text: L(`נדרש תיקון בדרישה ${r.number} (חשבונית ${r.invoiceNumber})`, `Changes requested on ${r.number} (invoice ${r.invoiceNumber})`), href: `/portal/requests/${r.id}`, cta: L("לתיקון", "Fix") })),
     ...sigs.map((s) => ({ tone: "warn" as const, text: L(`חוזה ממתין לחתימתך: ${s.contract.title}`, `Contract awaiting your signature: ${s.contract.title}`), href: `/sign/${s.token}`, cta: L("לחתימה", "Sign") })),
-    ...docReqs.map((d) => ({ tone: "info" as const, text: L(`החברה ביקשה ממך: ${DOC_TYPES[d.type]?.[0] ?? d.type}${d.period ? ` עבור ${monthLabel(d.period, locale)}` : ""}`, `The company requested: ${DOC_TYPES[d.type]?.[1] ?? d.type}${d.period ? ` for ${monthLabel(d.period, locale)}` : ""}`), href: `/upload/${d.token}`, cta: L("העלאה", "Upload") })),
+    ...docReqs.map((d) => ({ tone: "info" as const, text: L(`החברה ביקשה ממך: ${DOC_TYPES[d.type]?.[0] ?? d.type}${d.period ? ` עבור ${monthLabel(d.period, locale)}` : ""}`, `The company requested: ${DOC_TYPES[d.type]?.[1] ?? d.type}${d.period ? ` for ${monthLabel(d.period, locale)}` : ""}`), href: docReqHref(d), cta: L("העלאה", "Upload") })),
     ...certIssues.map(({ d, st }) => ({ tone: st === "expired" ? ("bad" as const) : ("warn" as const), text: st === "expired" ? L(`${d.name} פג תוקף ב־${date(d.validUntil)}`, `${DOC_TYPES[d.type]?.[1] ?? d.name} expired on ${date(d.validUntil)}`) : L(`${d.name} יפוג בעוד ${daysBetween(new Date(), d.validUntil!)} ימים`, `${DOC_TYPES[d.type]?.[1] ?? d.name} expires in ${daysBetween(new Date(), d.validUntil!)} days`), href: "/portal/documents", cta: L("חידוש", "Renew") })),
     ...missingReceipts.map((p) => ({ tone: "warn" as const, text: L(`חסרה חשבונית מס / קבלה עבור תשלום ${p.number} (${money(p.amount, p.currency)})`, `Tax invoice / receipt missing for payment ${p.number} (${money(p.amount, p.currency)})`), href: `/portal/payments#p-${p.id}`, cta: L("העלאה", "Upload") })),
     ...(pendingBank ? [{ tone: "warn" as const, text: L("שינוי פרטי הבנק ממתין לאימות — התשלומים מושהים עד לאימות", "Bank change pending verification — payments are paused until verified"), href: "/portal/bank", cta: L("פרטים", "Details") }] : []),
@@ -57,12 +65,11 @@ export default async function PortalHome() {
         {canSubmit && <div className="hidden md:block"><ButtonLink href="/portal/new" variant="primary" size="lg"><FilePlus2 size={16} strokeWidth={1.7} />{L("הגשת דרישת תשלום", "New payment request")}</ButtonLink></div>}
       </section>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        <Kpi label={L("סה״כ שולם", "Total paid")} value={money(totalPaid, sup.currency)} sub={`${paid.length} ${L("תשלומים", "payments")}`} href="/portal/payments" />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi label={L("צפוי להיכנס", "Coming in")} value={money(comingNet, sup.currency)} tone={comingNet > 0 ? "ok" : undefined} sub={comingNet > 0 ? (nextDue ? L(`הקרוב עד ${date(nextDue)}`, `Next by ${date(nextDue)}`) : L("אושר לתשלום", "Approved for payment")) : L("אין כרגע תשלום מאושר", "Nothing approved right now")} href="/portal/requests?tab=open" />
         <Kpi label={L("דרישות פתוחות", "Open requests")} value={reqs.length} sub={reqs.length ? money(openTotal, sup.currency) : L("אין דרישות פתוחות", "No open requests")} href="/portal/requests" />
-        <div className="col-span-2 md:col-span-1">
-          <Kpi label={L("תשלום אחרון", "Last payment")} value={last ? money(last.amount, last.currency) : "—"} sub={last ? `${date(last.paidAt)} · ${last.request.number}` : L("עוד לא בוצעו תשלומים", "No payments yet")} href="/portal/payments" />
-        </div>
+        <Kpi label={L("תשלום אחרון", "Last payment")} value={last ? money(last.amount, last.currency) : "—"} sub={last ? <><span className="num">{date(last.paidAt)}</span> · <span className="ltr inline-block whitespace-nowrap">{last.request.number}</span></> : L("עוד לא בוצעו תשלומים", "No payments yet")} href="/portal/payments" />
+        <Kpi label={L("סה״כ שולם", "Total paid")} value={money(totalPaid, sup.currency)} sub={paid.length === 1 ? L("תשלום אחד", "1 payment") : `${paid.length} ${L("תשלומים", "payments")}`} href="/portal/payments" />
       </div>
 
       {canSubmit ? (
@@ -76,7 +83,7 @@ export default async function PortalHome() {
       )}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <Card title={L("דורש טיפול", "Action items")} subtitle={items.length ? `${items.length} ${L("פריטים", "items")}` : undefined} pad={!items.length ? false : true}>
+        <Card title={L("דורש טיפול", "Action items")} subtitle={items.length === 1 ? L("פריט אחד", "1 item") : items.length ? L(`${items.length} פריטים`, `${items.length} items`) : undefined} pad={!items.length ? false : true}>
           {items.length === 0 ? (
             <Empty tone="positive" title={L("הכל מסודר", "All clear")} body={L("אין פעולות שממתינות לך. נעדכן כאן ובמייל כשמשהו ישתנה.", "Nothing is waiting for you. We'll let you know here and by email when something changes.")} />
           ) : (
@@ -105,12 +112,12 @@ export default async function PortalHome() {
         </Card>
       </div>
 
-      <Card title={L("הפרויקטים שלך · מה מגיע לך", "Your projects · what you're owed")} subtitle={budgetOn ? L("הגשה אפשרית עד יתרת התקציב של כל פרויקט", "You can submit up to each project's remaining budget") : undefined} pad={false}>
-        {budgets.length === 0 ? (
-          <Empty title={L("אין פרויקטים פתוחים", "No open projects")} body={budgetOn ? L(`כשייפתח עבורך תקציב הוא יופיע כאן. לשאלות: ${ownerName}.`, `When a budget is opened for you it will show here. Questions: ${ownerName}.`) : undefined} />
+      <Card title={L("תקציבים פתוחים להגשה", "Budgets open for submission")} subtitle={budgetOn ? L("הגשה אפשרית עד יתרת התקציב של כל פרויקט", "You can submit up to each project's remaining budget") : undefined} pad={false}>
+        {openBudgets.length === 0 ? (
+          <Empty title={L("אין תקציבים פתוחים", "No open budgets")} body={budgetOn ? L(`כשייפתח עבורך תקציב הוא יופיע כאן. לשאלות: ${ownerName}.`, `When a budget is opened for you it will show here. Questions: ${ownerName}.`) : undefined} />
         ) : (
           <ul className="divide-y divide-[var(--line)]">
-            {budgets.map((b) => {
+            {openBudgets.map((b) => {
               const pct = b.budget > 0 ? Math.round((b.used / b.budget) * 100) : 0;
               const left = Math.max(0, b.budget - b.used);
               return (

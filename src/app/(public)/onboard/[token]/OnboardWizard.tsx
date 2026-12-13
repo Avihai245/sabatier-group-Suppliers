@@ -8,10 +8,25 @@ import {
   type Answers, type FormField, type AltForm, type FormStep,
 } from "@/app/(app)/suppliers/_lib/form";
 import { saveProgress, checkLegalId, uploadOnboardingDoc, signAgreement, submitOnboarding } from "./actions";
+import { BankPicker } from "../../portal/_components/BankPicker";
 
 type FC = { steps: FormStep[]; entity: string | null; docs: string[]; foreign: AltForm; domestic: AltForm; hasContract: boolean };
 type Doc = { id: string; name: string; validUntil: string | null; version: number };
 const LTR_TYPES = ["email", "phone", "number", "israeli_id", "date"];
+
+/**
+ * Steps as the supplier walks them: field steps that have no fields are skipped, and the agreement is signed last —
+ * after the supplier has reviewed everything (documents → review → agreement).
+ */
+// Withholding rate / tax-file number are no longer asked (the withholding certificate is asked for in the documents
+// step). Forms saved before that change still carry them in their snapshot, so they are dropped here too.
+const RETIRED_FIELDS = ["withholdingRate", "taxFileNo"];
+function signLast(all: FormStep[]) {
+  const steps = all.map((s) => (s.fields ? { ...s, fields: s.fields.filter((f) => !RETIRED_FIELDS.includes(f.key)) } : s));
+  const shown = steps.filter((s) => SPECIAL_STEPS.includes(s.key) || (s.fields ?? []).length > 0);
+  const ag = shown.find((s) => s.key === "agreement");
+  return ag ? [...shown.filter((s) => s !== ag), ag] : shown;
+}
 
 export function OnboardWizard({ token, org, fc, initial, returned, docs: initialDocs, agreement, signed: initialSigned }: {
   token: string; org: { name: string; brand: string; welcome: string }; fc: FC; initial: { answers: Answers; step: number; updatedAt: string };
@@ -35,7 +50,10 @@ export function OnboardWizard({ token, org, fc, initial, returned, docs: initial
   const ready = useRef(false);
 
   const form = useMemo(() => effectiveForm({ ...fc, answers: a }), [fc, a]);
-  const steps = form.steps;
+  const steps = useMemo(() => signLast(form.steps), [form.steps]);
+  const foreign = a.entityType ? a.entityType === "foreign" : fc.entity === "foreign";
+  // optional for Israeli suppliers: the withholding certificate (without one, 30% is withheld)
+  const optionalDocs = !foreign && !form.docs.includes("withholding") ? ["withholding"] : [];
   const st = steps[Math.min(step, steps.length - 1)];
 
   // resume: server state, overridden by a newer local copy (offline edits)
@@ -46,7 +64,10 @@ export function OnboardWizard({ token, org, fc, initial, returned, docs: initial
       if (loc && loc.at > new Date(initial.updatedAt).getTime()) { ans = { ...initial.answers, ...loc.answers }; stp = loc.step; }
     } catch { /* ignore */ }
     setA(ans);
-    setStep(Math.max(0, Math.min(stp, effectiveForm({ ...fc, answers: ans }).steps.length - 1)));
+    const walk = signLast(effectiveForm({ ...fc, answers: ans }).steps);
+    // sent back for missing documents: open straight on the documents step
+    const docsAt = walk.findIndex((x) => x.key === "documents");
+    setStep(returned && docsAt >= 0 ? docsAt : Math.max(0, Math.min(stp, walk.length - 1)));
     setSavedAt(new Date(initial.updatedAt).getTime());
     ready.current = true;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -90,8 +111,8 @@ export function OnboardWizard({ token, org, fc, initial, returned, docs: initial
       }
     }
     if (st.key === "documents" && missingDocs.length && !later) { setErr(L("יש להעלות את כל מסמכי החובה, או לסמן שתשלימו אותם בהמשך", "Upload all required documents, or tick that you'll send them later")); return; }
-    if (st.key === "agreement" && !signed) { setErr(L("יש לחתום על ההסכם כדי להמשיך", "Please sign the agreement to continue")); return; }
-    if (st.key === "review") return submit();
+    if (st.key === "agreement") { if (!signed) { setErr(L("יש לחתום על ההסכם כדי לשלוח", "Please sign the agreement to submit")); return; } return submit(); }
+    if (st.key === "review" && !steps.some((x) => x.key === "agreement")) return submit();
     setStep((s) => Math.min(steps.length - 1, s + 1));
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -118,7 +139,7 @@ export function OnboardWizard({ token, org, fc, initial, returned, docs: initial
         <div className="mb-3 grid h-10 w-10 place-items-center rounded-full bg-ok-bg text-ok-ink"><Check size={20} strokeWidth={2} /></div>
         <h1 className="text-[22px]">{L("הפרטים נשלחו לאישור", "Your details were submitted")}</h1>
         <p className="mt-2 text-ink-2">{L(`${org.name} תבדוק את הפרטים. כשהחשבון יאושר תקבלו מייל עם כניסה לאזור האישי, שם תראו את הפרויקטים, הסכומים והתשלומים שלכם.`, `${org.name} will review your details. Once approved you'll get an email with access to your personal area, where you'll see your projects, amounts and payments.`)}</p>
-        {done === "missing" && <div className="notice notice-warn mt-3">{L(`חסרים עדיין ${missingDocs.length} מסמכים. אפשר לחזור לאותו קישור ולהעלות אותם בכל עת.`, `${missingDocs.length} documents are still missing. You can return to the same link and upload them any time.`)}</div>}
+        {done === "missing" && <div className="notice notice-warn mt-3">{L(`${missingDocs.length === 1 ? "חסר עדיין מסמך אחד" : `חסרים עדיין ${missingDocs.length} מסמכים`}. אפשר לחזור לאותו קישור ולהעלות אותם בכל עת.`, `${missingDocs.length === 1 ? "1 document is" : `${missingDocs.length} documents are`} still missing. You can return to the same link and upload them any time.`)}</div>}
       </div>
     );
   }
@@ -149,7 +170,7 @@ export function OnboardWizard({ token, org, fc, initial, returned, docs: initial
         {!SPECIAL_STEPS.includes(st.key) && (
           <div className="space-y-3.5">
             {(st.fields ?? []).filter((f) => visible(f, a)).map((f) => (
-              <FieldInput key={f.key} f={f} value={a[f.key] ?? ""} onChange={(v) => set(f.key, v)} onBlur={() => setTouched((t) => ({ ...t, [f.key]: true }))}
+              <FieldInput key={f.key} f={f} value={a[f.key] ?? ""} foreign={foreign} onChange={(v) => set(f.key, v)} onBlur={() => setTouched((t) => ({ ...t, [f.key]: true }))}
                 error={errs[f.key] ?? (touched[f.key] ? fieldError(f, a[f.key], a, L) : null) ?? undefined} />
             ))}
             {st.key === "business" && a.entityType === "foreign" && fc.entity !== "foreign" && <p className="hint">{L("ספק חו״ל: מוצגים שדות רישום זר, SWIFT/IBAN ומסמך W-8 / W-9 במקום ח.פ ישראלי.", "Foreign supplier: foreign registration, SWIFT/IBAN and a W-8 / W-9 form replace the Israeli company ID.")}</p>}
@@ -158,19 +179,21 @@ export function OnboardWizard({ token, org, fc, initial, returned, docs: initial
 
         {st.key === "documents" && (
           <div className="space-y-3">
-            <p className="text-[13px] text-ink-2">{L("PDF או צילום ברור. נבדוק תוקף אוטומטית ונזכיר לך לפני שמסמך פג.", "PDF or a clear photo. We check validity automatically and remind you before a document expires.")}</p>
-            {form.docs.map((t) => <DocRow key={t} token={token} type={t} doc={docs[t]} onDone={(d) => { setDocs((x) => ({ ...x, [t]: d })); setErr(""); }} />)}
+            <p className="text-[13px] text-ink-2">{L("PDF או צילום ברור. הקובץ עולה מיד כשבוחרים אותו. נזכיר לכם לפני שאישור פג.", "PDF or a clear photo. The file uploads as soon as you pick it. We'll remind you before a certificate expires.")}</p>
+            {form.docs.map((t) => <DocRow key={t} token={token} type={t} required doc={docs[t]} onDone={(d) => { setDocs((x) => ({ ...x, [t]: d })); setErr(""); }} />)}
+            {optionalDocs.map((t) => <DocRow key={t} token={token} type={t} required={false} doc={docs[t]} onDone={(d) => { setDocs((x) => ({ ...x, [t]: d })); setErr(""); }}
+              title={L("יש לכם אישור ניכוי במקור?", "Do you have a tax-withholding certificate?")} note={L("העלו אותו — ללא אישור ינוכה 30% מכל תשלום", "Upload it. Without a certificate, 30% is withheld from every payment")} />)}
             {missingDocs.length > 0 && (
               <label className="flex items-start gap-2 pt-1 text-[13px] text-ink-2">
                 <input type="checkbox" className="chk mt-0.5" checked={later} onChange={(e) => { setLater(e.target.checked); setErr(""); }} />
-                {L(`אשלים את ${missingDocs.length} המסמכים החסרים בהמשך (הבקשה תסומן כ״חסרים פרטים״ עד להשלמה)`, `I'll send the ${missingDocs.length} missing documents later (the application stays “missing information” until then)`)}
+                {L(`${missingDocs.length === 1 ? "אשלים את המסמך החסר בהמשך" : `אשלים את ${missingDocs.length} המסמכים החסרים בהמשך`} (הבקשה תסומן כ״חסרים פרטים״ עד להשלמה)`, `I'll send the ${missingDocs.length === 1 ? "missing document" : `${missingDocs.length} missing documents`} later (the application stays “missing information” until then)`)}
               </label>
             )}
           </div>
         )}
 
         {st.key === "agreement" && agreement && (
-          <Agreement token={token} agreement={agreement} supplier={a.legalName || ""} legalId={a.legalId || ""} defaultName={a.contactName || ""} signed={signed} onSigned={(s) => { setSigned(s); setErr(""); }} />
+          <Agreement token={token} agreement={agreement} supplier={a.legalName || ""} legalId={a.legalId || ""} defaultName={a.contactName || ""} signed={signed} onSigned={(s) => { setSigned(s); setErr(""); void submit(); }} />
         )}
 
         {st.key === "review" && (
@@ -187,9 +210,12 @@ export function OnboardWizard({ token, org, fc, initial, returned, docs: initial
             ))}
             <dl className="kv border-t border-line pt-3">
               {form.docs.length > 0 && <><dt>{L("מסמכים", "Documents")}</dt><dd>{L(`${form.docs.length - missingDocs.length} מתוך ${form.docs.length} הועלו`, `${form.docs.length - missingDocs.length} of ${form.docs.length} uploaded`)}</dd></>}
-              {agreement && <><dt>{L("הסכם", "Agreement")}</dt><dd>{signed ? L(`נחתם ע״י ${signed.name}`, `Signed by ${signed.name}`) : "—"}</dd></>}
+              {optionalDocs.length > 0 && <><dt>{L("אישור ניכוי במקור", "Withholding certificate")}</dt><dd>{docs.withholding ? L("הועלה", "Uploaded") : L("לא הועלה — ינוכה 30%", "Not uploaded: 30% will be withheld")}</dd></>}
+              {agreement && <><dt>{L("הסכם", "Agreement")}</dt><dd>{signed ? L(`נחתם ע״י ${signed.name}`, `Signed by ${signed.name}`) : L("ייחתם בשלב הבא", "Signed in the next step")}</dd></>}
             </dl>
-            <p className="text-[13px] text-ink-2">{L(`לאחר השליחה הפרטים ייבדקו על ידי ${org.name}. תקבלו מייל כשהחשבון יאושר.`, `After submitting, ${org.name} will review the details. You'll get an email once the account is approved.`)}</p>
+            <p className="text-[13px] text-ink-2">{agreement && !signed
+              ? L("בדקו שהכל נכון. בשלב הבא תחתמו על ההסכם והפרטים יישלחו לאישור.", "Check that everything is right. Next you'll sign the agreement and the details will be sent for approval.")
+              : L(`לאחר השליחה הפרטים ייבדקו על ידי ${org.name}. תקבלו מייל כשהחשבון יאושר.`, `After submitting, ${org.name} will review the details. You'll get an email once the account is approved.`)}</p>
           </div>
         )}
 
@@ -198,21 +224,32 @@ export function OnboardWizard({ token, org, fc, initial, returned, docs: initial
         <div className="mt-5 flex items-center gap-2">
           {step > 0 && <button type="button" className="btn btn-ghost" onClick={() => { setStep((s) => s - 1); setErr(""); }}>{L("חזרה", "Back")}</button>}
           <span className="flex-1" />
-          <button type="button" className="btn btn-primary btn-lg" disabled={busy} onClick={next}>
-            {busy && <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />}
-            {st.key === "review" ? L("שליחה לאישור", "Submit for approval") : L("המשך", "Continue")}
-          </button>
+          {!(st.key === "agreement" && !signed) && (
+            <button type="button" className="btn btn-primary btn-lg" disabled={busy} onClick={next}>
+              {busy && <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />}
+              {st.key === "agreement" ? L("שליחה לאישור", "Submit for approval") : st.key === "review" ? (steps.some((x) => x.key === "agreement") ? L("המשך לחתימה", "Continue to signing") : L("שליחה לאישור", "Submit for approval")) : L("המשך", "Continue")}
+            </button>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function FieldInput({ f, value, onChange, onBlur, error }: { f: FormField; value: string; onChange: (v: string) => void; onBlur: () => void; error?: string }) {
+function FieldInput({ f, value, onChange, onBlur, error, foreign }: { f: FormField; value: string; onChange: (v: string) => void; onBlur: () => void; error?: string; foreign?: boolean }) {
   const { L, locale } = useI18n();
   const ltr = LTR_TYPES.includes(f.type ?? "");
   const common = { id: `f-${f.key}`, value, onBlur, "aria-invalid": !!error, required: f.required };
   let input: React.ReactNode;
+  // Israeli bank: the full list of banks with codes + "another bank" (stored as "בנק לאומי (10)")
+  if (f.key === "bankName" && f.type !== "select" && !foreign) {
+    return (
+      <div>
+        <label htmlFor={`f-${f.key}`} className="lbl">{fieldLabel(f, locale)}{f.required && " *"}</label>
+        <BankPicker id={`f-${f.key}`} value={value} onChange={(v) => { onChange(v); onBlur(); }} invalid={!!error} error={error} />
+      </div>
+    );
+  }
   if (f.type === "select") {
     input = (
       <select {...common} className="sel" onChange={(e) => onChange(e.target.value)}>
@@ -229,7 +266,8 @@ function FieldInput({ f, value, onChange, onBlur, error }: { f: FormField; value
   } else {
     const type = f.type === "email" ? "email" : f.type === "phone" ? "tel" : f.type === "date" ? "date" : "text";
     const mode = f.type === "number" || f.type === "israeli_id" ? "numeric" : f.type === "phone" ? "tel" : f.type === "email" ? "email" : undefined;
-    input = <input {...common} type={type} inputMode={mode} autoComplete={f.key === "email" ? "email" : f.key === "phone" ? "tel" : f.key === "contactName" ? "name" : "off"} className={`inp ${ltr ? "ltr" : ""}`} placeholder={f.placeholder} onChange={(e) => onChange(e.target.value)} />;
+    const digitsOnly = !foreign && (f.key === "accountNumber" || f.key === "branch");
+    input = <input {...common} type={type} inputMode={digitsOnly ? "numeric" : mode} autoComplete={f.key === "email" ? "email" : f.key === "phone" ? "tel" : f.key === "contactName" ? "name" : "off"} className={`inp ${ltr ? "ltr" : ""}`} placeholder={f.placeholder} onChange={(e) => onChange(digitsOnly ? e.target.value.replace(/\D/g, "") : e.target.value)} />;
   }
   return (
     <div>
@@ -240,50 +278,56 @@ function FieldInput({ f, value, onChange, onBlur, error }: { f: FormField; value
   );
 }
 
-function DocRow({ token, type, doc, onDone }: { token: string; type: string; doc?: Doc; onDone: (d: Doc) => void }) {
+function DocRow({ token, type, doc, onDone, required, title, note }: { token: string; type: string; doc?: Doc; onDone: (d: Doc) => void; required: boolean; title?: string; note?: string }) {
   const { L, locale } = useI18n();
   const [until, setUntil] = useState(doc?.validUntil ?? "");
-  const [file, setFile] = useState<File | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const ref = useRef<HTMLInputElement>(null);
   const label = DOC_TYPES[type] ? (locale === "en" ? DOC_TYPES[type][1] : DOC_TYPES[type][0]) : type;
+  // only certificates that expire ask for a date (incorporation papers or a bank letter have none)
   const dated = DATED_DOCS.includes(type);
   const today = new Date().toISOString().slice(0, 10);
-  const upload = async () => {
+
+  const upload = async (file: File, date: string) => {
     setErr("");
-    if (!file) { setErr(L("יש לבחור קובץ", "Choose a file")); return; }
-    if (dated && !until) { setErr(L("יש להזין עד מתי האישור בתוקף", "Enter the validity date")); return; }
+    if (dated && !date) { setPendingFile(file); setErr(L("הזינו עד מתי האישור בתוקף — ההעלאה תסתיים מיד", "Enter the date the certificate is valid until. The upload finishes right away")); return; }
     setBusy(true);
     const fd = new FormData();
-    fd.set("token", token); fd.set("type", type); fd.set("validUntil", until); fd.set("file", file);
+    fd.set("token", token); fd.set("type", type); fd.set("validUntil", dated ? date : ""); fd.set("file", file);
     const r = await uploadOnboardingDoc(fd).catch((e) => ({ ok: false, error: String(e) } as { ok: boolean; error?: string; data?: Doc & { type: string } }));
     setBusy(false);
-    if (!r.ok || !r.data) { setErr(r.error ?? L("ההעלאה נכשלה", "Upload failed")); return; }
+    if (!r.ok || !r.data) { setPendingFile(file); setErr(r.error ?? L("ההעלאה נכשלה", "Upload failed")); return; }
+    setPendingFile(null);
     onDone({ id: r.data.id, name: r.data.name, validUntil: r.data.validUntil, version: r.data.version });
-    setFile(null);
     if (ref.current) ref.current.value = "";
   };
+
   return (
     <div className={`rounded-xl border p-3 ${doc ? "border-line bg-fill/40" : "border-line-2"}`} data-doc={type}>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <i className={`dot ${doc ? "dot-solid text-ok" : "dot-hollow text-ink-3"}`} />
-        <span className="flex-1 font-medium">{label}{dated ? " *" : ""}</span>
-        {doc && <span className="text-[12px] text-ok-ink">{L("הועלה", "Uploaded")}{doc.validUntil ? ` · ${L("בתוקף עד", "valid until")} ${doc.validUntil.split("-").reverse().join(".")}` : ""}{doc.version > 1 ? ` · v${doc.version}` : ""}</span>}
+        <span className="min-w-0 flex-1 font-medium">{title ?? label}</span>
+        <span className={`pill ${required ? "pill-warn" : "pill-neutral"}`}>{required ? L("חובה", "Required") : L("רשות", "Optional")}</span>
       </div>
-      <div className="mt-2.5 grid gap-2 sm:grid-cols-[1fr_150px_auto] sm:items-end">
-        <label className="block min-w-0">
-          <span className="sr-only">{L("קובץ", "File")}</span>
-          <input ref={ref} type="file" accept="application/pdf,image/png,image/jpeg,image/webp" className="inp w-full py-1.5 text-[12.5px] file:me-2 file:rounded-md file:border-0 file:bg-fill-2 file:px-2 file:py-1 file:text-ink" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(""); }} />
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-[11.5px] text-ink-3">{L("בתוקף עד", "Valid until")}{dated ? " *" : ""}</span>
-          <input type="date" min={today} value={until} onChange={(e) => setUntil(e.target.value)} className="inp ltr" />
-        </label>
-        <button type="button" className="btn" disabled={busy || !file} onClick={upload}>
+      {note && <div className="mt-1 text-[12.5px] text-ink-2">{note}</div>}
+      {doc && <div className="mt-1.5 text-[12.5px] text-ok-ink">✓ {L("הועלה", "Uploaded")}: <bdi>{doc.name}</bdi>{doc.validUntil ? ` · ${L("בתוקף עד", "valid until")} ${doc.validUntil.split("-").reverse().join(".")}` : ""}</div>}
+      <div className="mt-2.5 flex flex-wrap items-end gap-2">
+        {dated && (
+          <label className="block w-[170px]">
+            <span className="mb-1 block text-[11.5px] text-ink-3">{L("בתוקף עד", "Valid until")} *</span>
+            <input type="date" min={today} value={until} className="inp ltr h-11"
+              onChange={(e) => { setUntil(e.target.value); if (pendingFile && e.target.value) void upload(pendingFile, e.target.value); }} />
+          </label>
+        )}
+        <input ref={ref} type="file" accept="application/pdf,image/png,image/jpeg,image/webp" className="sr-only" tabIndex={-1} aria-hidden="true"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f, until); }} />
+        <button type="button" className="btn h-11" disabled={busy} onClick={() => ref.current?.click()}>
           {busy && <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />}
-          {doc ? L("החלפה", "Replace") : L("העלאה", "Upload")}
+          {busy ? L("מעלה…", "Uploading…") : doc ? L("החלפת קובץ", "Replace file") : L("בחירת קובץ", "Choose a file")}
         </button>
+        {pendingFile && !busy && <span className="min-w-0 truncate text-[12.5px] text-ink-3"><bdi>{pendingFile.name}</bdi></span>}
       </div>
       {err && <div className="err">{err}</div>}
     </div>
@@ -334,7 +378,7 @@ function Agreement({ token, agreement, supplier, legalId, defaultName, signed, o
     <div className="space-y-3">
       <div className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-xl border border-line bg-fill/40 p-4 text-[13.5px] leading-relaxed">{body}</div>
       {signed ? (
-        <div className="notice notice-ok">{L(`ההסכם נחתם על ידי ${signed.name} · עותק יישלח אליך במייל`, `Agreement signed by ${signed.name} · a copy will be emailed to you`)}</div>
+        <div className="notice notice-ok">{L(`ההסכם נחתם על ידי ${signed.name} · עותק חתום יישמר בפורטל הספקים (מסמכים וחוזים)`, `Agreement signed by ${signed.name} · a signed copy is kept in the supplier portal (Documents & contracts)`)}</div>
       ) : (
         <>
           <div>
@@ -343,9 +387,9 @@ function Agreement({ token, agreement, supplier, legalId, defaultName, signed, o
             <div className="hint">{L("חתמו עם האצבע או העכבר בתוך התיבה", "Sign with your finger or mouse inside the box")}</div>
           </div>
           <label className="block"><span className="lbl">{L("שם מלא של החותם", "Signer's full name")} *</span><input value={name} onChange={(e) => setName(e.target.value)} className="inp" autoComplete="name" /></label>
-          <p className="text-[12px] text-ink-3">{L("החתימה מתועדת עם תאריך, שעה, כתובת IP ו־hash של המסמך. זהותך מאומתת באמצעות הקישור האישי שנשלח לאימייל שלך.", "The signature is recorded with date, time, IP and a document hash. Your identity is verified by the personal link sent to your email.")}</p>
+          <p className="text-[12px] text-ink-3">{L("החתימה מתועדת עם תאריך, שעה, כתובת הרשת וטביעת אצבע דיגיטלית של המסמך. זהותך מאומתת באמצעות הקישור האישי שנשלח לאימייל שלך.", "The signature is recorded with date, time, network address and a digital fingerprint of the document. Your identity is verified by the personal link sent to your email.")}</p>
           {err && <div className="err">{err}</div>}
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={sign}>{busy && <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />}{L("חתימה על ההסכם", "Sign the agreement")}</button>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={sign}>{busy && <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />}{L("חתימה ושליחה לאישור", "Sign and submit for approval")}</button>
         </>
       )}
     </div>

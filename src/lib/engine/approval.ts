@@ -4,6 +4,7 @@ import "server-only";
 import { db, j } from "../db";
 import { notify } from "../notify";
 import { sendMail, appUrl, btn, esc } from "../mail";
+import { mailRequestUpdate, requestUpdateText, requestLink } from "../supplierMail";
 import { token } from "../auth";
 import type { Ctx } from "../auth";
 import { ROLE_DEFAULTS, restrictActions, type Role } from "../perms";
@@ -248,15 +249,31 @@ export async function tellReturned(requestId: string, comment: string): Promise<
     await db.message.create({ data: { organizationId: r.organizationId, entityType: "request", entityId: r.id, channel: "internal", authorName: "מערכת · System", text: `הוחזרה לתיקון אל ${creator.name}: ${comment}` } });
     return { to: "creator", name: creator.name };
   }
+  if (r.source !== "portal") {
+    // staff-entered request whose creator is gone: the supplier's internal owner takes it over (the supplier never sent it)
+    const owner = r.supplier.ownerId ? await db.user.findUnique({ where: { id: r.supplier.ownerId } }) : null;
+    if (owner) await notify([owner.id], { kind: "approval", title: `${r.number} הוחזרה לתיקון · ${r.supplier.name}`, titleEn: `${r.number} was returned for changes · ${r.supplier.name}`, body: comment, link: `/payments/${r.id}` });
+    return { to: "creator", name: owner?.name ?? "—" };
+  }
   await tellSupplier(r.id, `נדרש תיקון בדרישה ${r.number}`, `הערת החברה: ${comment}`);
   return { to: "supplier", name: r.supplier.name };
 }
 
-/** Message to the supplier: email + portal thread. */
+/** Message to the supplier: email + portal thread, in the supplier's words (Hebrew + English), linking to the request. */
 export async function tellSupplier(requestId: string, subject: string, body: string) {
   const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId }, include: { supplier: true } });
+  const kind = /אושרה|approved/i.test(subject) ? "approved" : /תיקון|change|fix/i.test(subject) ? "changes" : /נדחתה|reject/i.test(subject) ? "rejected" : null;
+  // a staff-entered request returned for changes goes back to the staff member who entered it, not to the supplier
+  if (kind === "changes" && r.source !== "portal") return;
+  if (kind) {
+    const comment = kind === "approved" ? "" : body.replace(/^\s*(נימוק|הערת החברה|reason|comment)\s*:\s*/i, "");
+    const t = requestUpdateText(kind, r, comment);
+    await db.message.create({ data: { organizationId: r.organizationId, entityType: "request", entityId: r.id, channel: "supplier", authorName: "מערכת · System", text: `${t.body.he}\n${t.body.en}` } });
+    await mailRequestUpdate(r.id, kind, comment);
+    return;
+  }
   await db.message.create({ data: { organizationId: r.organizationId, entityType: "request", entityId: r.id, channel: "supplier", authorName: "מערכת · System", text: `${subject}. ${body}` } });
-  if (r.supplier.email) await sendMail(r.organizationId, r.supplier.email, subject, `<p>${body}</p>${btn(appUrl("/portal"), "לפורטל הספקים · Supplier portal")}`, "supplier");
+  if (r.supplier.email) await sendMail(r.organizationId, r.supplier.email, subject, `<p>${esc(body)}</p>${btn(requestLink(r.id), "לצפייה בפורטל · View in the portal")}`, "supplier");
 }
 
 /** Budget usage is consumed on submission and released if the request is rejected / returned / cancelled (credit notes never consume). */

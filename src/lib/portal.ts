@@ -39,3 +39,28 @@ export async function destroyPortalSession() {
   if (t) await db.portalSession.deleteMany({ where: { token: t } });
   c.delete(PORTAL_COOKIE);
 }
+
+// ───────────── in-memory request limiter (single instance) ─────────────
+// Counts attempts per key in a sliding window. Used for portal sign-in code requests (identical for registered and
+// unregistered addresses, so the answer never reveals which is which) and for public upload links.
+const buckets = new Map<string, number[]>();
+
+/** Record one attempt for `key`. Returns { ok: false, retryMinutes } once `max` attempts fall inside `windowMs`. */
+export function limitHit(key: string, max: number, windowMs: number) {
+  const now = Date.now();
+  const hits = (buckets.get(key) ?? []).filter((t) => t > now - windowMs);
+  if (hits.length >= max) {
+    buckets.set(key, hits);
+    return { ok: false as const, retryMinutes: Math.max(1, Math.ceil((hits[0] + windowMs - now) / 60000)) };
+  }
+  hits.push(now);
+  buckets.set(key, hits);
+  if (buckets.size > 5000) for (const [k, v] of buckets) if (!v.some((t) => t > now - windowMs)) buckets.delete(k);
+  return { ok: true as const, retryMinutes: 0 };
+}
+
+/** Only same-origin portal paths survive as a post-login destination (no "//host", no other app areas). */
+export function safePortalNext(n: unknown) {
+  const s = typeof n === "string" ? n : "";
+  return /^\/portal(\/[A-Za-z0-9_\-/]*)?(\?[A-Za-z0-9_=&%.-]*)?(#[\w-]*)?$/.test(s) && !s.startsWith("/portal/login") && !s.includes("//") ? s : "/portal";
+}

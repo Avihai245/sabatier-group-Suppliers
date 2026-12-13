@@ -2,11 +2,11 @@
 // scopes every query by supplierId. Ids coming from forms are always re-checked against this supplier.
 import "server-only";
 import crypto from "crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { sha256 } from "@/lib/auth";
-import { getPortalSupplier } from "@/lib/portal";
+import { getPortalSupplier, safePortalNext } from "@/lib/portal";
 import { getI18n } from "@/i18n";
 import type { Supplier, Organization } from "@prisma/client";
 
@@ -27,7 +27,11 @@ async function currentContact(sup: Supplier) {
 
 export async function portalCtx() {
   const sup = (await getPortalSupplier()) as PortalSupplier | null;
-  if (!sup) redirect("/portal/login");
+  if (!sup) {
+    // come back to the page that was asked for after signing in (same-origin portal paths only)
+    const next = safePortalNext((await headers()).get("x-pathname"));
+    redirect(next === "/portal" ? "/portal/login" : `/portal/login?next=${encodeURIComponent(next)}`);
+  }
   if (!sup.portalEnabled || BLOCKED_STATUSES.includes(sup.status)) redirect("/portal/login?closed=1");
   const { L, locale } = await getI18n();
   const contact = await currentContact(sup);
@@ -77,9 +81,9 @@ export async function checkPortalOtp(email: string, purpose: string, code: strin
   return otp;
 }
 
-/** How many codes were sent to this address recently (throttles code requests). */
+/** How many still-unused codes were sent to this address recently (throttles code requests; a used code no longer counts). */
 export async function recentOtps(email: string, refId: string | null, minutes = 15) {
-  return db.portalOtp.count({ where: { email: email.toLowerCase(), purpose: "login", refId, createdAt: { gt: new Date(Date.now() - minutes * 60000) } } });
+  return db.portalOtp.count({ where: { email: email.toLowerCase(), purpose: "login", refId, used: false, createdAt: { gt: new Date(Date.now() - minutes * 60000) } } });
 }
 
 /** After a fresh OTP for the bank change: a 15-minute, single-use grant bound to this supplier (server-side row + cookie). */
@@ -115,4 +119,26 @@ export function docState(d: { status: string; validUntil: Date | null }) {
     if (days <= 30) return "expiring";
   }
   return d.status === "expired" ? "expired" : "valid";
+}
+
+/**
+ * Requests of this supplier under an open duplicate suspicion → the invoice number they resemble (another request of
+ * the same supplier), so the portal can ask "if it's separate, write to us".
+ */
+export async function duplicateHints(supplierId: string, requests: { id: string; flags: string }[]) {
+  const out = new Map<string, string>();
+  if (!requests.length) return out;
+  const open = await db.exception.findMany({ where: { supplierId, status: "open", type: "duplicate_invoice", requestId: { in: requests.map((r) => r.id) } }, select: { requestId: true } });
+  if (!open.length) return out;
+  const refOf = new Map<string, string>();
+  for (const e of open) {
+    const r = requests.find((x) => x.id === e.requestId);
+    let flags: { code?: string; ref?: string }[] = [];
+    try { flags = JSON.parse(r?.flags || "[]"); } catch { /* ignore */ }
+    const ref = flags.find((f) => f.code === "twin" || f.code === "duplicate_invoice")?.ref;
+    if (r && ref) refOf.set(r.id, ref);
+  }
+  const twins = refOf.size ? await db.paymentRequest.findMany({ where: { supplierId, id: { in: [...refOf.values()] } }, select: { id: true, invoiceNumber: true } }) : [];
+  for (const [rid, ref] of refOf) { const t = twins.find((x) => x.id === ref); if (t) out.set(rid, t.invoiceNumber); }
+  return out;
 }

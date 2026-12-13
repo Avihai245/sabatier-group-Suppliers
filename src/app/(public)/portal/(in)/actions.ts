@@ -11,11 +11,13 @@ import { sendOtp } from "@/lib/otp";
 import { sendMail, esc } from "@/lib/mail";
 import { extractInvoice, type Extracted } from "@/lib/extract";
 import { submitPaymentRequest, resubmitRequest, openException } from "@/lib/engine/requests";
-import { currentStep } from "@/lib/engine/approval";
+import { currentStep, dueDateFor } from "@/lib/engine/approval";
+import { mailRequestReceived, mailBankChangeRequested } from "@/lib/supplierMail";
 import type { Flag } from "@/lib/engine/validation";
 import { run, str, numv, type ActionResult } from "@/lib/action";
 import { readStored } from "@/lib/files";
 import { DOC_TYPES } from "@/lib/status";
+import { supplierCanFix, RETURNED_INTERNAL } from "../_lib/pstatus";
 import { portalCtx, budgetControlOn, checkPortalOtp, issueBankGrant, hasBankGrant, consumeBankGrant, recentOtps, CERT_EXCLUDE } from "../_lib/ctx";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -102,6 +104,10 @@ export async function submitPortalRequest(_: ActionResult, fd: FormData): Promis
       if (!b) fe.budgetId = L("התקציב שנבחר אינו שלך", "That budget does not belong to you");
     } else if (needBudget) fe.budgetId = L("יש לבחור פרויקט ותקציב", "Choose a project budget");
     if (Object.keys(fe).length) return { ok: false, fieldErrors: fe, error: L("יש לתקן את השדות המסומנים", "Please fix the highlighted fields") };
+    if (budgetId) {
+      const b = await db.supplierBudget.findFirst({ where: { id: budgetId, supplierId: sup.id } });
+      if (b && b.month !== billingMonth) return { ok: false, fieldErrors: { budgetId: L("התקציב שנבחר אינו של חודש החיוב — בחרו פרויקט של אותו חודש", "The chosen budget is for another billing month. Pick a project of that month") }, error: L("הפרויקט שנבחר אינו מתאים לחודש החיוב", "The chosen project doesn't match the billing month") };
+    }
 
     const res = await submitPaymentRequest({
       orgId: sup.organizationId, supplierId: sup.id, invoiceNumber, invoiceDate, billingMonth,
@@ -109,12 +115,15 @@ export async function submitPortalRequest(_: ActionResult, fd: FormData): Promis
       department: sup.department, budgetId, fileHash: draft!.sha256, filePath: draft!.filePath, source: "portal", actorName: actor,
     }, null);
     if (!res.ok) {
-      return { ok: false, fieldErrors: flagsToFields(res.flags, locale), data: { flags: res.flags }, error: L("הדרישה לא הוגשה — יש בדיקות חוסמות", "Not submitted — blocking checks failed") };
+      const block = res.flags.find((f) => f.severity === "block");
+      return { ok: false, fieldErrors: flagsToFields(res.flags, locale), data: { flags: res.flags }, error: block ? (locale === "en" ? block.en : block.he) : L("הדרישה לא הוגשה", "The request was not submitted") };
     }
     // attach the already-stored invoice file to the new request
     await db.document.update({ where: { id: draft!.id }, data: { paymentRequestId: res.id, status: "valid", uploadedBy: actor } });
+    await mailRequestReceived(res.id);
+    const saved = await db.paymentRequest.findUnique({ where: { id: res.id }, select: { dueDate: true } });
     revalidatePath("/portal", "layout");
-    return { ok: true, message: `${L("הדרישה הוגשה", "Request submitted")} · ${res.number}`, data: { id: res.id, number: res.number, approver: res.approver ?? null, flags: res.flags } };
+    return { ok: true, message: `${L("הדרישה הוגשה", "Request submitted")} · ${res.number}`, data: { id: res.id, number: res.number, approver: res.approver ?? null, flags: res.flags, dueDate: saved?.dueDate?.toISOString() ?? null, terms: sup.paymentTerms } };
   });
 }
 
@@ -146,12 +155,18 @@ export async function resubmitPortalRequest(_: ActionResult, fd: FormData): Prom
     const r = await ownRequest(sup.id, str(fd, "requestId"));
     if (!r) return { ok: false, error: L("הדרישה לא נמצאה", "Request not found") };
     if (r.status !== "changes") return { ok: false, error: L("הדרישה אינה ממתינה לתיקון", "This request is not awaiting changes") };
+    // a request entered by company staff is returned to that staff member, never to the supplier
+    if (!supplierCanFix(r)) return { ok: false, error: L(RETURNED_INTERNAL.he, RETURNED_INTERNAL.en) };
     const fe: Record<string, string> = {};
     const invoiceNumber = str(fd, "invoiceNumber");
     const billingMonth = str(fd, "billingMonth");
     const before = numv(fd, "amountBeforeVat");
     let vat = numv(fd, "vatAmount");
     const budgetId = str(fd, "budgetId") || null;
+    const invoiceDateS = str(fd, "invoiceDate");
+    const invoiceDate = invoiceDateS ? new Date(invoiceDateS) : r.invoiceDate;
+    if (!invoiceDate || isNaN(invoiceDate.getTime())) fe.invoiceDate = L("נדרש תאריך חשבונית", "Invoice date is required");
+    else if (invoiceDate.getTime() > Date.now() + 86400000) fe.invoiceDate = L("תאריך החשבונית עתידי", "Invoice date is in the future");
     if (!invoiceNumber) fe.invoiceNumber = L("נדרש מספר חשבונית", "Invoice number is required");
     if (!YM.test(billingMonth)) fe.billingMonth = L("נדרש חודש חיוב", "Billing month is required");
     if (!isFinite(before) || before <= 0) fe.amountBeforeVat = L("נדרש סכום לפני מע״מ גדול מאפס", "Amount before VAT must be greater than zero");
@@ -168,8 +183,12 @@ export async function resubmitPortalRequest(_: ActionResult, fd: FormData): Prom
     if (!res.ok) {
       const fe2 = flagsToFields(res.flags, locale);
       // blocks that belong to no form field (supplier on hold, missing certificates…) go in the message itself
-      return { ok: false, fieldErrors: fe2, data: { flags: res.flags }, error: L("ההגשה החוזרת נחסמה", "Resubmission was blocked") + (fe2._general ? ` — ${fe2._general}` : "") };
+      const block = res.flags.find((f) => f.severity === "block");
+      return { ok: false, fieldErrors: fe2, data: { flags: res.flags }, error: block ? (locale === "en" ? block.en : block.he) : L("ההגשה החוזרת לא בוצעה", "The resubmission didn't go through") };
     }
+    // the invoice date is part of the fix: store it and move the expected payment date with it (end of month + terms)
+    if (invoiceDate && (!r.invoiceDate || invoiceDate.getTime() !== r.invoiceDate.getTime()))
+      await db.paymentRequest.update({ where: { id: r.id }, data: { invoiceDate, dueDate: dueDateFor(invoiceDate, sup.paymentTerms) } });
     await db.message.create({ data: { organizationId: sup.organizationId, entityType: "request", entityId: r.id, channel: "supplier", authorName: actor, fromSupplier: true, text: L("הדרישה תוקנה והוגשה מחדש.", "The request was corrected and resubmitted.") } });
     revalidatePath("/portal", "layout");
     return { ok: true, message: `${L("הדרישה הוגשה מחדש", "Request resubmitted")} · ${r.number}` };
@@ -177,6 +196,22 @@ export async function resubmitPortalRequest(_: ActionResult, fd: FormData): Prom
 }
 
 // ───────────── Payments: receipt upload ─────────────
+
+export type ReceiptGuess = { docNo?: string; docDate?: string; amount?: number; read: boolean };
+
+/** Read a receipt the supplier is about to upload (nothing is stored here) to prefill number, date and amount. */
+export async function readReceiptFile(fd: FormData): Promise<ActionResult<ReceiptGuess>> {
+  return run<ReceiptGuess>(async () => {
+    const { sup, L } = await portalCtx();
+    const p = await db.payment.findFirst({ where: { id: str(fd, "paymentId"), request: { supplierId: sup.id } }, select: { id: true } });
+    if (!p) return { ok: false, error: L("התשלום לא נמצא", "Payment not found") };
+    const file = fileFrom(fd, "file");
+    if (!file || file.size > 10 * 1024 * 1024 || !DOCS_ONLY.includes(file.type)) return { ok: true, data: { read: false } };
+    const x = await extractInvoice(Buffer.from(await file.arrayBuffer()), file.type);
+    const read = !!(x.invoiceNumber || x.invoiceDate || x.total);
+    return { ok: true, data: { read, docNo: x.invoiceNumber, docDate: x.invoiceDate, amount: x.total } };
+  });
+}
 
 export async function uploadPaymentReceipt(_: ActionResult, fd: FormData): Promise<ActionResult> {
   return run<unknown>(async () => {
@@ -311,6 +346,7 @@ export async function submitBankChange(_: ActionResult, fd: FormData): Promise<A
     await openException({ orgId: sup.organizationId, type: "bank_change", severity: "high", title: `שינוי פרטי בנק · ${sup.name}`, titleEn: `Bank details change · ${sup.name}`, detail, detailEn, supplierId: sup.id, bankAccountId: acc.id });
     const fin = await usersByRole(sup.organizationId, ["finmgr"]);
     await notify([...fin.map((u) => u.id), sup.ownerId], { kind: "bank", title: `בקשת שינוי חשבון בנק · ${sup.name}`, titleEn: `Bank account change request · ${sup.name}`, body: "החשבון החדש ממתין לאימות. התשלומים לספק מושהים עד לאימות.", bodyEn: "The new account is pending verification. Payments to the supplier are on hold until it is verified.", link: `/suppliers/${sup.id}` });
+    await mailBankChangeRequested(sup.id, { bankName, accountNumber }, actor);
     await audit(null, { orgId: sup.organizationId, actorName: actor, action: "bank.requested", entityType: "BankAccount", entityId: acc.id, entityLabel: acc.code, after: { bankName, bankCode, branch, account: `••••${accountNumber.slice(-4)}`, holderName, otpVerified: true }, source: "portal" });
     revalidatePath("/portal", "layout");
     return { ok: true, message: `${L("הבקשה נשלחה לאימות", "Request sent for verification")} · ${acc.code}`, data: { step: "done" } };

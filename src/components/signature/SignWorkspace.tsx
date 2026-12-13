@@ -53,18 +53,20 @@ export function SignWorkspace({ pdfUrl, fields, signerName, action, hidden, cons
   return (
     <div className="space-y-5">
       <section className="card">
+        {/* phone: title on its own row, the actions wrap underneath; "full screen" is the primary way to read the PDF */}
         <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-t-[inherit] border-b border-line bg-surface px-4 py-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
             <div className="text-[14px] font-medium">{L("המסמך לחתימה", "Document to sign")}</div>
             <div className="text-[12.5px] text-ink-3" data-testid="fields-progress">
               {interactive.length === 0 ? L("קראו את המסמך וחתמו למטה", "Review the document and sign below")
-                : missing.length ? L(`נותרו ${missing.length} שדות למילוי מתוך ${interactive.length} · מסומנים בצהוב`, `${missing.length} of ${interactive.length} fields left · highlighted in yellow`)
+                : missing.length ? L(`${missing.length === 1 ? "נותר שדה אחד" : `נותרו ${missing.length} שדות`} למילוי מתוך ${interactive.length} · מסומנים בצהוב`, `${missing.length} of ${interactive.length} ${interactive.length === 1 ? "field" : "fields"} left · highlighted in yellow`)
                 : L("כל השדות מולאו ✓", "All fields completed ✓")}
             </div>
           </div>
-          {missing.length > 0 && <button type="button" className="btn btn-primary btn-sm" data-testid="next-field" onClick={() => goTo(missing[0])}>{L("לשדה הבא", "Next field")} ↓</button>}
-          <a href={pdfUrl} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm">{L("פתיחה בחלון חדש", "Open in new tab")}</a>
-          <a href={`${pdfUrl}${pdfUrl.includes("?") ? "&" : "?"}download=1`} className="btn btn-sm">{L("הורדה", "Download")}</a>
+          <a href={pdfUrl} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm min-h-10 sm:hidden">{L("פתיחה במסך מלא", "Open full screen")}</a>
+          {missing.length > 0 && <button type="button" className="btn btn-sm min-h-10 sm:min-h-0 sm:border-transparent sm:bg-accent-solid sm:text-white sm:hover:bg-accent-solid-hover" data-testid="next-field" onClick={() => goTo(missing[0])}>{L("לשדה הבא", "Next field")} ↓</button>}
+          <a href={pdfUrl} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm hidden sm:inline-flex">{L("פתיחה בחלון חדש", "Open in new tab")}</a>
+          <a href={`${pdfUrl}${pdfUrl.includes("?") ? "&" : "?"}download=1`} className="btn btn-sm min-h-10 sm:min-h-0">{L("הורדה", "Download")}</a>
         </div>
         <div className="max-h-[78vh] overflow-y-auto bg-fill/50 p-3 sm:p-4">
           <div ref={wrapRef} className="w-full">

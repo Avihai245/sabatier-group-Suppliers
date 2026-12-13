@@ -185,7 +185,7 @@ async function drawSignature(page) {
   await shot(page, "3-tracking");
 
   // ── 4. the supplier ──
-  const mail = await lastMail(supplier.email, /sign/);
+  const mail = await lastMail(supplier.email, /\/sign\//);
   const link = linkFrom(mail, "/sign/");
   check("email: signing request with a personal link reached the supplier's address", !!link, "no /sign/ link in outbox");
   const anon = await browser.newContext({ viewport: { width: 1280, height: 950 }, locale: "he-IL" });
@@ -330,7 +330,7 @@ async function drawSignature(page) {
     c2 = page.url().split("/").pop();
     n2 = (await db.contract.findUnique({ where: { id: c2 } })).number;
   });
-  const oldLink = linkFrom(await lastMail(sup2.email, /sign/), "/sign/");
+  const oldLink = linkFrom(await lastMail(sup2.email, /\/sign\//), "/sign/");
   await step("reminder: counted and shown in tracking", async () => {
     await page.locator("button", { hasText: /תזכורת|Remind/ }).first().click();
     // poll the DB: a toast from an earlier step may still be on screen
@@ -345,7 +345,7 @@ async function drawSignature(page) {
     await page.locator("button", { hasText: /מחדש|Resend/ }).first().click();
     await page.waitForFunction(() => document.querySelectorAll('[role="status"]').length > 0);
     await page.waitForTimeout(800);
-    const fresh = linkFrom(await lastMail(sup2.email, /sign/), "/sign/");
+    const fresh = linkFrom(await lastMail(sup2.email, /\/sign\//), "/sign/");
     if (!fresh || fresh === oldLink) throw new Error("link not rotated");
     const p2 = await anon.newPage();
     await p2.goto(BASE + oldLink);
@@ -354,7 +354,7 @@ async function drawSignature(page) {
     if (!/אינו תקין|not valid/.test(t)) throw new Error("old link still works");
   });
   await step("decline: supplier refuses with a reason → contract closed, sender notified, resend offered", async () => {
-    const fresh = linkFrom(await lastMail(sup2.email, /sign/), "/sign/");
+    const fresh = linkFrom(await lastMail(sup2.email, /\/sign\//), "/sign/");
     const p2 = await anon.newPage();
     await p2.goto(BASE + fresh);
     await p2.locator("button[type=submit]").first().click();
@@ -381,7 +381,7 @@ async function drawSignature(page) {
     if (r.status() !== 403) throw new Error("status " + r.status());
   });
   await step("mobile: signing workspace fits a 390px phone without horizontal overflow", async () => {
-    const fresh = linkFrom(await lastMail(sup2.email, /sign/), "/sign/");
+    const fresh = linkFrom(await lastMail(sup2.email, /\/sign\//), "/sign/");
     const m = await browser.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
     const mp = await m.newPage();
     await mp.goto(BASE + fresh);

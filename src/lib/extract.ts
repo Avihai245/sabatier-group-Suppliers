@@ -28,10 +28,23 @@ export async function extractInvoice(buf: Buffer, mime: string): Promise<Extract
 }
 
 // ───────────── parsing (pure, exported for testing) ─────────────
+// Text pulled out of a PDF comes in three shapes, all handled:
+//  · logical order with the number written after the label     "סה״כ לפני מע״מ: 4,000.00"
+//  · logical order with the number before the label (RTL table: label right, amount left → read left to right)
+//                                                             "₪ 4,000.00 סה״כ לפני מע״מ:"   "24017 חשבונית מס מספר"
+//  · visual order (glyphs drawn left→right): Hebrew words reversed, numbers intact
+//                                                             "4,000.00 :מ״עמ ינפל כ״הס"
+// Each line is therefore tried as written, with its words put back in logical order, and fully reversed (PDFs that
+// reverse digits too), and amounts are looked for on both sides of a label (and on the next line for label columns).
 
 const reverse = (s: string) => [...s].reverse().join("");
 /** Normalise Hebrew punctuation variants (geresh/gershayim, quotes) so labels match consistently. */
 const norm = (s: string) => s.replace(/[׳'`’]/g, "׳").replace(/[״"“”]/g, "״").replace(/[‎‏‪-‮]/g, "").replace(/\s+/g, " ").trim();
+
+/** Visual → logical: reverse the word order and the letters of Hebrew words; numbers and Latin words stay as they are. */
+function visualToLogical(l: string) {
+  return l.split(" ").reverse().map((w) => (HEB.test(w) ? reverse(w) : w)).join(" ");
+}
 
 /** A number like 24,068.00 / 24068 / 1.234,50 → 24068 */
 function parseAmount(raw: string): number | undefined {
@@ -44,15 +57,19 @@ function parseAmount(raw: string): number | undefined {
 }
 
 const AMT = String.raw`(?:[₪$]|ILS|USD|NIS|ש״ח)?\s*(-?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|-?\d+(?:\.\d{1,2})?)(?![\d.,]*\d)`;
+const PCT = /(\d+(?:\.\d+)?\s*%|%\s*\d+(?:\.\d+)?)/g;
+const DATEISH = /\b\d{1,4}[/.\-]\d{1,2}[/.\-]\d{2,4}\b/g;
 
-/** Each candidate line in its readable orientation(s). Visual-order Hebrew lines are reversed back. */
-function candidates(text: string) {
-  const out: string[] = [];
+type Row = { variants: string[] };
+/** Each source line in its readable orientations (as written, words re-ordered, fully reversed). */
+function rows(text: string): Row[] {
+  const out: Row[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const l = norm(raw);
     if (!l) continue;
-    out.push(l);
-    if (HEB.test(l)) out.push(reverse(l));
+    const v = [l];
+    if (HEB.test(l)) { const w = visualToLogical(l); if (w !== l) v.push(w); const f = reverse(l); if (!v.includes(f)) v.push(f); }
+    out.push({ variants: v });
   }
   return out;
 }
@@ -65,9 +82,9 @@ function validDate(y: number, m: number, d: number) {
 }
 
 function findDate(s: string): string | null {
-  let m = s.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
+  let m = s.match(/(?<!\d)(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/);
   if (m) { const v = validDate(+m[1], +m[2], +m[3]); if (v) return v; }
-  m = s.match(/\b(\d{1,2})[/.\-](\d{1,2})[/.\-](20\d{2}|\d{2})\b/);
+  m = s.match(/(?<!\d)(\d{1,2})[/.\-](\d{1,2})[/.\-](20\d{2}|\d{2})(?!\d)/);
   if (m) {
     const y = m[3].length === 2 ? 2000 + +m[3] : +m[3];
     const v = validDate(y, +m[2], +m[1]); // Israeli / European: day first
@@ -77,32 +94,51 @@ function findDate(s: string): string | null {
 }
 
 // Labels (logical order). Order matters: "before VAT" is tested before "VAT", "total" lines that say "before" are excluded.
-const L_BEFORE = /(סה״כ\s*לפני\s*מע״מ|לפני\s*מע״מ|סכום\s*לפני\s*מע״מ|סכום\s*ביניים|subtotal|sub-total|amount\s*before\s*vat|net\s*amount|total\s*before\s*vat|total\s*excl(?:uding|\.)?\s*vat)/i;
+const L_BEFORE = /(סה״כ\s*לפני\s*מע״מ|לפני\s*מע״מ|סכום\s*לפני\s*מע״מ|סה״כ\s*ללא\s*מע״מ|ללא\s*מע״מ|סכום\s*ביניים|סה״כ\s*חייב\s*במע״מ|subtotal|sub-total|amount\s*before\s*vat|net\s*amount|total\s*before\s*vat|total\s*excl(?:uding|\.)?\s*vat)/i;
 const L_VAT = /(מע״מ|\bvat\b|\btax\b)/i;
-const L_TOTAL = /(סה״כ\s*לתשלום|סה״כ\s*כולל\s*מע״מ|סך\s*הכל|סה״כ|total\s*due|amount\s*due|grand\s*total|total\s*incl(?:uding|\.)?\s*vat|balance\s*due|\btotal\b)/i;
-const L_DATE = /(תאריך(?:\s*(?:חשבונית|הפקה|מסמך))?|invoice\s*date|date\s*of\s*issue|issue\s*date|\bdate\b)/i;
+const L_VAT_TOTAL = /(סה״כ\s*מע״מ|total\s*vat|vat\s*total|vat\s*amount)/i;
+const L_TOTAL = /(סה״כ\s*לתשלום|סה״כ\s*כולל\s*מע״מ|סך\s*הכל|סה״כ|לתשלום|total\s*due|amount\s*due|grand\s*total|total\s*incl(?:uding|\.)?\s*vat|balance\s*due|\btotal\b)/i;
+const L_DATE = /(תאריך(?:\s*(?:חשבונית|הפקה|מסמך|הנפקה))?|invoice\s*date|date\s*of\s*issue|issue\s*date|\bdate\b)/i;
+const NO = String.raw`([A-Za-z0-9][A-Za-z0-9\-/_.]{0,24})`;
+const HE_DOC = String.raw`(?:חשבונית(?:\s*מס)?(?:\s*\/\s*קבלה)?|חשבון\s*עסקה|קבלה)\s*(?:מס(?:׳|פר)?\.?|מספר)?`;
 const L_INVNO = [
-  /invoice\s*(?:number|no\.?|num\.?|#)\s*[:#.]?\s*([A-Za-z0-9][A-Za-z0-9\-/_.]{0,24})/i,
-  /tax\s*invoice\s*#?\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-/_.]{0,24})/i,
-  /invoice\s*#\s*([A-Za-z0-9][A-Za-z0-9\-/_.]{0,24})/i,
-  /חשבונית(?:\s*מס)?(?:\s*\/\s*קבלה)?\s*(?:מס(?:׳|פר)?\.?)?\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-/_.]{0,24})/,
-  /מספר\s*חשבונית\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-/_.]{0,24})/,
+  new RegExp(String.raw`invoice\s*(?:number|no\.?|num\.?|#)\s*[:#.]?\s*${NO}`, "i"),
+  new RegExp(String.raw`tax\s*invoice\s*#?\s*[:#]?\s*${NO}`, "i"),
+  new RegExp(String.raw`invoice\s*#\s*${NO}`, "i"),
+  new RegExp(String.raw`receipt\s*(?:number|no\.?|#)\s*[:#.]?\s*${NO}`, "i"),
+  new RegExp(String.raw`${HE_DOC}\s*[:#]?\s*${NO}`),
+  new RegExp(String.raw`מספר\s*(?:חשבונית|קבלה|מסמך)\s*[:#]?\s*${NO}`),
+  // the number before the label (RTL heading read left to right): "24017 חשבונית מס מספר"
+  new RegExp(String.raw`(?:^|\s)${NO}\s*[:#]?\s*(?:${HE_DOC}|מספר\s*(?:חשבונית|קבלה))\s*[:#]?\s*(?:מקור|העתק|העתק נאמן למקור)?\s*$`),
 ];
 
-/** Amount on a line after its label (the last number on the line that is not a percentage). */
-function amountAfter(line: string, label: RegExp): number | undefined {
-  const m = line.match(label);
-  if (!m || m.index === undefined) return undefined;
-  let rest = line.slice(m.index + m[0].length).replace(/\d+(?:\.\d+)?\s*%/g, " ");
-  rest = rest.replace(/^[^\d₪$A-Z-]*/i, "");
-  const re = new RegExp(AMT, "g");
-  let last: number | undefined;
-  for (const x of rest.matchAll(re)) { const v = parseAmount(x[1]); if (v !== undefined) last = v; }
-  return last;
+/** All amounts in a piece of text (percentages and dates removed). */
+function amountsIn(t: string) {
+  const clean = t.replace(PCT, " ").replace(DATEISH, " ");
+  const out: number[] = [];
+  for (const x of clean.matchAll(new RegExp(AMT, "g"))) { const v = parseAmount(x[1]); if (v !== undefined) out.push(v); }
+  return out;
 }
 
+/**
+ * Amount belonging to a label on a line: the last number after the label, else the number right before it
+ * (closest to the label). Returns undefined when the line has no number for it.
+ */
+function amountNear(line: string, label: RegExp): number | undefined {
+  const m = line.match(label);
+  if (!m || m.index === undefined) return undefined;
+  const after = amountsIn(line.slice(m.index + m[0].length));
+  if (after.length) return after[after.length - 1];
+  const before = amountsIn(line.slice(0, m.index));
+  return before.length ? before[before.length - 1] : undefined;
+}
+
+/** A line that is nothing but an amount (a value column printed under / next to its label). */
+const ONLY_AMOUNT = new RegExp(String.raw`^\s*(?:[₪$]|ILS|USD|NIS|ש״ח)?\s*(-?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|-?\d+\.\d{2})\s*(?:[₪$]|ILS|USD|NIS|ש״ח)?\s*$`);
+
 export function parseInvoiceText(text: string): Omit<Extracted, "text"> {
-  const lines = candidates(text);
+  const rs = rows(text);
+  const lines = rs.flatMap((r) => r.variants);
   const all = lines.join("\n");
   const out: Omit<Extracted, "text"> = { confidence: 0 };
 
@@ -110,32 +146,36 @@ export function parseInvoiceText(text: string): Omit<Extracted, "text"> {
   for (const re of L_INVNO) {
     for (const l of lines) {
       const m = l.match(re);
-      if (m && /\d/.test(m[1]) && !findDate(m[1])) { out.invoiceNumber = m[1].replace(/[.\-/]+$/, ""); break; }
+      if (m && /\d/.test(m[1]) && !findDate(m[1]) && !/^\d{9}$/.test(m[1]) /* a company id, not an invoice no. */) { out.invoiceNumber = m[1].replace(/[.\-/]+$/, ""); break; }
     }
     if (out.invoiceNumber) break;
   }
 
   // date: labelled first, then any date in the document
   for (const l of lines) {
-    if (L_DATE.test(l) && !/(due|valid|תוקף|לתשלום\s*עד|פירעון)/i.test(l)) { const d = findDate(l); if (d) { out.invoiceDate = d; break; } }
+    if (L_DATE.test(l) && !/(due|valid|תוקף|לתשלום\s*עד|פירעון|אסמכתא)/i.test(l)) { const d = findDate(l); if (d) { out.invoiceDate = d; break; } }
   }
   if (!out.invoiceDate) for (const l of lines) { const d = findDate(l); if (d) { out.invoiceDate = d; break; } }
 
-  // amounts
-  for (const l of lines) {
-    if (out.amountBeforeVat === undefined && L_BEFORE.test(l)) { const v = amountAfter(l, L_BEFORE); if (v !== undefined) { out.amountBeforeVat = v; continue; } }
-    if (L_BEFORE.test(l)) continue;
-    if (out.total === undefined && L_TOTAL.test(l) && !/(לפני|before|excl)/i.test(l)) {
-      const v = amountAfter(l, L_TOTAL);
-      if (v !== undefined) { out.total = v; continue; }
+  // amounts: per source line, the first orientation that yields a labelled amount wins
+  const nextAmount = (i: number) => { const n = rs[i + 1]?.variants[0]; const m = n?.match(ONLY_AMOUNT); return m ? parseAmount(m[1]) : undefined; };
+  rs.forEach((r, i) => {
+    for (const l of r.variants) {
+      if (L_BEFORE.test(l)) {
+        if (out.amountBeforeVat === undefined) { const v = amountNear(l, L_BEFORE) ?? nextAmount(i); if (v !== undefined) { out.amountBeforeVat = v; return; } }
+        continue;
+      }
+      if (L_TOTAL.test(l) && !/(לפני|ללא|before|excl)/i.test(l) && !(L_VAT_TOTAL.test(l) && !/כולל|incl/i.test(l))) {
+        if (out.total === undefined) { const v = amountNear(l, L_TOTAL) ?? nextAmount(i); if (v !== undefined) { out.total = v; return; } }
+        continue;
+      }
+      if (L_VAT.test(l) && out.vatAmount === undefined) {
+        const v = amountNear(l, L_VAT) ?? nextAmount(i);
+        if (v !== undefined) { out.vatAmount = v; return; }
+      }
     }
-    if (out.vatAmount === undefined && L_VAT.test(l) && !L_TOTAL.test(l.replace(/מע״מ|vat/gi, ""))) {
-      const v = amountAfter(l, L_VAT);
-      if (v !== undefined) out.vatAmount = v;
-    }
-  }
+  });
 
-  // currency
   // currency: the total line decides when it names one; otherwise whichever the document mentions
   const USD = /\bUSD\b|\$|US\s*Dollars?|דולר/i, ILS = /₪|\bILS\b|\bNIS\b|ש״ח|שקל/i;
   const totalLine = lines.find((l) => L_TOTAL.test(l) && !L_BEFORE.test(l) && (USD.test(l) || ILS.test(l)));
