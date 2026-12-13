@@ -1,5 +1,6 @@
 // Condition / action vocabulary for the rule builder (shared by server and client).
 import { CATEGORIES, DEPARTMENTS, ENTITY_TYPES, DOC_TYPES } from "@/lib/status";
+import { ROLE_LABELS, type Role } from "@/lib/perms";
 
 export type FieldType = "number" | "enum" | "bool";
 export type FieldDef = { key: string; he: string; en: string; type: FieldType; options?: { value: string; he: string; en: string }[]; unitHe?: string; unitEn?: string };
@@ -30,14 +31,14 @@ export const OPS: Record<FieldType, { value: string; he: string; en: string }[]>
 
 export const APPROVER_ROLES = [
   { value: "legal", he: "יועץ משפטי", en: "Legal counsel" },
-  { value: "cfo", he: "סמנכ״ל כספים (CFO)", en: "CFO" },
-  { value: "ceo", he: "מנכ״ל (CEO)", en: "CEO" },
+  { value: "cfo", he: "סמנכ״ל כספים", en: "CFO" },
+  { value: "ceo", he: "מנכ״ל", en: "CEO" },
 ];
 export const STEPS = [
   { value: "manager", he: "מנהל מחלקה", en: "Department manager" },
   { value: "legal", he: "יועץ משפטי", en: "Legal counsel" },
   { value: "finance", he: "מנהל כספים", en: "Finance manager" },
-  { value: "cfo", he: "CFO", en: "CFO" },
+  { value: "cfo", he: "סמנכ״ל כספים", en: "CFO" },
   { value: "ceo", he: "מנכ״ל", en: "CEO" },
 ];
 export const POSITIONS = [
@@ -53,7 +54,7 @@ export const ACTION_TYPES = [
   { value: "require_doc", he: "דרישת מסמך", en: "Require document" },
 ];
 export const DOC_OPTIONS = Object.entries(DOC_TYPES).map(([v, [he, en]]) => ({ value: v, he, en }));
-export const NOTIFY_ROLES = ["finmgr", "cfo", "ceo", "admin", "vendor", "legal"];
+export const NOTIFY_ROLES = (["finmgr", "cfo", "ceo", "admin", "vendor", "legal"] as Role[]).map((r) => ({ value: r, he: ROLE_LABELS[r][0], en: ROLE_LABELS[r][1] }));
 
 export type Cond = { field: string; op: string; value: unknown };
 export type Act = { type: string; role?: string; position?: string; step?: string; channel?: string; message?: string; doc?: string };
@@ -74,7 +75,11 @@ export function actText(a: Act, l: "he" | "en") {
   const t = lbl(ACTION_TYPES.find((x) => x.value === a.type), l);
   if (a.type === "add_approver") return `${t}: ${lbl(APPROVER_ROLES.find((x) => x.value === a.role), l)} · ${lbl(POSITIONS.find((x) => x.value === a.position), l)}`;
   if (a.type === "skip_step") return `${t}: ${lbl(STEPS.find((x) => x.value === a.step), l)}`;
-  if (a.type === "notify") return `${t}: ${a.channel ?? "email"}${a.role ? ` → ${a.role}` : ""}`;
+  if (a.type === "notify") {
+    const ch = a.channel === "app" ? (l === "en" ? "in-app" : "באפליקציה") : (l === "en" ? "email" : "אימייל");
+    const who = a.role ? lbl(NOTIFY_ROLES.find((x) => x.value === a.role), l) || a.role : "";
+    return `${t}: ${ch}${who ? ` ${l === "en" ? "→" : "←"} ${who}` : ""}`;
+  }
   if (a.type === "block") return `${t}${a.message ? `: ${a.message}` : ""}`;
   if (a.type === "require_doc") return `${t}: ${lbl(DOC_OPTIONS.find((x) => x.value === a.doc), l)}`;
   return a.type;

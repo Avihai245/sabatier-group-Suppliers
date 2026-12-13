@@ -34,7 +34,7 @@ export function OrgDetailsForm({ org, editable }: { org: Org; editable: boolean 
               {F({ name: "vatRate", label: L("שיעור מע״מ (%)", "VAT rate (%)"), def: org.vatRate, type: "number", step: "0.1", ltr: true })}
               {F({ name: "usdRate", label: L("שער דולר", "USD rate"), def: org.usdRate, type: "number", step: "0.0001", ltr: true, hint: L("משמש להמרת דרישות בדולר לשקלים בחוקים ובדוחות", "Used to convert USD requests to ILS in rules and reports") })}
               {F({ name: "defaultTerms", label: L("תנאי תשלום ברירת מחדל (שוטף+)", "Default payment terms (EOM+)"), def: org.defaultTerms, type: "number", ltr: true })}
-              {F({ name: "slaDays", label: L("SLA לשלב אישור (ימים)", "Approval step SLA (days)"), def: org.slaDays, type: "number", ltr: true, hint: L("אחרי SLA — תזכורת; אחרי פי 2 — הסלמה", "After SLA — reminder; after 2× — escalation") })}
+              {F({ name: "slaDays", label: L("זמן יעד לשלב אישור (ימים)", "Approval step SLA (days)"), def: org.slaDays, type: "number", ltr: true, hint: L("אחרי זמן היעד — תזכורת; אחרי פי 2 — הסלמה", "After SLA — reminder; after 2× — escalation") })}
             </div>
             {editable && <div className="flex justify-end"><SubmitButton>{L("שמירה", "Save")}</SubmitButton></div>}
           </div>

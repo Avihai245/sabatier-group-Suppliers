@@ -54,7 +54,7 @@ export async function changePasswordAction(_: ActionResult, fd: FormData): Promi
 export async function disableMfaAction(prev: ActionResult, fd: FormData): Promise<ActionResult> {
   return run(async (): Promise<ActionResult> => {
     const { ctx, L } = await actionCtx(anyone);
-    if (ctx.org.mfaRequired && (ctx.actions.pay || ctx.actions.verifyBank || ctx.realRole === "admin")) return { ok: false, error: L("הארגון מחייב MFA לתפקיד שלך — אי אפשר לבטל", "Your organization requires MFA for your role — it can't be turned off") };
+    if (ctx.org.mfaRequired && (ctx.actions.pay || ctx.actions.verifyBank || ctx.realRole === "admin")) return { ok: false, error: L("הארגון מחייב אימות דו־שלבי לתפקיד שלך — אי אפשר לבטל", "Your organization requires MFA for your role — it can't be turned off") };
     return mfaDisableAction(prev, fd);
   });
 }

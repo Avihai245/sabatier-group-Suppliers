@@ -56,24 +56,53 @@ export async function createClient(_: ActionResult, fd: FormData): R {
   });
 }
 
+type FieldRow = { key: string; type: string };
+/** Custom-field values posted as f_<key>: validated and merged over the stored ones. */
+function valuesFromForm(defs: FieldRow[], before: Record<string, string>, fd: FormData, L: (he: string, en: string) => string) {
+  const after = { ...before };
+  const fe: Record<string, string> = {};
+  for (const d of defs) {
+    if (!fd.has(`f_${d.key}`)) continue;
+    let v = str(fd, `f_${d.key}`);
+    if (d.type === "bool") v = fd.getAll(`f_${d.key}`).includes("on") ? "true" : "false";
+    if (v && ["number", "currency", "percent"].includes(d.type)) {
+      const n = Number(v.replace(/[₪$%,\s]/g, ""));
+      if (!isFinite(n)) { fe[`f_${d.key}`] = L("מספר לא תקין", "Invalid number"); continue; }
+      v = String(n);
+    }
+    if (v && d.type === "email" && !/^\S+@\S+\.\S+$/.test(v)) { fe[`f_${d.key}`] = L("אימייל לא תקין", "Invalid email"); continue; }
+    if (v) after[d.key] = v; else delete after[d.key];
+  }
+  return { after, fe };
+}
+
+/** The client file's single edit: core details and every client field in one save. */
 export async function updateClient(_: ActionResult, fd: FormData): R {
   return run(async (): Promise<ActionResult> => {
     const ctx = await requireAction(null, "clients");
     const { L } = await getI18n();
     const c = await loadClient(ctx.org.id, str(fd, "id"));
+    const fe: Record<string, string> = {};
     const name = str(fd, "name");
-    if (!name) return { ok: false, fieldErrors: { name: L("שדה חובה", "Required") } };
+    if (!name) fe.name = L("שדה חובה", "Required");
     const retainer = numv(fd, "retainer");
-    if (!isFinite(retainer) || retainer < 0) return { ok: false, fieldErrors: { retainer: L("סכום לא תקין", "Invalid amount") } };
+    if (!isFinite(retainer) || retainer < 0) fe.retainer = L("סכום לא תקין", "Invalid amount");
     const cardcomId = str(fd, "cardcomId") || null;
-    if (cardcomId && (await db.client.findFirst({ where: { organizationId: ctx.org.id, cardcomId, id: { not: c.id } } }))) return { ok: false, fieldErrors: { cardcomId: L("מזהה קארדקום כבר משויך ללקוח אחר", "Cardcom id already belongs to another client") } };
+    if (cardcomId && (await db.client.findFirst({ where: { organizationId: ctx.org.id, cardcomId, id: { not: c.id } } }))) fe.cardcomId = L("מזהה קארדקום כבר משויך ללקוח אחר", "Cardcom id already belongs to another client");
     const ownerId = str(fd, "ownerId") || null;
-    if (ownerId && !(await db.user.findFirst({ where: { id: ownerId, organizationId: ctx.org.id } }))) return { ok: false, fieldErrors: { ownerId: L("משתמש לא נמצא", "User not found") } };
+    if (ownerId && !(await db.user.findFirst({ where: { id: ownerId, organizationId: ctx.org.id } }))) fe.ownerId = L("משתמש לא נמצא", "User not found");
+    const before = j<Record<string, string>>(c.values, {});
+    const defs = fd.has("withFields") ? await db.clientField.findMany({ where: { organizationId: ctx.org.id }, select: { key: true, type: true } }) : [];
+    const v = valuesFromForm(defs, before, fd, L);
+    Object.assign(fe, v.fe);
+    if (Object.keys(fe).length) return { ok: false, fieldErrors: fe, error: L("יש לתקן את השדות המסומנים", "Please fix the highlighted fields") };
     const next = { name, retainer, cardcomId, ownerId, currency: str(fd, "currency") || c.currency };
     const d = diff(c as unknown as Record<string, unknown>, next);
-    if (!d.changed) return { ok: true, message: L("לא היו שינויים", "No changes") };
-    await db.client.update({ where: { id: c.id }, data: next });
-    await audit(ctx, { action: "client.updated", entityType: "client", entityId: c.id, entityLabel: name, before: d.before, after: d.after });
+    const dv = diff(before, v.after);
+    const valuesChanged = dv.changed || Object.keys(before).length !== Object.keys(v.after).length;
+    if (!d.changed && !valuesChanged) return { ok: true, message: L("לא היו שינויים", "No changes") };
+    await db.client.update({ where: { id: c.id }, data: { ...next, ...(valuesChanged ? { values: JSON.stringify(v.after) } : {}) } });
+    await audit(ctx, { action: "client.updated", entityType: "client", entityId: c.id, entityLabel: name, before: { ...d.before, ...dv.before }, after: { ...d.after, ...dv.after } });
     return { ok: true, message: L("פרטי הלקוח עודכנו", "Client details updated") };
   });
 }
@@ -154,36 +183,6 @@ export async function addClientField(_: ActionResult, fd: FormData): R {
     }
     await audit(ctx, { action: "client.field_added", entityType: "client_field", entityId: f.id, entityLabel: f.label, after: def });
     return { ok: true, message: L(`השדה "${f.label}" נוסף וזמין לכל הלקוחות`, `Field "${f.labelEn || f.label}" added for all clients`) };
-  });
-}
-
-export async function saveClientValues(_: ActionResult, fd: FormData): R {
-  return run(async (): Promise<ActionResult> => {
-    const ctx = await requireAction(null, "clients");
-    const { L } = await getI18n();
-    const c = await loadClient(ctx.org.id, str(fd, "id"));
-    const defs = await db.clientField.findMany({ where: { organizationId: ctx.org.id } });
-    const before = j<Record<string, string>>(c.values, {});
-    const after = { ...before };
-    const fe: Record<string, string> = {};
-    for (const d of defs) {
-      if (!fd.has(`f_${d.key}`)) continue;
-      let v = str(fd, `f_${d.key}`);
-      if (d.type === "bool") v = fd.getAll(`f_${d.key}`).includes("on") ? "true" : "false";
-      if (v && ["number", "currency", "percent"].includes(d.type)) {
-        const n = Number(v.replace(/[₪$%,\s]/g, ""));
-        if (!isFinite(n)) { fe[`f_${d.key}`] = L("מספר לא תקין", "Invalid number"); continue; }
-        v = String(n);
-      }
-      if (v && d.type === "email" && !/^\S+@\S+\.\S+$/.test(v)) { fe[`f_${d.key}`] = L("אימייל לא תקין", "Invalid email"); continue; }
-      if (v) after[d.key] = v; else delete after[d.key];
-    }
-    if (Object.keys(fe).length) return { ok: false, fieldErrors: fe, error: L("יש לתקן את השדות המסומנים", "Please fix the highlighted fields") };
-    const dd = diff(before, after);
-    if (!dd.changed && Object.keys(before).length === Object.keys(after).length) return { ok: true, message: L("לא היו שינויים", "No changes") };
-    await db.client.update({ where: { id: c.id }, data: { values: JSON.stringify(after) } });
-    await audit(ctx, { action: "client.updated", entityType: "client", entityId: c.id, entityLabel: c.name, before: dd.before, after: dd.after });
-    return { ok: true, message: L("השדות נשמרו", "Fields saved") };
   });
 }
 

@@ -80,7 +80,7 @@ export async function inviteUserAction(_: ActionResult, fd: FormData): Promise<A
     });
     await sendInvite(ctx.org, u, ctx.user.name);
     await audit(ctx, { action: "user.invited", entityType: "User", entityId: u.id, entityLabel: `${u.name} <${u.email}>`, after: { role, departments: j(u.departments, []), approvalLimit: u.approvalLimit, ...(Object.keys(screens).length ? { screens } : {}) } });
-    return { ok: true, message: L(`${u.code} · הזמנה נשלחה ל־${email}`, `${u.code} · invitation sent to ${email}`) };
+    return { ok: true, message: L(`${u.name} הוזמן/ה · ההזמנה נשלחה ל־${email}`, `${u.name} invited · invitation sent to ${email}`) };
   });
 }
 

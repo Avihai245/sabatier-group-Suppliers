@@ -68,8 +68,8 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
     <div className="space-y-6">
       <ClientsTabs current="/clients" />
       <PageHeader
-        kicker={`${L("לקוחות", "Clients")} · ${monthLabel(month, locale)}`}
-        title={L("תיקי לקוח ורווחיות", "Client files & profitability")}
+        kicker={`${L("תיקי לקוח ורווחיות", "Client files & profitability")} · ${monthLabel(month, locale)}`}
+        title={L("לקוחות", "Clients")}
         subtitle={L("הכנסה מקארדקום מול עלות הספקים המקושרים — לכל לקוח, בכל חודש", "Cardcom revenue vs. linked supplier cost — per client, per month")}
         actions={<>
           {edit && <SyncCardcomButton />}
@@ -77,7 +77,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
         </>}
       />
 
-      <div className="grid gap-3 lg:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.25fr)]">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.25fr)]">
         <Kpi label={L("הכנסה חודשית", "Monthly revenue")} value={money(revenue)} sub={L("נגבה דרך קארדקום", "Collected via Cardcom")} />
         <Kpi label={L("עלות ספקים", "Supplier cost")} value={money(cost)} sub={`${linkedSup.size} ${L("ספקים מקושרים ללקוחות", "suppliers linked to clients")}`} />
         {profit ? (
@@ -91,8 +91,8 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
             <Kpi label={L("רווחיות", "Profitability")} value="—" sub={L("אין הרשאה לנתוני רווח", "No access to profit data")} />
           </>
         )}
-        <div className="card card-pad">
-          <div className="flex items-center gap-2">
+        <div className="card card-pad col-span-2 min-w-0 lg:col-span-1">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12.5px] text-ink-3">{L("קארדקום", "Cardcom")}</span>
             <span className="ms-auto"><Pill tone={ccLastTx ? "ok" : "neutral"} shape={ccLastTx ? "solid" : "hollow"}>{ccLastTx ? L("מחובר", "Connected") : L("ממתין לעסקה ראשונה", "Awaiting first transaction")}</Pill></span>
           </div>
@@ -100,7 +100,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
           <div className="mt-1 text-[12px] text-ink-3">
             {L("סנכרון אחרון", "Last sync")} {lastSync ? ago(lastSync, locale) : "—"} · <span className={clsx(ccFailed && "text-bad-ink")}><span className="num">{ccFailed}</span> {L("נדחו", "declined")}</span>
           </div>
-          <div className="mt-2 truncate text-[11.5px] text-ink-3" title={`${base}/api/webhooks/cardcom?org=${ctx.org.code}`}>Webhook: <span className="ltr">{`${base}/api/webhooks/cardcom?org=${ctx.org.code}`}</span></div>
+          <div className="mt-2 truncate text-[11.5px] text-ink-3" title={`${base}/api/webhooks/cardcom?org=${ctx.org.code}`}>{L("כתובת לעדכונים", "Update URL")}: <span className="ltr">{`${base}/api/webhooks/cardcom?org=${ctx.org.code}`}</span></div>
         </div>
       </div>
 

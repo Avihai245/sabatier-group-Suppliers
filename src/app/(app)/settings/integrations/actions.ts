@@ -63,7 +63,7 @@ export async function saveMapping(_: ActionResult, fd: FormData): R {
       map.push({ ext: e, sys: sys[i] });
     });
     if (!map.some((m) => m.sys === "name")) fe.map = L("חייב להיות מיפוי לשם הלקוח", "A mapping to the client name is required");
-    if (!map.some((m) => m.sys === "legal")) fe.map = L("חייב להיות מיפוי לח.פ (legal)", "A mapping to the company id (legal) is required");
+    if (!map.some((m) => m.sys === "legal")) fe.map = L("חייב להיות מיפוי לח.פ", "A mapping to the company id (legal) is required");
     if (Object.keys(fe).length) return { ok: false, fieldErrors: fe, error: fe.map };
     const prev = await getApiSettings(ctx.org.id);
     const next = { map, options: { autoCreate: bool(fd, "autoCreate"), updateExisting: bool(fd, "updateExisting"), notify: bool(fd, "notify") }, cardcomField: str(fd, "cardcomField") || undefined };
@@ -90,11 +90,11 @@ export async function saveWebhook(_: ActionResult, fd: FormData): R {
       if (!h) throw new Error("webhook not found");
       await db.webhook.update({ where: { id }, data: { event, url, active: bool(fd, "active"), ...(str(fd, "secret") ? { secret } : {}) } });
       await audit(ctx, { action: "webhook.updated", entityType: "webhook", entityId: id, entityLabel: url, before: { event: h.event, url: h.url, active: h.active }, after: { event, url, active: bool(fd, "active") } });
-      return { ok: true, message: L("ה־Webhook עודכן", "Webhook updated") };
+      return { ok: true, message: L("כתובת העדכונים עודכנה", "Webhook updated") };
     }
     const h = await db.webhook.create({ data: { organizationId: ctx.org.id, event, url, secret, active: true } });
     await audit(ctx, { action: "webhook.created", entityType: "webhook", entityId: h.id, entityLabel: url, after: { event, url } });
-    return { ok: true, message: L("ה־Webhook נוסף · שלחו בדיקה כדי לוודא שהכתובת מקבלת", "Webhook added · send a test to confirm the endpoint receives it") };
+    return { ok: true, message: L("הכתובת נוספה · שלחו בדיקה כדי לוודא שהיא מקבלת עדכונים", "Webhook added · send a test to confirm the endpoint receives it") };
   });
 }
 
@@ -107,7 +107,7 @@ export async function deleteWebhook(_: ActionResult, fd: FormData): R {
     await db.webhookDelivery.updateMany({ where: { webhookId: h.id, status: "pending" }, data: { status: "failed", lastError: "webhook deleted", nextAt: null } });
     await db.webhook.delete({ where: { id: h.id } });
     await audit(ctx, { action: "webhook.deleted", entityType: "webhook", entityId: h.id, entityLabel: h.url, before: { event: h.event, url: h.url } });
-    return { ok: true, message: L("ה־Webhook נמחק", "Webhook deleted") };
+    return { ok: true, message: L("כתובת העדכונים נמחקה", "Webhook deleted") };
   });
 }
 

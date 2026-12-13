@@ -88,7 +88,7 @@ export async function previewChain(orgId: string, facts: Record<string, unknown>
   const rules = await db.automationRule.findMany({ where: { organizationId: orgId, active: true, trigger: "payment_request.submitted" }, orderBy: { priority: "asc" } });
   const matched = rules.filter((r) => j<Condition[]>(r.conditions, []).every((c) => evalCondition(c, facts)));
   let plan: { kind: string; reason: string }[] = [{ kind: "manager", reason: "base" }, { kind: "finance", reason: "base" }];
-  const blocks: string[] = [], notices: string[] = [], docs: string[] = [];
+  const blocks: string[] = [], notices: { rule: string; ruleEn: string | null; role: string | null; channel: string }[] = [], docs: string[] = [];
   for (const rule of matched) {
     for (const a of j<Act[]>(rule.actions, [])) {
       if (a.type === "skip_step") plan = plan.filter((p) => p.kind !== a.step);
@@ -100,7 +100,7 @@ export async function previewChain(orgId: string, facts: Record<string, unknown>
         else plan.push(step);
       }
       if (a.type === "block") blocks.push(a.message || rule.name);
-      if (a.type === "notify") notices.push(`${rule.name}${a.role ? ` → ${a.role}` : ""} (${a.channel ?? "email"})`);
+      if (a.type === "notify") notices.push({ rule: rule.name, ruleEn: rule.nameEn, role: a.role ?? null, channel: a.channel ?? "email" });
       if (a.type === "require_doc" && a.doc) docs.push(a.doc);
     }
   }

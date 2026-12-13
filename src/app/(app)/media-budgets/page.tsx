@@ -41,7 +41,7 @@ export default async function MediaBudgetsPage({ searchParams }: { searchParams:
           })}
         </ul>
         <p className="mt-3 text-[12px] text-ink-3">
-          {manage ? L("רק בעל החשבון הראשי יכול להחליף מורשה, והפעולה נרשמת ב־Audit Log.", "Only the main account owner can replace an authorized user; the change is written to the audit log.") : L("החלפת מורשה — רק על ידי בעל החשבון הראשי (Admin).", "Replacing an authorized user — main account owner (admin) only.")}
+          {manage ? L("רק בעל החשבון הראשי יכול להחליף מורשה, והפעולה נרשמת ביומן הביקורת.", "Only the main account owner can replace an authorized user; the change is written to the audit log.") : L("החלפת מורשה — רק על ידי בעל החשבון הראשי (מנהל המערכת).", "Replacing an authorized user — main account owner (admin) only.")}
           {accessAudit && ` ${L("שינוי אחרון", "Last change")}: ${accessAudit.actorName} · ${ago(accessAudit.createdAt, locale)}.`}
         </p>
       </Card>
@@ -55,7 +55,7 @@ export default async function MediaBudgetsPage({ searchParams }: { searchParams:
         <div className="card mx-auto mt-10 max-w-xl card-pad text-center">
           <div className="kicker mb-2">{L("אזור מוגבל", "Restricted area")}</div>
           <h2 className="text-[20px]">{L("תקציבי מדיה · אזור מאובטח", "Media budgets · secured area")}</h2>
-          <p className="mt-2 text-ink-2">{L(`ניצול התקציב הממומן פתוח ל־${MEDIA_SLOTS} מורשים בעלי שם בלבד. הגישה אינה נגזרת מתפקיד ואינה ניתנת לשינוי ממטריצת ההרשאות — רק בעל החשבון הראשי יכול להחליף מורשה, והפעולה נרשמת ב־Audit Log.`, `Client media-budget utilisation is open to ${MEDIA_SLOTS} named users only. Access is not derived from role and cannot be changed in the permission matrix — only the main account owner can replace an authorized user, and that is written to the audit log.`)}</p>
+          <p className="mt-2 text-ink-2">{L(`ניצול התקציב הממומן פתוח ל־${MEDIA_SLOTS} מורשים בעלי שם בלבד. הגישה אינה נגזרת מתפקיד ואינה ניתנת לשינוי ממטריצת ההרשאות — רק בעל החשבון הראשי יכול להחליף מורשה, והפעולה נרשמת ביומן הביקורת.`, `Client media-budget utilisation is open to ${MEDIA_SLOTS} named users only. Access is not derived from role and cannot be changed in the permission matrix — only the main account owner can replace an authorized user, and that is written to the audit log.`)}</p>
           {authUsers.length > 0 && <p className="mt-3 text-[13px] text-ink-3">{L("מורשים כעת", "Currently authorized")}: {authUsers.map((u) => u.name).join(" · ")}</p>}
           <Link href="/" className="btn mt-4">{L("חזרה ללוח הבקרה", "Back to dashboard")}</Link>
         </div>

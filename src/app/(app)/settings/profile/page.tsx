@@ -38,7 +38,7 @@ export default async function ProfilePage() {
           <div className="mt-2 text-[12px] text-ink-3">{L("שינוי תפקיד, תקרה או ממלא מקום — דרך מנהל המערכת (הגדרות ← משתמשים).", "Role, limit and delegate changes go through your administrator (Settings → Users).")}</div>
         </Card>
         <Card title={L("סיסמה", "Password")}><PasswordForm /></Card>
-        <Card title={L("אימות דו־שלבי (MFA)", "Two-factor authentication (MFA)")} actions={u.mfaEnabled ? <Pill tone="ok" shape="solid">{L("פעיל", "On")}</Pill> : <Pill tone={mfaLocked ? "bad" : "warn"} shape="hollow">{L("כבוי", "Off")}</Pill>}>
+        <Card title={L("אימות דו־שלבי", "Two-factor authentication (MFA)")} actions={u.mfaEnabled ? <Pill tone="ok" shape="solid">{L("פעיל", "On")}</Pill> : <Pill tone={mfaLocked ? "bad" : "warn"} shape="hollow">{L("כבוי", "Off")}</Pill>}>
           {u.mfaEnabled ? (
             <div className="space-y-3"><p className="text-[13px] text-ink-2">{L("הכניסה מוגנת בקוד מאפליקציית אימות (TOTP).", "Sign-in is protected by a code from an authenticator app (TOTP).")}</p><MfaDisable locked={mfaLocked} /></div>
           ) : (

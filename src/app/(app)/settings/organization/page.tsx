@@ -69,7 +69,7 @@ export default async function OrganizationSettings({ searchParams }: { searchPar
         </div>
       </Card>
 
-      <Card title={L("חשבונות מקור לתשלום", "Source bank accounts")} subtitle={L("החשבונות שמהם יוצאים תשלומים — נבחרים במרוכז תשלומים ובקובץ הבנק", "Accounts payments are made from — chosen in batches and the bank file")}>
+      <Card title={L("חשבונות מקור לתשלום", "Source bank accounts")} subtitle={L("החשבונות שמהם יוצאים תשלומים — נבחרים באצוות התשלום ובקובץ הבנק", "Accounts payments are made from — chosen in batches and the bank file")}>
         {showBank ? (
           <div className="space-y-3">
             {editable && !authed && <ReauthBox />}
@@ -109,12 +109,12 @@ export default async function OrganizationSettings({ searchParams }: { searchPar
         </div>
       </Card>
 
-      <Card title={L("אימות דו־שלבי (MFA) חובה", "Require two-factor (MFA)")} subtitle={L("חובה לכל תפקיד עם הרשאת תשלום או אימות בנק, ולמנהלי מערכת (spec §11)", "Required for every role with pay or bank-verify permission, and for admins (spec §11)")}
+      <Card title={L("אימות דו־שלבי חובה", "Require two-factor (MFA)")} subtitle={L("חובה לכל תפקיד עם הרשאת תשלום או אימות בנק, ולמנהלי מערכת", "Required for every role with pay or bank-verify permission, and for admins")}
         actions={<div className="flex items-center gap-2 text-[13px]"><span>{org.mfaRequired ? L("חובה", "Required") : L("רשות", "Optional")}</span><ToggleForm action={setMfaRequiredAction} on={org.mfaRequired} disabled={!editable || !authed || (!org.mfaRequired && !ctx.user.mfaEnabled)} label="MFA" /></div>}>
         <div className="space-y-2 text-[13px] text-ink-2">
           {editable && !authed && <ReauthBox />}
-          {editable && !org.mfaRequired && !ctx.user.mfaEnabled && <div className="text-warn-ink">{L("כדי להפעיל חובה — הפעילו קודם MFA לחשבון שלכם ב", "To require it — first enable MFA on your own account in ")}<Link href="/settings/profile" className="underline">{L("הפרופיל שלי", "My profile")}</Link></div>}
-          <div>{L("משתמשים בלי MFA בתפקידים אלה יופנו להגדרה בכניסה הבאה.", "Users in these roles without MFA will be sent to set it up on their next request.")}</div>
+          {editable && !org.mfaRequired && !ctx.user.mfaEnabled && <div className="text-warn-ink">{L("כדי להפעיל חובה — הפעילו קודם אימות דו־שלבי לחשבון שלכם ב", "To require it — first enable MFA on your own account in ")}<Link href="/settings/profile" className="underline">{L("הפרופיל שלי", "My profile")}</Link></div>}
+          <div>{L("משתמשים בלי אימות דו־שלבי בתפקידים אלה יופנו להגדרה בכניסה הבאה.", "Users in these roles without MFA will be sent to set it up on their next request.")}</div>
         </div>
       </Card>
     </div>

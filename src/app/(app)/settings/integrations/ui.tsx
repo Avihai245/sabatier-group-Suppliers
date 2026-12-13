@@ -29,14 +29,14 @@ export function CodeBlock({ code }: { code: string }) {
 export function NewKeyButton() {
   const { L } = useI18n();
   return (
-    <ModalButton label={L("מפתח API חדש", "New API key")} title={L("מפתח API חדש", "New API key")} variant="primary" size="sm">
+    <ModalButton label={L("מפתח גישה חדש", "New API key")} title={L("מפתח גישה חדש", "New API key")} variant="primary" size="sm">
       {(close) => (
         <ActionForm action={createApiKey} className="space-y-3">
           {(s) => {
             const key = (s.data as { key?: string } | undefined)?.key;
             return key ? (
               <div className="space-y-3">
-                <div className="notice notice-warn">{L("זו הפעם היחידה שהמפתח מוצג. שמרו אותו במקום מאובטח — במערכת נשמר רק hash.", "This is the only time the key is shown. Store it securely — only a hash is kept.")}</div>
+                <div className="notice notice-warn">{L("זו הפעם היחידה שהמפתח מוצג. שמרו אותו במקום מאובטח — המערכת לא שומרת עותק שלו.", "This is the only time the key is shown. Store it securely — the system keeps no copy of it.")}</div>
                 <div className="flex items-center gap-2"><code className="ltr min-w-0 flex-1 break-all rounded-lg bg-fill p-3 text-[13px]" data-testid="new-api-key">{key}</code><CopyButton text={key} /></div>
                 <div className="flex justify-end"><button type="button" className="btn" onClick={close}>{L("סגירה", "Close")}</button></div>
               </div>
@@ -100,13 +100,13 @@ export function WebhookButton({ events, h }: { events: string[]; h?: { id: strin
   const { L } = useI18n();
   const [active, setActive] = useState(h?.active ?? true);
   return (
-    <ModalButton label={h ? L("עריכה", "Edit") : L("Webhook חדש", "New webhook")} title={h ? L("עריכת Webhook", "Edit webhook") : L("Webhook יוצא חדש", "New outbound webhook")} size="sm" variant={h ? "ghost" : "secondary"}>
+    <ModalButton label={h ? L("עריכה", "Edit") : L("כתובת חדשה", "New webhook")} title={h ? L("עריכת כתובת עדכונים", "Edit webhook") : L("כתובת חדשה לעדכונים יוצאים", "New outbound webhook")} size="sm" variant={h ? "ghost" : "secondary"}>
       {(close) => (
         <ActionForm action={saveWebhook} onDone={close} className="space-y-3">
           {(s) => (<>
             {h && <input type="hidden" name="id" value={h.id} />}
             <label className="block"><span className="lbl">{L("אירוע", "Event")}</span><select name="event" className="sel ltr" defaultValue={h?.event ?? events[0]}>{events.map((e) => <option key={e} value={e}>{e === "*" ? L("כל האירועים (*)", "All events (*)") : e}</option>)}</select><FieldErr s={s} k="event" /></label>
-            <label className="block"><span className="lbl">URL</span><input name="url" className="inp ltr" defaultValue={h?.url} placeholder="https://example.com/hooks/payrail" /><FieldErr s={s} k="url" /></label>
+            <label className="block"><span className="lbl">{L("כתובת", "URL")}</span><input name="url" className="inp ltr" defaultValue={h?.url} placeholder="https://example.com/hooks/payrail" /><FieldErr s={s} k="url" /></label>
             <label className="block"><span className="lbl">{L("סוד חתימה", "Signing secret")}</span><input name="secret" className="inp ltr" placeholder={h ? L("השאירו ריק כדי לא לשנות", "Leave blank to keep") : L("ריק = ייווצר אוטומטית", "Blank = generated")} /></label>
             {h && <div className="flex items-center gap-2"><Switch name="active" on={active} onChange={setActive} label={L("פעיל", "Active")} /><span className="text-[13px]">{L("פעיל", "Active")}</span></div>}
             <div className="flex justify-end border-t border-line pt-3"><SubmitButton>{L("שמירה", "Save")}</SubmitButton></div>
@@ -122,7 +122,7 @@ export function WebhookOps({ id }: { id: string }) {
   return (
     <div className="flex gap-1">
       <ActionButton action={testWebhook} fields={{ id }} size="sm">{L("שליחת בדיקה", "Send test")}</ActionButton>
-      <ActionButton action={deleteWebhook} fields={{ id }} size="sm" variant="ghost" confirm={L("למחוק את ה־Webhook?", "Delete this webhook?")}>{L("מחיקה", "Delete")}</ActionButton>
+      <ActionButton action={deleteWebhook} fields={{ id }} size="sm" variant="ghost" confirm={L("למחוק את כתובת העדכונים?", "Delete this webhook?")}>{L("מחיקה", "Delete")}</ActionButton>
     </div>
   );
 }

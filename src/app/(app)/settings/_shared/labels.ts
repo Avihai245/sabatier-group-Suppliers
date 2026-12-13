@@ -17,7 +17,7 @@ export const SCREEN_LABELS: Record<Screen, [string, string]> = {
   reports: ["דוחות", "Reports"],
   forecast: ["תחזית", "Forecast"],
   settings: ["הגדרות מערכת", "Settings"],
-  audit: ["יומן ביקורת", "Audit log"],
+  audit: ["יומן הביקורת", "Audit log"],
 };
 
 export const ACTION_LABELS: Record<Action, [string, string, string, string]> = {
@@ -28,16 +28,16 @@ export const ACTION_LABELS: Record<Action, [string, string, string, string]> = {
   invite: ["הזמנת ספקים", "Invite suppliers", "שליחת טופס קליטה", "Send onboarding forms"],
   export: ["ייצוא נתונים", "Export data", "CSV / Excel / דוחות", "CSV / Excel / reports"],
   editBudget: ["עריכת תקציבים", "Edit budgets", "תקציבי ספקים ומדיה", "Supplier & media budgets"],
-  manageUsers: ["ניהול משתמשים והרשאות", "Manage users & roles", "כולל מטריצת ההרשאות", "Includes the permission matrix"],
+  manageUsers: ["ניהול משתמשים והרשאות", "Manage users & roles", "כולל הרשאות התפקידים", "Includes role permissions"],
   useAi: ["עוזר AI", "AI assistant", "כפוף להרשאות המסך", "Bound by screen access"],
   sign: ["חתימה על חוזים", "Sign contracts", "חתימה בשם החברה", "Sign on behalf of the company"],
-  manageRules: ["חוקי אוטומציה ו־workflow", "Automation & workflow", "שרשרת אישורים וחוקים", "Approval chain & rules"],
-  batch: ["יצירת Batch", "Create batches", "מרוכז תשלומים וקובץ בנק", "Payment batches & bank file"],
+  manageRules: ["חוקי אוטומציה ושרשרת האישורים", "Automation & approval chain", "שרשרת האישורים והחוקים", "Approval chain & rules"],
+  batch: ["יצירת אצוות תשלום", "Create payment batches", "אצוות תשלום וקובץ בנק", "Payment batches & bank file"],
 };
 
 export const SENSITIVE_LABELS: Record<Sensitive, [string, string]> = {
   bank: ["פרטי חשבון בנק של ספק", "Supplier bank details"],
   profit: ["רווחיות לקוח והכנסות", "Client profitability & revenue"],
   tax: ["מסמכי מס וניכוי במקור", "Tax & withholding documents"],
-  audit: ["Audit Log מלא", "Full audit log"],
+  audit: ["יומן הביקורת המלא", "Full audit log"],
 };

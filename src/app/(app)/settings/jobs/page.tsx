@@ -9,14 +9,14 @@ import { mayViewSettings, mayEditOrg } from "../_shared/guard";
 import { runJobsAction } from "./actions";
 
 const JOBS: Record<string, [string, string, string, string]> = {
-  sla: ["SLA ואסקלציה", "SLA & escalation", "תזכורת למאשר אחרי SLA; מעל פי 2 — העברה לממלא מקום או לדרג הבא + חריגת SLA", "Reminder after SLA; over 2× — reassign to delegate or next level + SLA exception"],
+  sla: ["זמן יעד והסלמה", "SLA & escalation", "תזכורת למאשר אחרי זמן היעד; מעל פי 2 — העברה לממלא מקום או לדרג הבא + חריגת זמן יעד", "Reminder after SLA; over 2× — reassign to delegate or next level + SLA exception"],
   documents: ["תוקף מסמכים", "Document expiry", "עדכון סטטוס לפי תוקף (30 יום) והתראה לספק ולאחראי", "Recompute status by validity (30 days) and notify supplier and owner"],
   receipts: ["קבלות אחרי תשלום", "Receipts after payment", "תזכורות לספק ביום 3/7/14; אחרי 3 — חריגה", "Supplier reminders on day 3/7/14; after 3 — exception"],
   invitations: ["הזמנות ספקים", "Supplier invitations", "תזכורת ביום 3 ו־7; פקיעה בתום התוקף", "Reminders on day 3 and 7; expiry when the link lapses"],
   recurring: ["התחייבויות חוזרות", "Recurring commitments", "אין דרישה לחודש אחרי יום החיוב+5 — חריגת פער", "No request this month after billing day +5 — gap exception"],
   overdue: ["תשלומים באיחור", "Overdue payments", "מאושר/מתוזמן שעבר את מועד התשלום — חריגה", "Approved/scheduled past due date — exception"],
   contracts: ["חוזים", "Contracts", "30 יום לפני סיום — לחידוש; אחרי — פג", "30 days before end — renew; after — expired"],
-  digest: ["סיכום יומי", "Daily digest", "מייל אחד עם ההתראות שלא נקראו למי שבחר digest", "One email of unread notifications for digest users"],
+  digest: ["סיכום יומי", "Daily digest", "מייל אחד עם ההתראות שלא נקראו למי שבחר סיכום יומי", "One email of unread notifications for digest users"],
   webhooks: ["Webhooks", "Webhooks", "ניסיון חוזר למשלוחים שנכשלו", "Retry failed deliveries"],
   database: ["מסד נתונים", "Database", "רענון סטטיסטיקות לבחירת אינדקסים", "Refresh query-planner statistics"],
   lock: ["נעילה", "Lock", "ריצה מקבילה דולגה", "Overlapping run skipped"],
