@@ -1,13 +1,11 @@
 import { requireUser, recentlyAuthed } from "@/lib/auth";
 import { db, j } from "@/lib/db";
 import { getI18n } from "@/i18n";
-import { PageHeader, Denied, Notice, Card } from "@/components/ui";
-import { ActionButton } from "@/components/ui/client";
+import { PageHeader, Denied, Notice } from "@/components/ui";
 import { ROLES, SCREENS, SENSITIVE, ACTIONS, ROLE_DEFAULTS, ROLE_LABELS } from "@/lib/perms";
 import { mayViewSettings, mayManageUsers } from "../_shared/guard";
 import { SCREEN_LABELS, ACTION_LABELS, SENSITIVE_LABELS } from "../_shared/labels";
 import { ReauthBox } from "../_shared/client";
-import { viewAsRoleAction } from "../users/actions";
 import { RolesMatrix, type RoleCfg } from "./RolesMatrix";
 
 export default async function RolesSettings() {
@@ -29,10 +27,10 @@ export default async function RolesSettings() {
   }
   return (
     <div className="space-y-5">
-      <PageHeader kicker={L("הגדרות מערכת", "Settings")} title={L("הרשאות ותפקידים", "Roles & permissions")} subtitle={L("מי רואה מה בכל מסך, אילו נתונים רגישים נחשפים ומה מותר לעשות", "Who sees what on each screen, which sensitive data is exposed and what each role may do")} />
+      <PageHeader kicker={L("הגדרות מערכת", "Settings")} title={L("תפקידים והרשאות", "Roles & permissions")} subtitle={L("בוחרים תפקיד ורואים במקום אחד: אילו מסכים הוא רואה, איזה מידע רגיש נחשף לו ומה מותר לו לעשות", "Pick a role and see in one place: which screens it sees, which sensitive data it gets and what it may do")} />
       {editable && !authed && <ReauthBox />}
-      {!editable && <Notice tone="info">{L("צפייה בלבד — רק מנהל מערכת משנה את מטריצת ההרשאות.", "Read-only — only an administrator changes the roles matrix.")}</Notice>}
-      {ctx.role !== ctx.realRole && <Notice tone="warn">{L("את/ה צופה במערכת בתור תפקיד אחר — ההרשאות המוצגות הן של הארגון כולו.", "You are viewing as another role — the matrix shows the organization-wide configuration.")}</Notice>}
+      {!editable && <Notice tone="info">{L("צפייה בלבד — רק מנהל מערכת משנה הרשאות של תפקידים.", "Read-only — only an administrator changes role permissions.")}</Notice>}
+      {ctx.role !== ctx.realRole && <Notice tone="warn">{L("את/ה צופה במערכת בתור תפקיד אחר — ההרשאות המוצגות הן של הארגון כולו.", "You are viewing as another role — the permissions shown are the organization-wide configuration.")}</Notice>}
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Notice tone="info" title={L("כלל שאינו ניתן לכיבוי · הפרדת סמכויות", "Non-disableable rule · segregation of duties")}>
@@ -43,20 +41,9 @@ export default async function RolesSettings() {
         </Notice>
       </div>
 
-      {ctx.realRole === "admin" && (
-        <Card title={L("צפייה בתור תפקיד", "View as role")} subtitle={L("בחירת תפקיד מדמה את המערכת מנקודת מבטו — מסכים שנחסמו יציגו ״אין הרשאה״ ונתונים רגישים יוסתרו.", "Simulate the system from a role's point of view — blocked screens show “no access” and sensitive data is hidden.")}>
-          <div className="flex flex-wrap gap-2">
-            {ROLES.filter((r) => r !== "admin").map((r) => (
-              <ActionButton key={r} action={viewAsRoleAction} fields={{ role: r }} size="sm">
-                {locale === "en" ? initial[r].labelEn : initial[r].labelHe} <span className="text-ink-3">· {counts.find((c) => c.role === r)?._count ?? 0}</span>
-              </ActionButton>
-            ))}
-          </div>
-        </Card>
-      )}
-
       <RolesMatrix
-        roles={[...ROLES]} initial={initial} editable={editable} authed={authed}
+        roles={[...ROLES]} initial={initial} editable={editable} authed={authed} canViewAs={ctx.realRole === "admin"}
+        counts={Object.fromEntries(ROLES.map((r) => [r, counts.find((c) => c.role === r)?._count ?? 0]))}
         screens={SCREENS.map((s) => ({ key: s, he: SCREEN_LABELS[s][0], en: SCREEN_LABELS[s][1] }))}
         sensitive={SENSITIVE.map((s) => ({ key: s, he: SENSITIVE_LABELS[s][0], en: SENSITIVE_LABELS[s][1] }))}
         actions={ACTIONS.map((a) => ({ key: a, he: ACTION_LABELS[a][0], en: ACTION_LABELS[a][1], noteHe: ACTION_LABELS[a][2], noteEn: ACTION_LABELS[a][3] }))}

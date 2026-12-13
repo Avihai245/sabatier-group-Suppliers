@@ -165,6 +165,6 @@ export async function setAuthorized(_: ActionResult, fd: FormData): R {
     await db.organization.update({ where: { id: O }, data: { mediaAccess: JSON.stringify(clean) } });
     const names = Object.fromEntries((await db.user.findMany({ where: { id: { in: [...before, ...clean] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     await audit(ctx, { action: "media.access_replaced", entityType: "organization", entityId: O, entityLabel: L("מורשי תקציבי מדיה", "Media budget access"), before: { users: before.map((x) => names[x] ?? x) }, after: { users: clean.map((x) => names[x] ?? x) } });
-    return { ok: true, message: L("רשימת המורשים עודכנה ונרשמה ב־Audit Log", "Authorized users updated and recorded in the audit log") };
+    return { ok: true, message: L("רשימת המורשים עודכנה ונרשמה ביומן הביקורת", "Authorized users updated and recorded in the audit log") };
   });
 }

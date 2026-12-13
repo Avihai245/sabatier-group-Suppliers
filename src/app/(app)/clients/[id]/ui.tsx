@@ -4,7 +4,7 @@ import { ActionForm, ModalButton, SubmitButton, ActionButton } from "@/component
 import { useI18n } from "@/i18n/client";
 import { FieldErr, PartnerFields } from "../ui";
 import {
-  setClientStatus, setPartner, addClientField, saveClientValues, updateMediaBudget, linkSupplier, unlinkSupplier,
+  setClientStatus, setPartner, addClientField, updateMediaBudget, linkSupplier, unlinkSupplier,
   postClientMessage, saveReminder, reminderOp, updateClient,
 } from "../actions";
 
@@ -42,40 +42,30 @@ export function PartnerEditor({ id, partners, cur }: { id: string; partners: Opt
   );
 }
 
-export function EditClientButton({ c, owners }: { c: { id: string; name: string; retainer: number; cardcomId: string | null; ownerId: string | null; currency: string }; owners: Opt[] }) {
-  const { L } = useI18n();
-  return (
-    <ModalButton label={L("עריכת פרטים", "Edit details")} title={L("פרטי הלקוח", "Client details")} size="sm">
-      {(close) => (
-        <ActionForm action={updateClient} onDone={close} className="space-y-3">
-          {(s) => (<>
-            <input type="hidden" name="id" value={c.id} />
-            <label className="block"><span className="lbl">{L("שם הלקוח", "Client name")}</span><input name="name" className="inp" defaultValue={c.name} required /><FieldErr s={s} k="name" /></label>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block"><span className="lbl">{L("מנהל לקוח", "Client owner")}</span><select name="ownerId" className="sel" defaultValue={c.ownerId ?? ""}><option value="">—</option>{owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select><FieldErr s={s} k="ownerId" /></label>
-              <label className="block"><span className="lbl">{L("ריטיינר חודשי", "Monthly retainer")}</span><input name="retainer" className="inp num ltr" defaultValue={c.retainer} /><FieldErr s={s} k="retainer" /></label>
-              <label className="block"><span className="lbl">{L("מזהה קארדקום", "Cardcom id")}</span><input name="cardcomId" className="inp ltr" defaultValue={c.cardcomId ?? ""} /><FieldErr s={s} k="cardcomId" /></label>
-              <label className="block"><span className="lbl">{L("מטבע", "Currency")}</span><select name="currency" className="sel" defaultValue={c.currency}><option>ILS</option><option>USD</option><option>EUR</option></select></label>
-            </div>
-            <div className="flex justify-end gap-2 border-t border-line pt-3"><SubmitButton>{L("שמירה", "Save")}</SubmitButton></div>
-          </>)}
-        </ActionForm>
-      )}
-    </ModalButton>
-  );
-}
-
 type FieldDef = { key: string; label: string; type: string; group: string; options: string[] };
 
-export function EditFieldsButton({ id, defs, values, groupLabel }: { id: string; defs: FieldDef[]; values: Record<string, string>; groupLabel: Record<string, string> }) {
+/** The one place to edit a client: core details and every client field, saved together. */
+export function EditClientButton({ c, owners, defs, values, groupLabel }: { c: { id: string; name: string; retainer: number; cardcomId: string | null; ownerId: string | null; currency: string }; owners: Opt[]; defs: FieldDef[]; values: Record<string, string>; groupLabel: Record<string, string> }) {
   const { L } = useI18n();
   const groups = [...new Set(defs.map((d) => d.group))];
   return (
-    <ModalButton label={L("עריכה", "Edit")} title={L("שדות הלקוח", "Client fields")} size="sm" variant="ghost" wide>
+    <ModalButton label={L("עריכת פרטי הלקוח", "Edit client details")} title={L("פרטי הלקוח", "Client details")} size="sm" wide>
       {(close) => (
-        <ActionForm action={saveClientValues} onDone={close} className="space-y-4">
+        <ActionForm action={updateClient} onDone={close} className="space-y-4">
           {(s) => (<>
-            <input type="hidden" name="id" value={id} />
+            <input type="hidden" name="id" value={c.id} />
+            <input type="hidden" name="withFields" value="1" />
+            <fieldset>
+              <legend className="kicker mb-2">{L("מסחרי · בסיס", "Commercial · core")}</legend>
+              <label className="block"><span className="lbl">{L("שם הלקוח", "Client name")}</span><input name="name" className="inp" defaultValue={c.name} required /><FieldErr s={s} k="name" /></label>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="block"><span className="lbl">{L("מנהל לקוח", "Client owner")}</span><select name="ownerId" className="sel" defaultValue={c.ownerId ?? ""}><option value="">—</option>{owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select><FieldErr s={s} k="ownerId" /></label>
+                <label className="block"><span className="lbl">{L("ריטיינר חודשי", "Monthly retainer")}</span><input name="retainer" className="inp num ltr" inputMode="decimal" defaultValue={c.retainer} /><FieldErr s={s} k="retainer" /></label>
+                <label className="block"><span className="lbl">{L("מזהה קארדקום", "Cardcom id")}</span><input name="cardcomId" className="inp ltr" defaultValue={c.cardcomId ?? ""} /><FieldErr s={s} k="cardcomId" /></label>
+                <label className="block"><span className="lbl">{L("מטבע", "Currency")}</span><select name="currency" className="sel" defaultValue={c.currency}><option value="ILS">{L("₪ שקל", "₪ ILS")}</option><option value="USD">{L("$ דולר", "$ USD")}</option><option value="EUR">{L("€ אירו", "€ EUR")}</option></select></label>
+              </div>
+              <div className="hint">{L("התקציב הממומן החודשי מתעדכן בכרטיס ״תקציב ממומן״ (למורשי המדיה).", "The monthly media budget is updated on the “Media budget” card (media-authorized users).")}</div>
+            </fieldset>
             {groups.map((g) => (
               <fieldset key={g}>
                 <legend className="kicker mb-2">{groupLabel[g] ?? g}</legend>
@@ -96,7 +86,7 @@ export function EditFieldsButton({ id, defs, values, groupLabel }: { id: string;
                 </div>
               </fieldset>
             ))}
-            <div className="flex justify-end gap-2 border-t border-line pt-3"><SubmitButton>{L("שמירה", "Save")}</SubmitButton></div>
+            <div className="flex justify-end gap-2 border-t border-line pt-3"><button type="button" className="btn btn-ghost" onClick={close}>{L("ביטול", "Cancel")}</button><SubmitButton>{L("שמירה", "Save")}</SubmitButton></div>
           </>)}
         </ActionForm>
       )}

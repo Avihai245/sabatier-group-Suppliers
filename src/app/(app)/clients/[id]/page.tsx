@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { requireUser, canView, canEdit, sees } from "@/lib/auth";
 import { db, j } from "@/lib/db";
 import { getI18n } from "@/i18n";
+import { plural } from "@/lib/plural";
 import { money, pct, monthLabel, ym, addMonths, date, dateTime, ago } from "@/lib/format";
 import { PageHeader, Card, Kpi, Pill, StatusPill, Empty, Avatar, Denied, Tabs, Bar, Notice, ButtonLink, clsx } from "@/components/ui";
 import { Bars } from "@/components/charts";
@@ -14,7 +15,7 @@ import {
 } from "@/lib/clients";
 import { FlagPill } from "../parts";
 import { SyncCardcomButton } from "../ui";
-import { StatusSeg, PartnerEditor, EditClientButton, EditFieldsButton, AddFieldButton, MediaBudgetForm, LinkSupplierButton, UnlinkButton, ThreadForm, ReminderButton, ReminderOps } from "./ui";
+import { StatusSeg, PartnerEditor, EditClientButton, AddFieldButton, MediaBudgetForm, LinkSupplierButton, UnlinkButton, ThreadForm, ReminderButton, ReminderOps } from "./ui";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +83,8 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
   const approved = media?.approved ?? c.mediaBudget;
   const spent = media?.spent ?? adSpend;
   const usePct = approved > 0 ? (spent / approved) * 100 : 0;
+  // one "used" figure (the media budget's); when the assigned campaigns add up differently, the gap is named
+  const gap = media && Math.abs(spent - adSpend) >= 1 ? spent - adSpend : 0;
   const owners = users.filter((u) => ["clientmgr", "finmgr", "admin", "ceo", "cfo"].includes(u.role)).map((u) => ({ id: u.id, name: u.name }));
   const lastStatus = statusLog[0];
 
@@ -92,7 +95,7 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
         kicker={<span className="ltr">{c.number}</span>}
         title={<span className="flex items-center gap-3"><Avatar name={c.name} size="lg" />{c.name}{profit && fin.flag !== "none" && <FlagPill f={fin} L={L} />}</span>}
         subtitle={[values.contact, values.email, `${L("מנהל לקוח", "Owner")} ${uName(c.ownerId)}`, c.since ? `${L("מאז", "Since")} ${monthLabel(ym(c.since), locale)}` : null, c.cardcomId ? `${L("קארדקום", "Cardcom")} ${c.cardcomId}` : null].filter(Boolean).join(" · ")}
-        actions={edit ? <EditClientButton c={{ id: c.id, name: c.name, retainer: c.retainer, cardcomId: c.cardcomId, ownerId: c.ownerId, currency: c.currency }} owners={owners} /> : undefined}
+        actions={edit ? <EditClientButton c={{ id: c.id, name: c.name, retainer: c.retainer, cardcomId: c.cardcomId, ownerId: c.ownerId, currency: c.currency }} owners={owners} defs={fieldDefs} values={values} groupLabel={groupLabel} /> : undefined}
       />
 
       <div className="card card-pad flex flex-wrap items-center gap-x-8 gap-y-3">
@@ -122,7 +125,7 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label={L("הכנסה חודשית", "Monthly revenue")} value={money(fin.revenue)} sub={`${L("ריטיינר", "Retainer")} ${money(c.retainer, c.currency)}`} />
             {profit ? (<>
-              <Kpi label={L("עלות ספקים", "Supplier cost")} value={money(fin.cost)} sub={`${fin.suppliers} ${L("ספקים מקושרים", "linked suppliers")}`} />
+              <Kpi label={L("עלות ספקים", "Supplier cost")} value={money(fin.cost)} sub={L(...plural(fin.suppliers, "ספק מקושר אחד", "{n} ספקים מקושרים", "1 linked supplier", "{n} linked suppliers"))} />
               <Kpi label={L("רווח חודשי", "Monthly margin")} value={money(fin.margin)} tone={fin.margin < 0 ? "bad" : undefined} sub={partner && cut ? `${L("אחרי חלק השותף", "After partner cut")} ${money(fin.margin - cut)}` : L("לפני עלויות פנימיות", "Before internal costs")} />
               <Kpi label={L("שיעור רווח", "Margin %")} value={fin.marginPct === null ? "—" : pct(fin.marginPct)} tone={fin.flag === "loss" ? "bad" : fin.flag === "watch" ? "warn" : undefined} sub={fin.flag === "loss" ? L("הפסד", "Loss") : fin.flag === "watch" ? L(`מתחת ל־${WATCH_PCT}%`, `Below ${WATCH_PCT}%`) : monthLabel(month, locale)} />
             </>) : (
@@ -143,6 +146,8 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
                     <div className="num w-fit mt-1 text-[18px]">{money(spent)}</div>
                     <div className="mt-1 text-[12px] text-ink-3">{media ? (media.spentSource === "auto" ? L("מסונכרן מ־Meta / Google", "Synced from Meta / Google") : media.spentSource === "manual" ? L("הוזן ידנית", "Entered manually") : L("ממתין להזנה", "Pending input")) : L("לפי קמפיינים משויכים", "From assigned campaigns")}</div>
                     <div className="mt-2"><Bar value={usePct} tone={usePct > 100 ? "bad" : usePct > 90 ? "warn" : undefined} /></div>
+                    {spent > approved && approved > 0 && <div className="mt-2 text-[12.5px] text-bad-ink">{L("הניצול חרג מהתקציב הממומן", "Spend exceeded the media budget")}</div>}
+                    {gap !== 0 && <div className="mt-2 text-[12px] text-warn-ink" data-testid="media-gap">{L(`פער של ${money(Math.abs(gap))}: הניצול שנספר (${money(spent)}) ${gap > 0 ? "גבוה" : "נמוך"} מסך הקמפיינים המשויכים החודש (${money(adSpend)}).`, `Gap of ${money(Math.abs(gap))}: the counted spend (${money(spent)}) is ${gap > 0 ? "above" : "below"} this month's assigned campaigns (${money(adSpend)}).`)}</div>}
                   </div>
                   <div>{edit && mediaOk ? <MediaBudgetForm id={c.id} current={approved} disabled={!!closedMonth} /> : <div className="text-[13px] text-ink-3">{L("צפייה בלבד", "Read only")}</div>}</div>
                 </div>
@@ -158,9 +163,8 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
                 )}
               </Card>
 
-              <Card title={L("הוצאות פרסום · החודש", "Ad spend · this month")} subtitle={camps.length ? `${[...new Set(camps.map((x) => x.platform === "meta" ? "Meta" : x.platform === "google" ? "Google" : x.platform))].join(" · ")} · ${L("נוצל מתוך תקציב ממומן", "used of media budget")} ${approved ? pct((adSpend / approved) * 100) : "—"} · ${money(adSpend)} / ${money(approved)}` : undefined}
+              <Card title={L("קמפיינים משויכים · החודש", "Assigned campaigns · this month")} subtitle={camps.length ? `${[...new Set(camps.map((x) => x.platform === "meta" ? "Meta" : x.platform === "google" ? "Google" : x.platform))].join(" · ")} · ${L("סה״כ", "Total")} ${money(adSpend)}` : undefined}
                 actions={canView(ctx, "media") ? <ButtonLink href="/ads" size="sm" variant="ghost">{L("ניהול קמפיינים ושיוך", "Manage campaigns")}</ButtonLink> : undefined} pad={camps.length === 0}>
-                {adSpend > approved && approved > 0 && <div className="px-5 pt-3"><Notice tone="bad">{L("ההוצאה חרגה מהתקציב הממומן", "Spend exceeded the media budget")}</Notice></div>}
                 {camps.length === 0 ? (
                   <p className="text-[13px] text-ink-3">{L("אין קמפיינים משויכים ללקוח. שיוך קמפיין מ־Meta או Google יעדכן את הניצול אוטומטית.", "No campaigns assigned to this client. Assigning a Meta or Google campaign updates utilisation automatically.")}</p>
                 ) : (
@@ -181,7 +185,7 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
               )}
             </div>
 
-            <Card title={L("פרטי הלקוח", "Client details")} actions={edit ? <><EditFieldsButton id={c.id} defs={fieldDefs} values={values} groupLabel={groupLabel} /><AddFieldButton clientId={c.id} catalog={FIELD_CATALOG.filter((f) => !defs.some((d) => d.key === f.key)).map((f) => ({ key: f.key, label: locale === "en" ? f.labelEn : f.label, type: f.type, group: f.group }))} types={Object.entries(FIELD_TYPES).map(([k, v]) => [k, locale === "en" ? v[1] : v[0]])} groups={Object.entries(FIELD_GROUPS).map(([k, v]) => [k, locale === "en" ? v[1] : v[0]])} /></> : undefined}>
+            <Card title={L("פרטי הלקוח", "Client details")} subtitle={edit ? L("עריכה — בכפתור ״עריכת פרטי הלקוח״ למעלה", "Edit with “Edit client details” at the top") : undefined} actions={edit ? <><AddFieldButton clientId={c.id} catalog={FIELD_CATALOG.filter((f) => !defs.some((d) => d.key === f.key)).map((f) => ({ key: f.key, label: locale === "en" ? f.labelEn : f.label, type: f.type, group: f.group }))} types={Object.entries(FIELD_TYPES).map(([k, v]) => [k, locale === "en" ? v[1] : v[0]])} groups={Object.entries(FIELD_GROUPS).map(([k, v]) => [k, locale === "en" ? v[1] : v[0]])} /></> : undefined}>
               <div className="space-y-4">
                 <div>
                   <div className="kicker mb-2">{L("מסחרי · בסיס", "Commercial · core")}</div>
@@ -211,7 +215,7 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
       {tab === "payments" && (
         <Card title={L("תשלומים מקארדקום", "Cardcom payments")} subtitle={L("כל עסקה בקארדקום נקלטת אוטומטית לתיק הלקוח — אשראי, הוראת קבע, העברה או ביט.", "Every Cardcom transaction lands in the client file automatically — card, standing order, transfer or Bit.")} actions={edit ? <SyncCardcomButton size="sm" /> : undefined} pad={false}>
           {txs.length === 0 ? (
-            <Empty title={L("עדיין אין עסקאות", "No transactions yet")} body={c.cardcomId ? L(`עסקאות עם המזהה ${c.cardcomId} ייקלטו כאן מה־Webhook של קארדקום.`, `Transactions for ${c.cardcomId} will appear here from the Cardcom webhook.`) : L("הגדירו מזהה קארדקום בפרטי הלקוח כדי לשייך עסקאות.", "Set a Cardcom id in client details to match transactions.")} />
+            <Empty title={L("עדיין אין עסקאות", "No transactions yet")} body={c.cardcomId ? L(`עסקאות עם המזהה ${c.cardcomId} ייקלטו כאן אוטומטית מקארדקום.`, `Transactions for ${c.cardcomId} will appear here from the Cardcom webhook.`) : L("הגדירו מזהה קארדקום בפרטי הלקוח כדי לשייך עסקאות.", "Set a Cardcom id in client details to match transactions.")} />
           ) : (
             <div className="scroll-x">
               <table className="tbl">

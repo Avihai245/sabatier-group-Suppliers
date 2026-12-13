@@ -4,6 +4,8 @@ import { db, j } from "@/lib/db";
 import { getI18n } from "@/i18n";
 import { money, monthLabel, ym, ago, dateTime } from "@/lib/format";
 import { PageHeader, Card, Kpi, Pill, Empty, Denied, Notice, ButtonLink, clsx } from "@/components/ui";
+import { hasMediaAccess, mediaUsers } from "@/app/(app)/media-budgets/access";
+import { plural } from "@/lib/plural";
 import { ConnectButton, SyncButton, DisconnectButton, CsvImportButton, AssignSelect, RuleForm, DeleteRule, ApplyRules } from "./ui";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +22,8 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
   const O = ctx.org.id;
   const month = ym();
   const edit = canEdit(ctx, "media");
+  // spend figures follow the media named list (as on the client file); campaigns and assignment stay available
+  const mediaOk = hasMediaAccess(ctx);
 
   const [conns, camps, rules, clients, logs] = await Promise.all([
     db.adConnection.findMany({ where: { organizationId: O } }),
@@ -29,10 +33,12 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
     db.integrationLog.findMany({ where: { organizationId: O, OR: [{ source: { startsWith: "Meta" } }, { source: { startsWith: "Google" } }, { source: { startsWith: "CSV" } }] }, orderBy: { createdAt: "desc" }, take: 6 }),
   ]);
   const cName = (id: string | null) => clients.find((c) => c.id === id)?.name ?? "—";
+  const authNames = mediaOk ? [] : (await db.user.findMany({ where: { organizationId: O, id: { in: mediaUsers(ctx) } }, select: { name: true } })).map((u) => u.name);
   const total = camps.reduce((s, c) => s + c.spend, 0);
   const assigned = camps.filter((c) => c.clientId);
   const unassigned = camps.filter((c) => !c.clientId);
   const unT = unassigned.reduce((s, c) => s + c.spend, 0);
+  const unN = L(...plural(unassigned.length, "קמפיין אחד", "{n} קמפיינים", "1 campaign", "{n} campaigns"));
   const shown = camps.filter((c) => f === "all" || (f === "unassigned" ? !c.clientId : c.platform === f));
   const fLabel: Record<string, string> = { all: L("הכל", "All"), unassigned: L("לא משויכים", "Unassigned"), meta: "Meta", google: "Google" };
   const fCount: Record<string, number> = { all: camps.length, unassigned: unassigned.length, meta: camps.filter((c) => c.platform === "meta").length, google: camps.filter((c) => c.platform === "google").length };
@@ -52,7 +58,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
         actions={edit ? <CsvImportButton month={month} /> : undefined}
       />
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {platforms.map((p) => {
           const conn = conns.find((c) => c.platform === p.key);
           const cfg = j<Record<string, unknown>>(conn?.config, {});
@@ -65,8 +71,8 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
             clientSecret: mask(cfg.clientSecret), refreshToken: mask(cfg.refreshToken), apiVersion: String(cfg.apiVersion ?? ""),
           };
           return (
-            <div key={p.key} className="card card-pad">
-              <div className="flex items-start gap-3">
+            <div key={p.key} className="card card-pad min-w-0">
+              <div className="flex flex-wrap items-start gap-3">
                 <span className="grid h-10 w-10 place-items-center rounded-xl bg-fill font-[family-name:var(--font-display)] text-[16px] font-semibold">{p.letter}</span>
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{p.label}</div>
@@ -75,7 +81,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
                 {conn?.connected ? (configured ? <Pill tone="ok" shape="solid">{L("מחובר", "Connected")}</Pill> : <Pill tone="warn">{L("מחובר · חסרים פרטי API", "Connected · API credentials missing")}</Pill>) : <Pill shape="hollow">{L("לא מחובר", "Not connected")}</Pill>}
               </div>
               <div className="mt-4 grid grid-cols-3 gap-3 text-[13px]">
-                <div><div className="text-ink-3">{L("הוצאה החודש", "Spend this month")}</div><div className="num w-fit text-[18px] font-semibold">{money(pc.reduce((s, c) => s + c.spend, 0))}</div></div>
+                <div><div className="text-ink-3">{L("הוצאה החודש", "Spend this month")}</div>{mediaOk ? <div className="num w-fit text-[18px] font-semibold">{money(pc.reduce((s, c) => s + c.spend, 0))}</div> : <div className="text-[13px] text-ink-3">{L("למורשי המדיה", "Media users only")}</div>}</div>
                 <div><div className="text-ink-3">{L("קמפיינים", "Campaigns")}</div><div className="num w-fit text-[18px] font-semibold">{pc.length}</div></div>
                 <div><div className="text-ink-3">{L("חשבונות", "Accounts")}</div><div className="num w-fit text-[18px] font-semibold">{accounts}</div></div>
               </div>
@@ -88,20 +94,26 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
         })}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Kpi label={L("הוצאה החודש · כל הפלטפורמות", "Spend this month · all platforms")} value={money(total)} sub={`${camps.length} ${L("קמפיינים", "campaigns")}`} />
-        <Kpi label={L("משויך ללקוחות", "Assigned to clients")} value={money(total - unT)} sub={`${new Set(assigned.map((c) => c.clientId)).size} ${L("לקוחות", "clients")}`} />
-        <Kpi label={L("לא משויך", "Unassigned")} value={money(unT)} tone={unassigned.length ? "warn" : undefined} sub={`${unassigned.length} ${L("קמפיינים", "campaigns")}`} href={unassigned.length ? "/ads?f=unassigned" : undefined} />
-      </div>
+      {mediaOk ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Kpi label={L("הוצאה החודש · כל הפלטפורמות", "Spend this month · all platforms")} value={money(total)} sub={L(...plural(camps.length, "קמפיין אחד", "{n} קמפיינים", "1 campaign", "{n} campaigns"))} />
+          <Kpi label={L("משויך ללקוחות", "Assigned to clients")} value={money(total - unT)} sub={L(...plural(new Set(assigned.map((c) => c.clientId)).size, "לקוח אחד", "{n} לקוחות", "1 client", "{n} clients"))} />
+          <Kpi label={L("לא משויך", "Unassigned")} value={money(unT)} tone={unassigned.length ? "warn" : undefined} sub={L(...plural(unassigned.length, "קמפיין אחד", "{n} קמפיינים", "1 campaign", "{n} campaigns"))} href={unassigned.length ? "/ads?f=unassigned" : undefined} />
+        </div>
+      ) : (
+        <Notice tone="info" title={L("סכומי ההוצאה מוסתרים", "Spend amounts are hidden")}>
+          <span data-testid="ads-spend-restricted">{L(`סכומי הוצאות הפרסום זמינים רק למורשי אזור המדיה בשם (כרגע: ${authNames.join(", ") || "אין מורשים"}). אפשר לראות קמפיינים ולשייך אותם ללקוחות.`, `Ad-spend amounts are available only to the named media users (currently: ${authNames.join(", ") || "nobody"}). You can still see campaigns and assign them to clients.`)}</span>
+        </Notice>
+      )}
       {unassigned.length > 0 && (
         <Notice tone="warn" action={<ButtonLink href="/ads?f=unassigned" size="sm">{L("הצגה ושיוך", "Show & assign")}</ButtonLink>}>
-          {L(`${unassigned.length} קמפיינים בסך ${money(unT)} לא משויכים ללקוח. ההוצאה שלהם לא נספרת בתקציבי המדיה.`, `${unassigned.length} campaigns totalling ${money(unT)} are not assigned to a client. Their spend doesn't count in media budgets.`)}
+          {L(`${unN}${mediaOk ? ` בסך ${money(unT)}` : ""} ${unassigned.length === 1 ? "לא משויך" : "לא משויכים"} ללקוח. ההוצאה שלהם לא נספרת בתקציבי המדיה.`, `${unN}${mediaOk ? ` totalling ${money(unT)}` : ""} ${unassigned.length === 1 ? "is" : "are"} not assigned to a client. Their spend doesn't count in media budgets.`)}
         </Notice>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <Card title={`${L("קמפיינים", "Campaigns")} · ${monthLabel(month, locale)}`} pad={false}
-          actions={<div className="flex flex-wrap gap-1.5">{FILTERS.map((k) => <Link key={k} href={k === "all" ? "/ads" : `/ads?f=${k}`} className="chip" aria-current={f === k ? "page" : undefined}>{fLabel[k]} <span className="n num">{fCount[k]}</span></Link>)}</div>}>
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <Card title={`${L("קמפיינים", "Campaigns")} · ${monthLabel(month, locale)}`} pad={false} className="min-w-0">
+          <div className="flex flex-wrap gap-1.5 border-b border-line px-5 py-3">{FILTERS.map((k) => <Link key={k} href={k === "all" ? "/ads" : `/ads?f=${k}`} className="chip" aria-current={f === k ? "page" : undefined}>{fLabel[k]} <span className="n num">{fCount[k]}</span></Link>)}</div>
           {camps.length === 0 ? (
             <Empty title={L("אין קמפיינים החודש", "No campaigns this month")} body={L("חברו את Meta או Google ולחצו ״סנכרון עכשיו״, או קלטו קובץ CSV מהפלטפורמות.", "Connect Meta or Google and click “Sync now”, or import a platform CSV.")} action={edit ? <CsvImportButton month={month} variant="primary" /> : undefined} />
           ) : shown.length === 0 ? (
@@ -109,7 +121,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
           ) : (
             <div className="scroll-x">
               <table className="tbl">
-                <thead><tr><th>{L("קמפיין", "Campaign")}</th><th className="text-end">{L("הוצאה החודש", "Spend")}</th><th>{L("לקוח", "Client")}</th><th>{L("שיוך", "Assignment")}</th><th>{L("מצב", "State")}</th></tr></thead>
+                <thead><tr><th>{L("קמפיין", "Campaign")}</th>{mediaOk && <th className="text-end">{L("הוצאה החודש", "Spend")}</th>}<th>{L("לקוח", "Client")}</th><th>{L("שיוך", "Assignment")}</th><th>{L("מצב", "State")}</th></tr></thead>
                 <tbody>
                   {shown.map((c) => (
                     <tr key={c.id} className={clsx(!c.clientId && "bg-warn-bg/30")}>
@@ -117,7 +129,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
                         <div className="flex items-center gap-2"><span className="grid h-5 w-5 place-items-center rounded bg-fill text-[10.5px] font-semibold">{c.platform === "meta" ? "M" : c.platform === "google" ? "G" : "·"}</span><span className="ltr font-medium">{c.name}</span></div>
                         <div className="text-[12px] text-ink-3">{c.platform === "meta" ? "Meta" : c.platform === "google" ? "Google" : c.platform} · {c.account ?? "—"}</div>
                       </td>
-                      <td className="text-end"><span className="num">{money(c.spend)}</span></td>
+                      {mediaOk && <td className="text-end"><span className="num">{money(c.spend)}</span></td>}
                       <td>{edit ? <AssignSelect campaignId={c.id} clientId={c.clientId} clients={clientOpts} /> : cName(c.clientId)}</td>
                       <td>{c.how === "rule" ? <Pill tone="info">{L("כלל", "Rule")}</Pill> : c.how === "manual" ? <Pill>{L("ידני", "Manual")}</Pill> : <Pill tone="warn">{L("ממתין", "Pending")}</Pill>}</td>
                       <td>{c.live ? <Pill tone="ok" shape="solid">{L("פעיל", "Live")}</Pill> : <Pill shape="half">{L("מושהה", "Paused")}</Pill>}</td>

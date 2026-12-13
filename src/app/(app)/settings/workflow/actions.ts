@@ -50,7 +50,7 @@ export async function saveRuleAction(_: ActionResult, fd: FormData): Promise<Act
     const simulatedNow = str(fd, "simulated") === hash;
 
     if (!id) {
-      if (wantActive && !simulatedNow) return { ok: false, error: L("לפני הפעלת חוק חדש יש להריץ סימולציה על 90 הימים האחרונים", "Run the 90-day simulation before activating a new rule"), fieldErrors: { simulate: L("נדרשת סימולציה", "Simulation required") } };
+      if (wantActive && !simulatedNow) return { ok: false, error: L("לפני הפעלת חוק חדש יש להריץ בדיקה על 90 הימים האחרונים", "Run the 90-day check before activating a new rule"), fieldErrors: { simulate: L("נדרשת בדיקה", "Check required") } };
       const r = await db.automationRule.create({ data: { organizationId: ctx.org.id, code: await nextCode(ctx.org.id, "RUL"), name, nameEn, priority, conditions: JSON.stringify(conds), actions: JSON.stringify(actions), active: wantActive } });
       if (simulatedNow) {
         const sim = await simulate(ctx.org.id, conds, ctx.org.usdRate);
@@ -64,7 +64,7 @@ export async function saveRuleAction(_: ActionResult, fd: FormData): Promise<Act
     if (!r) return { ok: false, error: L("חוק לא נמצא", "Rule not found") };
     const condsChanged = JSON.stringify(normalizeConditions(j(r.conditions, []))) !== JSON.stringify(conds);
     if (wantActive && (condsChanged || !r.active) && !simulatedNow && !(await wasSimulated(ctx.org.id, r.id, hash))) {
-      return { ok: false, error: L("התנאים השתנו — יש להריץ סימולציה לפני ההפעלה", "Conditions changed — run the simulation before activating"), fieldErrors: { simulate: L("נדרשת סימולציה", "Simulation required") } };
+      return { ok: false, error: L("התנאים השתנו — יש להריץ בדיקה לפני ההפעלה", "Conditions changed — run the check before activating"), fieldErrors: { simulate: L("נדרשת בדיקה", "Check required") } };
     }
     const before = { name: r.name, nameEn: r.nameEn, priority: r.priority, conditions: j(r.conditions, []), actions: j(r.actions, []), active: r.active, version: r.version };
     const after = { name, nameEn, priority, conditions: conds, actions, active: wantActive, version: r.version + 1 };
@@ -98,7 +98,7 @@ export async function deleteRuleAction(_: ActionResult, fd: FormData): Promise<A
     if (!r) return { ok: false, error: L("חוק לא נמצא", "Rule not found") };
     await db.automationRule.delete({ where: { id: r.id } });
     await audit(ctx, { action: "rule.deleted", entityType: "AutomationRule", entityId: r.id, entityLabel: `${r.code} · ${r.name}`, before: { conditions: j(r.conditions, []), actions: j(r.actions, []), active: r.active, version: r.version } });
-    return { ok: true, message: L(`${r.code} נמחק`, `${r.code} deleted`) };
+    return { ok: true, message: L(`החוק ״${r.name}״ נמחק`, `Rule “${r.nameEn || r.name}” deleted`) };
   });
 }
 

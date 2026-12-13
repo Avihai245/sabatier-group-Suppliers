@@ -170,14 +170,22 @@ const DENIED = /אין לך הרשאה|אין הרשאה|Permission denied|don't
     if (row.role !== "admin" || row.screenOverrides !== "{}") throw new Error(row.role + " " + row.screenOverrides + " · " + (await ap.locator(".err, .notice-bad, [role=alert]").allInnerTexts()).join(" | "));
     if ((await visit("/suppliers")).denied || (await visit("/settings/users")).denied) throw new Error("admin blocked");
   });
-  await step("admin: cannot change own screens or role (own row has no role selector)", async () => {
+  await step("admin: cannot change own screens or role (no role selector in the table; own role locked in the edit dialog)", async () => {
     await ap.goto(BASE + "/settings/users?q=admin@sabatier.demo", { waitUntil: "networkidle" });
-    if (await ap.locator(`td[data-user="admin@sabatier.demo"]`).locator("xpath=..").locator("select[name=role]").count()) throw new Error("own role editable");
+    if (await ap.locator(`td[data-user="admin@sabatier.demo"]`).locator("xpath=..").locator("select[name=role]").count()) throw new Error("own role editable in the table");
+    await ap.locator(`td[data-user="admin@sabatier.demo"] button`, { hasText: /עריכה|Edit/ }).click();
+    const own = ap.locator("dialog[open] select[name=role], [role=dialog] select[name=role]").first();
+    await own.waitFor();
+    if (!(await own.isDisabled())) throw new Error("own role selectable in the edit dialog");
+    if (await ap.locator("[role=dialog] [data-testid=screen-access] select:not([disabled])").count()) throw new Error("own screens editable");
+    await ap.keyboard.press("Escape");
   });
   await step("admin: disabling the user signs them out at once; re-enabling lets them back in", async () => {
     await ap.goto(BASE + "/settings/users?q=" + encodeURIComponent(email), { waitUntil: "networkidle" });
     ap.once("dialog", (d) => d.accept());
-    await ap.locator(`td[data-user="${email}"] button`, { hasText: /השבתה|Disable/ }).click();
+    // secondary row actions live in the row's "⋯" menu
+    await ap.locator(`td[data-user="${email}"] button[aria-haspopup=menu]`).click();
+    await ap.getByRole("menuitem", { name: /השבתה|Disable/ }).click();
     for (let i = 0; i < 40 && (await u()).status !== "disabled"; i++) await ap.waitForTimeout(250);
     if ((await u()).status !== "disabled") throw new Error("not disabled");
     await up.goto(BASE + "/payments");
@@ -214,13 +222,19 @@ const DENIED = /אין לך הרשאה|אין הרשאה|Permission denied|don't
       await d.page.waitForTimeout(800);
       if (await db.user.findFirst({ where: { email: evil, role: "admin" } })) throw new Error("admin invited by a non-admin");
       if (!(await d.page.getByText(/רק מנהל מערכת|Only an administrator/).count())) throw new Error("no refusal message shown");
-      // promote via the role selector in the table
+      // promote via the edit dialog (the table's role cell is read-only)
       const noam = await db.user.findFirst({ where: { email: "noam@sabatier.demo" } });
       await d.page.goto(BASE + "/settings/users?q=noam", { waitUntil: "networkidle" });
-      const sel = d.page.locator(`td[data-user="noam@sabatier.demo"]`).locator("xpath=..").locator("select[name=role]");
-      // the admin option is not even offered to a non-admin; if it is, choosing it must still be refused
-      if (await sel.count() && (await sel.locator('option[value="admin"]').count())) { await sel.selectOption("admin"); await d.page.waitForTimeout(1500); }
-      if (await d.page.locator('dialog[open] select[name=role] option[value="admin"], [role=dialog] select[name=role] option[value="admin"]').count()) throw new Error("admin offered to a non-admin");
+      if (await d.page.locator(`td[data-user="noam@sabatier.demo"]`).locator("xpath=..").locator("select[name=role]").count()) throw new Error("role selector in the table");
+      await d.page.locator(`td[data-user="noam@sabatier.demo"] button`, { hasText: /עריכה|Edit/ }).click();
+      const esel = d.page.locator("[role=dialog] select[name=role]").last();
+      await esel.waitFor();
+      // the admin option is not even offered to a non-admin; forge it to prove the server refuses it too
+      if (await esel.locator('option[value="admin"]').count()) throw new Error("admin offered to a non-admin");
+      await esel.evaluate((el) => { const o = document.createElement("option"); o.value = "admin"; o.textContent = "admin"; el.appendChild(o); });
+      await esel.selectOption("admin");
+      await d.page.locator("[role=dialog] button[type=submit]").last().click();
+      await d.page.waitForTimeout(1500);
       if ((await db.user.findUnique({ where: { id: noam.id } })).role === "admin") throw new Error("noam promoted to admin by a non-admin");
       await d.ctx.close();
     } finally {

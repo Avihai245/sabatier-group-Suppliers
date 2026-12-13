@@ -44,12 +44,12 @@ export default async function WorkflowSettings({ searchParams }: { searchParams:
 
   return (
     <div className="space-y-5">
-      <PageHeader kicker={L("הגדרות מערכת", "Settings")} title={L("שרשרת אישורים ואוטומציה", "Approval workflow & automation")} subtitle={L("ה־workflow הוא נתון, לא קוד: כל דרישה מחשבת את השרשרת שלה בהגשה ושומרת אותה", "The workflow is data, not code: each request computes its chain at submission and keeps it")} />
-      <Tabs base="/settings/workflow" current={tab} tabs={[{ key: "chain", label: L("בונה השרשרת", "Flow builder") }, { key: "rules", label: L("חוקי אוטומציה", "Automation rules"), count: rows.length }]} />
-      {!editable && <Notice tone="info">{L("צפייה בלבד — עריכת חוקים דורשת הרשאת ״חוקי אוטומציה ו־workflow״.", "Read-only — editing rules requires the “Automation & workflow” permission.")}</Notice>}
+      <PageHeader kicker={L("הגדרות מערכת", "Settings")} title={L("שרשרת האישורים", "Approval chain")} subtitle={L("כל דרישה מקבלת את שרשרת האישורים שלה ברגע ההגשה", "Each request gets its own approval chain the moment it is submitted")} />
+      <Tabs base="/settings/workflow" current={tab} tabs={[{ key: "chain", label: L("השרשרת", "The chain") }, { key: "rules", label: L("חוקי אוטומציה", "Automation rules"), count: rows.length }]} />
+      {!editable && <Notice tone="info">{L("צפייה בלבד — עריכת חוקים דורשת הרשאת ״חוקי אוטומציה ושרשרת האישורים״.", "Read-only — editing rules requires the “Automation & approval chain” permission.")}</Notice>}
 
       {tab === "rules" ? (
-        <Card title={L("חוקי אוטומציה · IF / THEN", "Automation rules · IF / THEN")} subtitle={L("לפני הפעלת חוק חדש מריצים סימולציה על 90 הימים האחרונים — כדי שלא יופעל חוק שיחסום חצי מהתשלומים", "Before a new rule goes live, simulate it on the last 90 days — so no rule blocks half the payments")} pad={false}>
+        <Card title={L("חוקי אוטומציה · אם / אז", "Automation rules · if / then")} subtitle={L("לפני הפעלת חוק חדש בודקים אותו על 90 הימים האחרונים — כדי שלא יופעל חוק שיחסום חצי מהתשלומים", "Before a new rule goes live, check it against the last 90 days — so no rule blocks half the payments")} pad={false}>
           <RulesTable rules={rows} editable={editable} />
         </Card>
       ) : (
@@ -62,16 +62,16 @@ export default async function WorkflowSettings({ searchParams }: { searchParams:
                   <span className="text-ink-3">{locale === "en" ? "→" : "←"}</span>
                   <div className={`max-w-[240px] rounded-lg border px-3 py-2 ${c.base ? "border-line bg-raised" : "border-dashed border-line-2"}`}>
                     <div className="flex items-center gap-2"><span className="text-[13.5px] font-medium">{locale === "en" ? KINDS[c.kind][1] : KINDS[c.kind][0]}</span>{!c.base && <Pill tone="info">{L("לפי חוק", "by rule")}</Pill>}</div>
-                    {c.added.map((r) => <div key={r.id} className="mt-1 text-[11.5px] text-ink-2">{L("אם", "if")} {cond(r)} <span className="ltr text-ink-3">· {r.code}</span></div>)}
-                    {c.skipped.map((r) => <div key={r.id} className="mt-1 text-[11.5px] text-warn-ink">{L("מדולג אם", "skipped if")} {cond(r)} <span className="ltr text-ink-3">· {r.code}</span></div>)}
-                    {c.kind === "manager" && <div className="mt-1 text-[11.5px] text-ink-3">{L("לפי מחלקת הדרישה · מעל תקרת המנהל ← CFO", "By request department · above manager limit → CFO")}</div>}
+                    {c.added.map((r) => <div key={r.id} className="mt-1 text-[11.5px] text-ink-2">{L("אם", "if")} {cond(r)} <span className="text-ink-3">· {locale === "en" ? r.nameEn || r.name : r.name}</span></div>)}
+                    {c.skipped.map((r) => <div key={r.id} className="mt-1 text-[11.5px] text-warn-ink">{L("מדולג אם", "skipped if")} {cond(r)} <span className="text-ink-3">· {locale === "en" ? r.nameEn || r.name : r.name}</span></div>)}
+                    {c.kind === "manager" && <div className="mt-1 text-[11.5px] text-ink-3">{L("לפי מחלקת הדרישה · מעל תקרת המנהל ← סמנכ״ל כספים", "By request department · above the manager's limit → CFO")}</div>}
                   </div>
                 </li>
               ))}
               <li className="flex items-center gap-2"><span className="text-ink-3">{locale === "en" ? "→" : "←"}</span><span className="rounded-lg border border-line px-3 py-2 text-[12.5px] text-ok-ink">{L("מאושר לתשלום", "Approved for payment")}</span></li>
             </ol>
             <div className="mt-4 grid gap-2 text-[12.5px] text-ink-2 sm:grid-cols-3">
-              <div>{L("SLA לכל שלב:", "SLA per step:")} <span className="num">{ctx.org.slaDays}</span> {L("ימים → תזכורת; פי 2 → הסלמה לממלא מקום או לדרג הבא", "days → reminder; 2× → escalation to the delegate or the next level")}</div>
+              <div>{L("זמן יעד לכל שלב:", "Target time per step:")} <span className="num">{ctx.org.slaDays}</span> {L("ימים ← תזכורת; פי 2 ← העברה לממלא מקום או לדרג הבא", "days → reminder; 2× → escalation to the delegate or the next level")}</div>
               <div>{L("מאשר בחופשה ← ממלא המקום שלו", "Approver on vacation → their delegate")}</div>
               <div>{L("הפרדת סמכויות: מי שאישר אינו מסמן כשולם", "Segregation: the approver never marks paid")}</div>
             </div>
