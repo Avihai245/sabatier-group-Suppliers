@@ -44,7 +44,7 @@ Read `docs/qa/PRODUCTION-SIGNOFF.md` first: it lists the conditions for go-live 
 - Serve over **HTTPS** behind one known reverse proxy (`TRUSTED_PROXY_HOPS`).
 - Schedule `POST /api/cron` (header `x-cron-secret`) **once a day**; overlapping runs are skipped automatically.
 - Back up the database file **and** its `-wal` file nightly.
-- QA suites against a running build: `npm run qa:smoke`, `npm run qa:esign`, `npm run qa:perms`.
+- QA suites against a running build: `npm run qa:smoke`, `npm run qa:esign`, `npm run qa:perms`, `npm run qa:portal`; `npm run qa:extract` needs no server.
 
 ## What's inside
 
@@ -126,6 +126,8 @@ npm run build && npm run db:seed && npm run start &
 npm run qa:smoke     # every screen × every role
 npm run qa:esign     # e-signature end to end (run on a fresh seed)
 npm run qa:perms     # users: invite, per-user screen access, re-auth, disable
+npm run qa:portal    # supplier journey on a phone: code sign-in, submit, statuses, fix & resubmit, receipts, bank change
+npm run qa:extract   # invoice reading on Hebrew and English layouts (no server needed)
 ```
 
 Specs from the original design package are in `docs/spec/`. Module conventions are in `docs/CONVENTIONS.md`.

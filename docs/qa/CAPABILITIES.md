@@ -3,8 +3,10 @@
 Every capability of the system, how it was verified, and the result. Evidence sources:
 
 - **smoke**: `npm run qa:smoke` (47 screens × 9 roles, public pages, unauthenticated access, API refusals).
-- **esign**: `npm run qa:esign` (38 end-to-end checks of the e-signature feature).
+- **esign**: `npm run qa:esign` (41 end-to-end checks of the e-signature feature, including "upload a PDF and send").
 - **perms**: `npm run qa:perms` (25 end-to-end checks of users and per-user screen access).
+- **portal**: `npm run qa:portal` (29 checks of the supplier journey on a phone). **extract**: `npm run qa:extract` (11 invoice-reading fixtures).
+- **U1–U4, P1, P2**: the usability council and the supplier-side penetration test — see [UX-COUNCIL.md](UX-COUNCIL.md).
 - **C1–C5**: council members (C1 suppliers & portal, C2 payments & finance, C3 clients / insight / settings / integrations / users, C4 security, C5 performance & stability). Their round-1 and round-2 findings and verdicts are in [PRODUCTION-SIGNOFF.md](PRODUCTION-SIGNOFF.md).
 
 All automated suites run against a production build (`next build` + `next start`) on freshly seeded demo data.
@@ -133,3 +135,22 @@ Session cookies (HttpOnly, SameSite, Secure over HTTPS), MFA gate on every page 
 | 8.4 | Concurrent payments: 22 at once all succeed, no overpayment | C2 round 4b | PASS |
 | 8.5 | Daily jobs never run twice at once; planner statistics refreshed daily | C5 round 4 | PASS |
 | 8.6 | Capacity of one instance ≈ 10 page loads / s (≈ 100 active users) | C5 round 4 | PASS\* (single instance on SQLite — condition G8) |
+
+## 9. Ease of daily use and the supplier side (usability council)
+
+| # | Capability | Evidence | Status |
+|---|---|---|---|
+| 9.1 | Role-based menu (admin 13 + ניהול, CEO 6, CFO 7, client manager 5) with badges only where the user can act | U4, U3, perms | PASS |
+| 9.2 | Every dashboard starts with "ממתין לך": the user's own approvals, signatures, reviews, documents, exceptions, payments to execute — each row opens its action | U1, U2, U4 | PASS |
+| 9.3 | Risk-aware approving: live warnings and open exceptions on every row, confirmation for flagged and bulk approvals, no pre-selected exception decision, duplicate side-by-side | U1 | PASS |
+| 9.4 | Staff-entered request returned for changes goes back to its creator with edit & resubmit | U1, portal | PASS |
+| 9.5 | Contract in one flow: upload PDF → place fields → send (≈ 8 actions); send from a template page | U2, esign | PASS |
+| 9.6 | Phone use: approve from a phone (decision first, sticky bar), payments / suppliers / approvals as cards, no sideways scroll | U3, P1 | PASS |
+| 9.7 | Hebrew 404 / error / loading screens, per-role help page, first-day welcome card | U3, U4, smoke | PASS |
+| 9.8 | Accessibility: skip link, dialog focus trap and return, labelled header controls, AA contrast in both themes | U3 | PASS |
+| 9.9 | Plain Hebrew (no SLA / Owner / Audit Log / MFA / Batch jargon), singular / plural forms, ₪ amounts, "מיידי" for immediate terms | U1–U4 | PASS |
+| 9.10 | Supplier statuses in the supplier's words, expected payment date, "צפוי להיכנס" figure | P1, portal | PASS |
+| 9.11 | Invoice reading on Hebrew layouts in both visual orders; honest wording for photos; receipt prefill in the portal and the upload link | P1, extract, portal | PASS |
+| 9.12 | Supplier login: clear limit message, resend timer, auto-submit, branded code e-mail, safe return to the requested page | P1, P2, portal | PASS |
+| 9.13 | Onboarding: no tax-rate questions, all Israeli banks, required-document tags, upload on pick, review before signing | P1 | PASS |
+| 9.14 | No back door from the supplier side: portal ↔ internal isolation, per-supplier scoping, revocation enforced on file downloads, equal-time code answers, nonce CSP | P2 rounds 1–2 | PASS |
