@@ -68,15 +68,18 @@ async function drawSignature(page) {
     await page.fill("input[name=name]", TPL);
     await page.locator(".seg button", { hasText: /PDF/ }).click();
     await page.setInputFiles("input[name=file]", pdfFile);
-    await Promise.all([page.waitForURL(/\/contracts\/templates\/c[a-z0-9]+$/, { timeout: 30000 }), page.locator("button[type=submit]").last().click()]);
-    templateId = page.url().split("/").pop();
+    await Promise.all([page.waitForURL(/\/contracts\/templates\/c[a-z0-9]+(\?.*)?$/, { timeout: 30000 }), page.locator("button[type=submit]").last().click()]);
+    templateId = new URL(page.url()).pathname.split("/").pop();
   });
   await step("editor: the uploaded PDF renders with 2 pages and default signature blocks", async () => {
     await page.waitForSelector('[data-testid="pdf-overlay"] canvas');
     const ind = await page.locator('[data-testid="page-indicator"]').innerText();
     if (!/2/.test(ind.split(/מתוך|of/)[1] || "")) throw new Error("page indicator: " + ind);
-    await page.locator("button", { hasText: /הבא|Next/ }).first().click();
+    // the editor opens on the page where the default fields were placed (the last one), with a banner saying so
     await page.waitForFunction(() => document.querySelectorAll("[data-field]").length === 6, null, { timeout: 8000 });
+    const banner = await page.locator('[data-testid="placed-banner"]').innerText();
+    if (!/6/.test(banner) || !/2/.test(banner)) throw new Error("placed banner: " + banner);
+    await page.locator('[data-testid="placed-banner"] button[aria-label]').click();
     await page.locator("button", { hasText: /הקודם|Prev/ }).click();
     await page.waitForFunction(() => document.querySelectorAll("[data-field]").length === 0);
   });
@@ -113,7 +116,7 @@ async function drawSignature(page) {
     await page.mouse.move(b.x + 10, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + 40, b.y + b.height / 2 + 6, { steps: 5 }); await page.mouse.up();
     const b2 = await f.boundingBox();
     if (Math.abs(b2.x - b.x - 30) > 3) throw new Error(`move: ${b.x} → ${b2.x}`);
-    const h = page.locator("[data-resize]");
+    const h = f.locator("[data-resize]");
     const hb = await h.boundingBox();
     await page.mouse.move(hb.x + 4, hb.y + 4); await page.mouse.down(); await page.mouse.move(hb.x + 34, hb.y + 4, { steps: 4 }); await page.mouse.up();
     const b3 = await f.boundingBox();
@@ -123,6 +126,7 @@ async function drawSignature(page) {
   await shot(page, "1-editor");
   await step("editor: save persists all 10 fields with party + type", async () => {
     await page.locator("button[type=submit]", { hasText: /שמירת התבנית|Save template/ }).click();
+    await page.waitForFunction(() => ![...document.querySelectorAll("button[type=submit]")].some((b) => /•/.test(b.textContent || "")), null, { timeout: 15000 });
     for (let i = 0; i < 40 && JSON.parse((await db.contractTemplate.findUnique({ where: { id: templateId } })).fields).length !== 10; i++) await page.waitForTimeout(250);
     const t = await db.contractTemplate.findUnique({ where: { id: templateId } });
     const fields = JSON.parse(t.fields);
@@ -142,8 +146,11 @@ async function drawSignature(page) {
   await step("send: new contract asks the sender for the pre-fill field and requires it", async () => {
     await page.goto(BASE + "/contracts");
     await page.locator("button", { hasText: /חוזה חדש|New contract/ }).first().click();
+    await page.locator('[role="dialog"] .seg button', { hasText: /מתבנית|From a template/ }).click();
     await page.selectOption("select[name=supplierId]", supplier.id);
     await page.selectOption("select[name=templateId]", templateId);
+    const summary = await page.locator('[data-testid="send-summary"]').innerText();
+    if (!summary.includes(supplier.email)) throw new Error("send summary lacks the recipient: " + summary);
     await page.waitForSelector('[data-testid="prefill"] input');
     const req = await page.locator('[data-testid="prefill"] input').first().getAttribute("required");
     if (req === null) throw new Error("pre-fill input is not required");
@@ -165,7 +172,7 @@ async function drawSignature(page) {
   await step("board: the contract sits in 'sent · not opened'", async () => {
     await page.goto(BASE + "/contracts?tab=board");
     await page.waitForSelector('[data-testid="sign-board"]');
-    if (!(await page.locator(`[data-col="sent"] [data-card="${contractNumber}"]`).count())) throw new Error("card not in column 'sent'");
+    if (!(await page.locator(`[data-card="${contractNumber}"][data-stage="sent"]`).count())) throw new Error("card not in column 'sent'");
   });
   await shot(page, "2-board");
   await step("tracking: recipient listed as 'sent', next signer as 'waiting'", async () => {
@@ -219,7 +226,7 @@ async function drawSignature(page) {
     const s = await db.signature.findFirst({ where: { contractId, order: 1 } });
     if (!s.viewedAt) throw new Error("viewedAt not set");
     await page.goto(BASE + "/contracts?tab=board");
-    if (!(await page.locator(`[data-col="viewed"] [data-card="${contractNumber}"]`).count())) throw new Error("card not in column 'viewed'");
+    if (!(await page.locator(`[data-card="${contractNumber}"][data-stage="viewed"]`).count())) throw new Error("card not in column 'viewed'");
   });
   await step("security: server refuses a signature when a required field is empty", async () => {
     await sp.locator('[data-sign-field][data-type="signature"]').click();
@@ -248,7 +255,7 @@ async function drawSignature(page) {
   // ── 5. the company ──
   await step("company: notified, board shows 'awaiting company' with a Sign action", async () => {
     await page.goto(BASE + "/contracts?tab=board");
-    const card = page.locator(`[data-col="company"] [data-card="${contractNumber}"]`);
+    const card = page.locator(`[data-card="${contractNumber}"][data-stage="company"]`);
     if (!(await card.count())) throw new Error("card not in column 'company'");
     if (!(await card.locator(`a[href="/contracts/${contractId}/sign"]`).count())) throw new Error("no sign action on the card");
     const n = await db.notification.findFirst({ where: { link: `/contracts/${contractId}` }, orderBy: { createdAt: "desc" } });
@@ -306,7 +313,7 @@ async function drawSignature(page) {
   });
   await step("board + tracking: contract ends in 'fully signed', both recipients 'signed'", async () => {
     await page.goto(BASE + "/contracts?tab=board");
-    if (!(await page.locator(`[data-col="signed"] [data-card="${contractNumber}"]`).count())) throw new Error("card not in 'signed'");
+    if (!(await page.locator(`[data-card="${contractNumber}"][data-stage="signed"]`).count())) throw new Error("card not in 'signed'");
     await page.goto(BASE + "/contracts?tab=tracking&d=signed&q=" + contractNumber);
     if ((await page.locator("[data-track]").count()) !== 2) throw new Error("expected 2 signed recipients");
   });
@@ -324,6 +331,7 @@ async function drawSignature(page) {
     await page.goto(`${BASE}/contracts?tab=tracking&new=${sup2.id}`);
     await page.waitForSelector('[role="dialog"] select[name=supplierId]');
     if ((await page.inputValue("select[name=supplierId]")) !== sup2.id) throw new Error("supplier not preselected");
+    await page.locator('[role="dialog"] .seg button', { hasText: /מתבנית|From a template/ }).click();
     await page.selectOption("select[name=templateId]", templateId);
     await page.locator('[data-testid="prefill"] input').first().fill("ILS 900");
     await Promise.all([page.waitForURL(/\/contracts\/c[a-z0-9]+$/, { timeout: 30000 }), page.locator('[role="dialog"] button[type=submit]').click()]);
@@ -342,10 +350,10 @@ async function drawSignature(page) {
   });
   await step("resend: old link stops working, a new one is issued", async () => {
     page.once("dialog", (d) => d.accept());
-    await page.locator("button", { hasText: /מחדש|Resend/ }).first().click();
-    await page.waitForFunction(() => document.querySelectorAll('[role="status"]').length > 0);
-    await page.waitForTimeout(800);
-    const fresh = linkFrom(await lastMail(sup2.email, /\/sign\//), "/sign/");
+    await page.locator("button", { hasText: /גרסה חדשה|new version/ }).first().click();
+    // poll the outbox: the reminder's toast from the previous step may still be on screen
+    let fresh = null;
+    for (let i = 0; i < 60 && (!fresh || fresh === oldLink); i++) { await page.waitForTimeout(250); fresh = linkFrom(await lastMail(sup2.email, /\/sign\//), "/sign/"); }
     if (!fresh || fresh === oldLink) throw new Error("link not rotated");
     const p2 = await anon.newPage();
     await p2.goto(BASE + oldLink);
@@ -370,9 +378,45 @@ async function drawSignature(page) {
     const c = await db.contract.findUnique({ where: { id: c2 } });
     if (c.status !== "declined") throw new Error(c.status);
     await page.goto(BASE + "/contracts?tab=board");
-    const card = page.locator(`[data-col="closed"] [data-card="${n2}"]`);
+    const card = page.locator(`[data-card="${n2}"][data-stage="closed"]`);
     if (!(await card.count())) throw new Error("declined card not in 'closed'");
-    if (!(await card.locator("button", { hasText: /מחדש|Resend/ }).count())) throw new Error("no resend on declined card");
+    if (!(await card.locator("button", { hasText: /גרסה חדשה|new version/ }).count())) throw new Error("no resend on declined card");
+  });
+
+  // ── 7. New contract → "Upload PDF": upload, place fields, send — without keeping a template ──
+  const sup3 = await db.supplier.findFirst({ where: { status: "active", email: { not: null }, id: { notIn: [supplier.id, sup2.id] }, contracts: { none: {} } }, orderBy: { number: "asc" } });
+  let oneOffId = "";
+  await step("upload & send: New contract opens on 'Upload PDF'; upload goes straight to field placement", async () => {
+    if (!sup3) throw new Error("no third active supplier with an email and no contract");
+    await page.goto(BASE + "/contracts");
+    await page.locator("button", { hasText: /חוזה חדש|New contract/ }).first().click();
+    await page.waitForSelector('[data-testid="upload-contract"]');
+    await page.selectOption('[role="dialog"] select[name=supplierId]', sup3.id);
+    await page.setInputFiles('[data-testid="upload-contract"] input[type=file]', pdfFile);
+    await page.fill('[data-testid="upload-contract"] input[name=title]', `QA one-off ${stamp}`);
+    await page.uncheck('[data-testid="upload-contract"] input[name=saveTemplate]');
+    await Promise.all([page.waitForURL(/\/contracts\/templates\/c[a-z0-9]+\?.*send=/, { timeout: 30000 }), page.locator('[data-testid="upload-contract"] button[type=submit]').click()]);
+    oneOffId = new URL(page.url()).pathname.split("/").pop();
+    await page.waitForSelector('[data-testid="placed-banner"]');
+    await page.waitForFunction(() => document.querySelectorAll("[data-field]").length === 6, null, { timeout: 8000 });
+    const t = await db.contractTemplate.findUnique({ where: { id: oneOffId } });
+    if (t.note !== "__one_off__" || t.pageCount !== 2) throw new Error(`template note ${t.note} pages ${t.pageCount}`);
+  });
+  await step("upload & send: save the fields → the send dialog shows the recipient, then sends", async () => {
+    await Promise.all([page.waitForURL(/\/contracts\?.*tpl=/, { timeout: 30000 }), page.locator("button[type=submit]", { hasText: /שמירה והמשך לשליחה|Save & continue/ }).click()]);
+    await page.waitForSelector('[data-testid="send-summary"]');
+    const summary = await page.locator('[data-testid="send-summary"]').innerText();
+    if (!summary.includes(sup3.email)) throw new Error("send summary lacks the recipient: " + summary);
+    if ((await page.inputValue('[role="dialog"] select[name=supplierId]')) !== sup3.id) throw new Error("supplier not carried over");
+    await Promise.all([page.waitForURL(/\/contracts\/c[a-z0-9]+$/, { timeout: 30000 }), page.locator('[role="dialog"] button[type=submit]').last().click()]);
+    const c = await db.contract.findUnique({ where: { id: new URL(page.url()).pathname.split("/").pop() } });
+    if (c.status !== "pending_supplier" || c.templateId !== oneOffId || c.supplierId !== sup3.id) throw new Error(`${c.status} ${c.templateId} ${c.supplierId}`);
+    if (JSON.parse(c.fields).length !== 6) throw new Error("fields on the contract: " + JSON.parse(c.fields).length);
+  });
+  await step("upload & send: the one-off PDF is not listed among the templates", async () => {
+    await page.goto(BASE + "/contracts?tab=templates");
+    const body = await page.locator("main").innerText();
+    if (body.includes(`QA one-off ${stamp}`)) throw new Error("one-off template listed");
   });
   await step("permissions: a role without contracts access cannot read the document", async () => {
     const R = await login(browser, "rotem@sabatier.demo");

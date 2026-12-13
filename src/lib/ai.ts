@@ -227,7 +227,7 @@ export async function engineAnswer(ctx: Ctx, q: string, locale: Locale): Promise
       const exp = xs.filter((x) => x.daysLeft < 0).length;
       return { text: L(`${xs.length} מסמכי חובה פגו או יפוגו ב־30 הימים הקרובים (${exp} כבר פגו).`, `${xs.length} required documents expired or expire within 30 days (${exp} already expired).`),
         bullets: xs.slice(0, 6).map((x) => `${x.supplier ?? "—"} · ${pair(DOC_TYPES, x.type, locale)} · ${x.daysLeft < 0 ? L(`פג לפני ${-x.daysLeft} ימים`, `expired ${-x.daysLeft}d ago`) : L(`עוד ${x.daysLeft} ימים`, `in ${x.daysLeft} days`)}`),
-        link: { label: L("פתיחת אישורים ותוקף", "Open certificates"), href: "/documents" } };
+        link: { label: L("פתיחת מסמכי ספקים ותוקף", "Open supplier documents"), href: "/documents" } };
     }
     case "week": {
       const xs = await week(ctx);

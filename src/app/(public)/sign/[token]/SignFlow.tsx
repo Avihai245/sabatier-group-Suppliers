@@ -34,9 +34,11 @@ function Identity({ token, maskedEmail, mode }: Props) {
       <div>
         <div className="text-[12px] text-ink-3">{L("שלב 1 מתוך 2", "Step 1 of 2")}</div>
         <h2 className="mt-1 text-[18px]">{L("אימות זהות", "Verify your identity")}</h2>
-        <p className="mt-1 text-[14px] text-ink-2">{mode === "completed"
-          ? L(`להורדת העותק החתום נשלח קוד חד־פעמי אל ${maskedEmail}.`, `To download the signed copy we'll send a one-time code to ${maskedEmail}.`)
-          : L(`לפני הצפייה והחתימה נשלח קוד חד־פעמי אל ${maskedEmail}. הקוד בתוקף ל־10 דקות.`, `Before you view and sign, we'll send a one-time code to ${maskedEmail}. The code is valid for 10 minutes.`)}</p>
+        <p className="mt-1 text-[14px] text-ink-2" data-testid="otp-status">{sent
+          ? L(`נשלח אליך קוד ל־${maskedEmail}. הקוד בתוקף ל־10 דקות.`, `We sent a code to ${maskedEmail}. The code is valid for 10 minutes.`)
+          : mode === "completed"
+            ? L(`להורדת העותק החתום נשלח קוד חד־פעמי ל־${maskedEmail} — לחצו לשליחה.`, `To download the signed copy we'll send a one-time code to ${maskedEmail} — click to send.`)
+            : L(`לפני הצפייה והחתימה נשלח קוד חד־פעמי ל־${maskedEmail} — לחצו לשליחה.`, `Before you view and sign we'll send a one-time code to ${maskedEmail} — click to send.`)}</p>
       </div>
       <ActionForm action={requestCode} onDone={() => setSent(true)}>
         <input type="hidden" name="token" value={token} />
@@ -69,7 +71,7 @@ function Sign({ token, signerName, roleLabel, orgName, fields = [] }: Props) {
       pdfUrl={`/api/sign/${token}/pdf`} fields={fields} signerName={signerName} action={signDocument} hidden={{ token }} maxWidth={760}
       stepLabel={L("שלב 2 מתוך 2", "Step 2 of 2")} title={`${L("מילוי וחתימה", "Fill in & sign")}${roleLabel ? ` · ${roleLabel}` : ""}`}
       consentText={L(`קראתי את המסמך ואני מסכים/ה לחתום עליו באופן אלקטרוני מול ${orgName ?? "החברה"}. חתימה זו מחייבת כחתימה בכתב יד.`, `I have read the document and agree to sign it electronically with ${orgName ?? "the company"}. This signature is binding like a handwritten one.`)}
-      recordedHint={L("יתועדו: שם, זמן, כתובת IP, דפדפן, אימות האימייל, השדות שמולאו ו־hash של המסמך.", "Recorded: name, time, IP address, browser, email verification, the fields you filled and the document hash.")}
+      recordedHint={L("יתועדו: השם, מועד החתימה, כתובת הרשת והדפדפן, אימות האימייל, השדות שמולאו וקוד אימות של המסמך.", "Recorded: your name, the time, network address and browser, email verification, the fields you filled and a verification code for the document.")}
       submitLabel={L("חתימה על המסמך", "Sign the document")} secondary={<DeclineButton token={token} />}
     />
   );
@@ -104,7 +106,7 @@ function Completed({ token, finalHash, signedAt }: Props) {
       <div className="notice notice-ok">
         <div className="min-w-0 flex-1">
           <div className="font-medium">{L("החוזה נחתם על ידי כל הצדדים", "Signed by all parties")}</div>
-          <div className="mt-0.5 opacity-90">{signedAt && <>{L("חתמת", "You signed")} <span className="num">{signedAt}</span> · </>}SHA-256 <span className="ltr num break-all">{finalHash}</span></div>
+          <div className="mt-0.5 opacity-90">{signedAt && <>{L("חתמת", "You signed")} <span className="num">{signedAt}</span> · </>}{L("קוד אימות המסמך:", "Document verification code:")} <span className="ltr num break-all">{finalHash}</span></div>
         </div>
         <a href={`${pdf}?download=1`} className="btn btn-ok btn-sm shrink-0">{L("הורדת העותק החתום", "Download signed copy")}</a>
       </div>

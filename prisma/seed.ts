@@ -133,7 +133,7 @@ async function main() {
     ["סכום מעל ₪50,000 → CFO", "Amount over ₪50,000 → CFO", [{ field: "total_amount", op: "gt", value: 50000 }, { field: "supplier.category", op: "not_in", value: ["payroll"] }], [{ type: "add_approver", role: "cfo", position: "after_finance" }, { type: "notify", channel: "email" }], 10],
     ["סכום מעל ₪100,000 → מנכ״ל", "Amount over ₪100,000 → CEO", [{ field: "total_amount", op: "gt", value: 100000 }], [{ type: "add_approver", role: "ceo", position: "end" }], 20],
     ["קטגוריה משפטית → יועץ משפטי", "Legal category → legal counsel", [{ field: "supplier.category", op: "eq", value: "legal" }], [{ type: "add_approver", role: "legal", position: "before_finance" }], 30],
-    ["Fast lane: עד ₪2,500 וספק ותיק", "Fast lane: up to ₪2,500, supplier > 1 year", [{ field: "total_amount", op: "lte", value: 2500 }, { field: "supplier.age_days", op: "gt", value: 365 }], [{ type: "skip_step", step: "manager" }], 5],
+    ["מסלול מהיר: עד ₪2,500 וספק ותיק", "Fast lane: up to ₪2,500, supplier > 1 year", [{ field: "total_amount", op: "lte", value: 2500 }, { field: "supplier.age_days", op: "gt", value: 365 }], [{ type: "skip_step", step: "manager" }], 5],
   ];
   let rn = 0;
   for (const [name, nameEn, conditions, actions, priority] of rules)

@@ -48,10 +48,13 @@ function parseCsv(text: string): string[][] {
   return rows.map((r) => r.map((x) => x.trim())).filter((r) => r.some((x) => x));
 }
 
+const BANK_KEYS: Field[] = ["bankName", "bankCode", "branch", "accountNumber", "iban", "swift", "holderName"];
+type Outcome = { created: number; skipped: number; bankImported: number; bankSkipped: number; mode: "active" | "invited" };
+
 const norm = (s: string) => s.toLowerCase().replace(/["'״׳_\-.]/g, "").replace(/\s+/g, " ").trim();
 const SAMPLE = "שם הספק,ח.פ / ע.מ,סוג ישות,אימייל,טלפון,איש קשר,קטגוריה,תנאי תשלום,מטבע,בנק,סניף,מספר חשבון,שם בעל החשבון\nדוגמה בע״מ,514882350,company,ap@example.co.il,03-5550000,ישראל ישראלי,marketing,30,ILS,לאומי (10),800,123456,דוגמה בע״מ\n";
 
-export function ImportClient({ forms, canInvite }: { forms: { id: string; name: string }[]; canInvite: boolean }) {
+export function ImportClient({ forms, canInvite, canBank }: { forms: { id: string; name: string }[]; canInvite: boolean; canBank: boolean }) {
   const { L, locale } = useI18n();
   const [file, setFile] = useState("");
   const [grid, setGrid] = useState<string[][]>([]);
@@ -62,10 +65,13 @@ export function ImportClient({ forms, canInvite }: { forms: { id: string; name: 
   const [tpl, setTpl] = useState(forms[0]?.id ?? "");
   type ReportRow = { idx: number; ok: boolean; number?: string; id?: string; reason?: string };
   const [report, setReport] = useState<ReportRow[] | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const showBank = canBank && mode === "active";
+  const bankNote = L("פרטי בנק יושלמו על ידי הספק בפורטל", "Bank details will be completed by the supplier in the portal");
   const [readErr, setReadErr] = useState("");
   const head = grid[0] ?? [];
   const body = grid.slice(1);
-  const rows: ImportRow[] = useMemo(() => body.map((r) => Object.fromEntries(Object.entries(map).filter(([, i]) => i !== undefined && i >= 0).map(([k, i]) => [k, r[i!] ?? ""])) as ImportRow), [body, map]);
+  const rows: ImportRow[] = useMemo(() => body.map((r) => Object.fromEntries(Object.entries(map).filter(([k, i]) => i !== undefined && i >= 0 && (showBank || !BANK_KEYS.includes(k as Field))).map(([k, i]) => [k, r[i!] ?? ""])) as ImportRow), [body, map, showBank]);
 
   const load = async (f: File | null) => {
     setReadErr(""); setChecks(null); setReport(null); setSel([]);
@@ -100,7 +106,17 @@ export function ImportClient({ forms, canInvite }: { forms: { id: string; name: 
     const ok = report.filter((r) => r.ok);
     return (
       <div className="space-y-4">
-        <div className={`notice ${ok.length ? "notice-ok" : "notice-warn"}`}><div><div className="font-medium">{L(`יובאו ${ok.length} מתוך ${report.length} שורות שנבחרו`, `Imported ${ok.length} of ${report.length} selected rows`)}</div><div className="opacity-90">{mode === "invited" ? L("לכל ספק נשלחה הזמנה לשאלון הקליטה.", "Each supplier was sent an onboarding invitation.") : L("הספקים נוצרו כפעילים. פרטי בנק מיובאים ממתינים לאימות במרכז החריגות.", "Suppliers were created active. Imported bank details await verification in the exception center.")}</div></div></div>
+        <div className={`notice ${ok.length ? "notice-ok" : "notice-warn"}`} data-testid="import-result"><div>
+          <div className="font-medium">{L(`יובאו ${ok.length} מתוך ${report.length} שורות שנבחרו`, `Imported ${ok.length} of ${report.length} selected rows`)}{report.length - ok.length > 0 && L(` · ${report.length - ok.length} דולגו`, ` · ${report.length - ok.length} skipped`)}</div>
+          <ul className="mt-1 list-disc space-y-0.5 ps-5 opacity-90">
+            <li>{outcome?.mode === "invited" || mode === "invited"
+              ? (ok.length === 1 ? L("נשלחה הזמנה לשאלון הקליטה לספק שנוצר.", "An onboarding invitation was sent to the new supplier.") : L(`נשלחו ${ok.length} הזמנות לשאלון הקליטה.`, `${ok.length} onboarding invitations were sent.`))
+              : (ok.length === 1 ? L("הספק נוצר כפעיל.", "The supplier was created as active.") : L(`${ok.length} ספקים נוצרו כפעילים.`, `${ok.length} suppliers were created as active.`))}</li>
+            {outcome && outcome.bankImported > 0 && <li>{outcome.bankImported === 1 ? L("חשבון בנק אחד יובא וממתין לאימות במרכז החריגות. לא ניתן לשלם לפני האימות.", "One bank account was imported and awaits verification in the exception center. No payment before verification.") : L(`${outcome.bankImported} חשבונות בנק יובאו וממתינים לאימות במרכז החריגות. לא ניתן לשלם לפני האימות.`, `${outcome.bankImported} bank accounts were imported and await verification in the exception center. No payment before verification.`)}</li>}
+            {outcome && outcome.bankSkipped > 0 && <li>{L(`פרטי בנק לא יובאו (אין לך הרשאה לעריכת בנק). ${bankNote}.`, `Bank details were not imported (you don't have bank-edit permission). ${bankNote}.`)}</li>}
+            {outcome && outcome.mode === "active" && outcome.bankImported === 0 && outcome.bankSkipped === 0 && ok.length > 0 && <li>{L("לא יובאו פרטי בנק. אפשר להוסיף אותם בפרופיל הספק או לבקש מהספק להשלים בפורטל.", "No bank details were imported. Add them on the supplier profile or ask the supplier to complete them in the portal.")}</li>}
+          </ul>
+        </div></div>
         <div className="card"><div className="scroll-x"><table className="tbl">
           <thead><tr><th>{L("שורה", "Row")}</th><th>{L("ספק", "Supplier")}</th><th>{L("תוצאה", "Result")}</th></tr></thead>
           <tbody>{report.map((r) => (
@@ -108,7 +124,7 @@ export function ImportClient({ forms, canInvite }: { forms: { id: string; name: 
               <td>{r.ok ? <Link href={`/suppliers/${r.id}`} className="pill pill-ok"><i className="dot dot-solid" /><span className="ltr">{r.number}</span></Link> : <span className="text-[12.5px] text-bad-ink">{r.reason}</span>}</td></tr>
           ))}</tbody>
         </table></div></div>
-        <div className="flex justify-end gap-2"><button className="btn" onClick={() => { setReport(null); setChecks(null); setGrid([]); setFile(""); }}>{L("ייבוא קובץ נוסף", "Import another file")}</button><Link href="/suppliers" className="btn btn-primary">{L("לרשימת הספקים", "Go to suppliers")}</Link></div>
+        <div className="flex justify-end gap-2"><button className="btn" onClick={() => { setReport(null); setOutcome(null); setChecks(null); setGrid([]); setFile(""); }}>{L("ייבוא קובץ נוסף", "Import another file")}</button><Link href="/suppliers" className="btn btn-primary">{L("לרשימת הספקים", "Go to suppliers")}</Link></div>
       </div>
     );
   }
@@ -130,7 +146,7 @@ export function ImportClient({ forms, canInvite }: { forms: { id: string; name: 
         <section className="card card-pad">
           <h3 className="mb-3 text-[15px]"><span className="num me-1.5 text-ink-3">2</span>{L("מיפוי עמודות לשדות", "Map columns to fields")}</h3>
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {FIELDS.map((f) => (
+            {FIELDS.filter((f) => showBank || !BANK_KEYS.includes(f.key)).map((f) => (
               <label key={f.key} className="block">
                 <span className="lbl">{locale === "en" ? f.en : f.he}{f.req && " *"}</span>
                 <select className="sel" value={map[f.key] ?? -1} onChange={(e) => { setMap((m) => ({ ...m, [f.key]: Number(e.target.value) })); setChecks(null); }}>
@@ -140,6 +156,12 @@ export function ImportClient({ forms, canInvite }: { forms: { id: string; name: 
               </label>
             ))}
           </div>
+          {!showBank && (
+            <div className="mt-3 rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-ink-3" data-testid="bank-note">
+              <span className="font-medium text-ink-2">{L("פרטי בנק", "Bank details")}</span> · {bankNote}
+              {!canBank && <span className="block">{L("אין לך הרשאה לייבא פרטי בנק, ולכן עמודות הבנק בקובץ לא ייובאו.", "You don't have permission to import bank details, so bank columns in the file are not imported.")}</span>}
+            </div>
+          )}
           {(map.name ?? -1) < 0 && <div className="err mt-2">{L("יש למפות לפחות את עמודת שם הספק", "Map at least the supplier name column")}</div>}
           <ActionForm action={checkImportAction} className="mt-4 flex justify-end" onDone={(r) => { const c = (r.data as { checks: RowCheck[] }).checks; setChecks(c); setSel(c.filter((x) => !x.errors.length && !x.dups.length && x.inFile === null).map((x) => x.idx)); }}>
             <input type="hidden" name="rows" value={JSON.stringify(rows)} />
@@ -157,7 +179,7 @@ export function ImportClient({ forms, canInvite }: { forms: { id: string; name: 
             <span className="pill pill-neutral">{sel.length} {L("נבחרו", "selected")}</span>
           </div>
           <div className="scroll-x max-h-[480px] overflow-y-auto"><table className="tbl">
-            <thead><tr><th className="w-10" /><th>{L("שורה", "Row")}</th><th>{L("שם", "Name")}</th><th>{L("ח.פ", "ID")}</th><th>{L("אימייל", "Email")}</th><th>{L("בנק", "Bank")}</th><th>{L("בדיקה", "Check")}</th></tr></thead>
+            <thead><tr><th className="w-10" /><th>{L("שורה", "Row")}</th><th>{L("שם", "Name")}</th><th>{L("ח.פ", "ID")}</th><th>{L("אימייל", "Email")}</th>{showBank && <th>{L("בנק", "Bank")}</th>}<th>{L("בדיקה", "Check")}</th></tr></thead>
             <tbody>{rows.map((r, i) => {
               const s = statusOf(i);
               const blocked = s?.tone === "bad";
@@ -168,7 +190,7 @@ export function ImportClient({ forms, canInvite }: { forms: { id: string; name: 
                   <td className="font-medium">{r.name || "—"}</td>
                   <td><span className="ltr">{r.legalId || "—"}</span></td>
                   <td><span className="ltr">{r.email || "—"}</span></td>
-                  <td className="text-[12.5px] text-ink-2">{r.accountNumber || r.iban ? `${r.bankName ?? ""} ${r.branch ?? ""} ••••${(r.accountNumber || r.iban || "").slice(-4)}` : "—"}</td>
+                  {showBank && <td className="text-[12.5px] text-ink-2">{r.accountNumber || r.iban ? `${r.bankName ?? ""} ${r.branch ?? ""} ••••${(r.accountNumber || r.iban || "").slice(-4)}` : "—"}</td>}
                   <td className="text-[12.5px]">
                     <span className={s?.tone === "ok" ? "text-ok-ink" : s?.tone === "warn" ? "text-warn-ink" : "text-bad-ink"}>{s?.text}</span>
                     {s && "dups" in s && s.dups?.map((d) => <Link key={d.id} href={`/suppliers/${d.id}`} target="_blank" className="ms-1.5 underline"><span className="ltr">{d.number}</span></Link>)}
@@ -177,7 +199,14 @@ export function ImportClient({ forms, canInvite }: { forms: { id: string; name: 
               );
             })}</tbody>
           </table></div>
-          <ActionForm action={runImportAction} className="flex flex-wrap items-end gap-3 border-t border-line px-5 py-4" onDone={(r) => setReport(((r.data as { report: ReportRow[] }).report).map((x) => ({ ...x, idx: sel[x.idx] ?? x.idx })))}>
+          <ActionForm action={runImportAction} className="flex flex-wrap items-end gap-3 border-t border-line px-5 py-4" onDone={(r) => {
+            const d = r.data as { report: ReportRow[] } & Outcome;
+            const rep = d.report.map((x) => ({ ...x, idx: sel[x.idx] ?? x.idx }));
+            // bank columns the user may not import were left out on purpose: count the created suppliers whose row had them
+            const col = (k: Field) => { const i = map[k]; return i !== undefined && i >= 0 ? i : -1; };
+            const dropped = !canBank && mode === "active" ? rep.filter((x) => x.ok && [col("accountNumber"), col("iban")].some((i) => i >= 0 && body[x.idx]?.[i])).length : 0;
+            setOutcome({ ...d, bankSkipped: d.bankSkipped || dropped }); setReport(rep);
+          }}>
             <input type="hidden" name="rows" value={JSON.stringify(sel.map((i) => rows[i]))} />
             <input type="hidden" name="mode" value={mode} />
             <div>

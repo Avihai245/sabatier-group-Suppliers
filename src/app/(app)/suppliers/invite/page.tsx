@@ -4,6 +4,7 @@ import { getI18n } from "@/i18n";
 import { PageHeader, Denied } from "@/components/ui";
 import { parseSteps, countFields } from "../_lib/form";
 import { InviteWizard } from "./InviteWizard";
+import { isOneOff } from "@/app/(app)/contracts/shared";
 
 export default async function InvitePage() {
   const ctx = await requireUser();
@@ -23,7 +24,7 @@ export default async function InvitePage() {
           const steps = parseSteps(f.steps);
           return { id: f.id, code: f.code, name: locale === "en" ? f.nameEn || f.name : f.name, note: f.note ?? "", entityType: f.entityType ?? "", fields: countFields(steps), docs: j<string[]>(f.requiredDocs, []), steps };
         })}
-        contracts={contracts.map((c) => ({ id: c.id, code: c.code, name: locale === "en" ? c.nameEn || c.name : c.name }))}
+        contracts={contracts.filter((c) => !isOneOff(c)).map((c) => ({ id: c.id, code: c.code, name: locale === "en" ? c.nameEn || c.name : c.name }))}
         owners={users.map((u) => ({ id: u.id, name: u.name }))}
         me={ctx.user.id}
         org={{ name: locale === "en" ? ctx.org.nameEn || ctx.org.name : ctx.org.name, brand: ctx.org.brandColor, welcome: (locale === "en" ? ctx.org.welcomeTextEn : ctx.org.welcomeText) || "", terms: ctx.org.defaultTerms, currency: ctx.org.defaultCurrency }}

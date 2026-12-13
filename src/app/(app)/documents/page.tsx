@@ -1,16 +1,19 @@
 import Link from "next/link";
 import { requireUser, canView, canEdit } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { db, j } from "@/lib/db";
 import { getI18n } from "@/i18n";
 import { date, dateTime, ago } from "@/lib/format";
 import { DOC_STATUS, DOC_TYPES, SUPPLIER_STATUS, pair, label } from "@/lib/status";
-import { PageHeader, Card, Kpi, StatusPill, Empty, ButtonLink, Pill, Denied, clsx } from "@/components/ui";
+import { PageHeader, Kpi, StatusPill, Empty, ButtonLink, Pill, Denied, clsx } from "@/components/ui";
 import { getDocRules, validityStatus, latestPerType, requiredTypesByEntity, daysLeft, CERT_TYPES } from "@/lib/docscan";
 import { Pager, pageOf } from "@/components/Pager";
 import { NotifyButton, RequestButton, UploadButton, RulesForm, ScanButton } from "./DocActions";
+import { ReviewDoc } from "../suppliers/[id]/ProfileClient";
+import { requiredDocTypes } from "../suppliers/_lib/server";
 
 const PAGE = 50;
-const VIEWS = ["all", "attention", "expiring", "expired", "missing", "valid"] as const;
+const VIEWS = ["pending", "attention", "all", "expiring", "expired", "missing", "valid"] as const;
+const DEFAULT_VIEW = "attention";
 type View = (typeof VIEWS)[number];
 
 type Row = {
@@ -21,21 +24,27 @@ type Row = {
 export default async function DocumentsPage({ searchParams }: { searchParams: Promise<{ view?: string; q?: string; page?: string }> }) {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
-  if (!canView(ctx, "documents")) return <Denied screen={L("אישורים ותוקף", "Certificates")} locale={locale} />;
+  if (!canView(ctx, "documents")) return <Denied screen={L("מסמכי ספקים ותוקף", "Supplier documents")} locale={locale} />;
   const sp = await searchParams;
-  const view: View = (VIEWS as readonly string[]).includes(sp.view ?? "") ? (sp.view as View) : "all";
+  const view: View = (VIEWS as readonly string[]).includes(sp.view ?? "") ? (sp.view as View) : DEFAULT_VIEW;
   const q = (sp.q ?? "").trim().toLowerCase();
   const O = ctx.org.id;
   const edit = canEdit(ctx, "documents");
+  // approving / rejecting a supplier's upload is the supplier-profile action: same permission as there
+  const review = canEdit(ctx, "suppliers");
 
-  const [rules, docs, suppliers, reqTypes, notices, lastScan] = await Promise.all([
+  const [rules, docs, suppliers, reqTypes, notices, lastScan, invitations] = await Promise.all([
     getDocRules(O),
     db.document.findMany({ where: { organizationId: O, supplierId: { not: null }, type: { in: [...CERT_TYPES] } }, select: { id: true, supplierId: true, type: true, name: true, required: true, validUntil: true, status: true, version: true, createdAt: true } }),
     db.supplier.findMany({ where: { organizationId: O, status: { notIn: ["archived", "invited", "expired"] } }, select: { id: true, name: true, number: true, status: true, entityType: true } }),
     requiredTypesByEntity(O),
     db.documentRequest.findMany({ where: { organizationId: O, type: { in: [...CERT_TYPES] } }, select: { supplierId: true, type: true, status: true, lastReminderAt: true, createdAt: true } }),
     db.auditEvent.findFirst({ where: { organizationId: O, action: "documents.scan" }, orderBy: { createdAt: "desc" } }),
+    db.invitation.findMany({ where: { organizationId: O }, select: { supplierId: true, requiredDocs: true, createdAt: true }, orderBy: { createdAt: "desc" } }),
   ]);
+  // latest onboarding invitation per supplier: its document list is what the supplier was asked for (same rule as the supplier page)
+  const invDocs = new Map<string, string[]>();
+  for (const i of invitations) if (i.supplierId && !invDocs.has(i.supplierId)) invDocs.set(i.supplierId, j<string[]>(i.requiredDocs, []));
   const supById = new Map(suppliers.map((s) => [s.id, s]));
   // Latest reminder per supplier+type, built once (was a filter over all notices for every row).
   const noticeMap = new Map<string, Date>();
@@ -52,9 +61,10 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
     const status = validityStatus(d, rules.lead);
     rows.push({ key: d.id, supplierId: s.id, supplierName: s.name, supplierNumber: s.number, supplierStatus: s.status, type: d.type, name: d.name, required: d.required, validUntil: d.validUntil, left: daysLeft(d.validUntil), status, docId: d.id, version: d.version, lastNotice: lastNotice(s.id, d.type), blocking: d.required && status === "expired" });
   }
-  const present = new Set(rows.filter((r) => r.status !== "rejected").map((r) => `${r.supplierId}:${r.type}`));
+  // "missing" = a required type with no non-rejected document of that type at all (same as the supplier page)
+  const present = new Set(docs.filter((d) => d.status !== "rejected").map((d) => `${d.supplierId}:${d.type}`));
   for (const s of suppliers.filter((x) => ["active", "hold", "signature"].includes(x.status))) {
-    for (const t of reqTypes[s.entityType ?? ""] ?? []) {
+    for (const t of requiredDocTypes(s.entityType, invDocs.get(s.id) ?? null, reqTypes)) {
       if (present.has(`${s.id}:${t}`)) continue;
       rows.push({ key: `${s.id}:${t}`, supplierId: s.id, supplierName: s.name, supplierNumber: s.number, supplierStatus: s.status, type: t, name: pair(DOC_TYPES, t, locale), required: true, validUntil: null, left: null, status: "missing", docId: null, version: 0, lastNotice: lastNotice(s.id, t), blocking: true });
     }
@@ -73,7 +83,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
   // one page of rows is rendered (each row carries its own action dialogs): the rest are a click away
   const page = Math.min(pageOf(sp.page), Math.max(1, Math.ceil(shown.length / PAGE)));
   const pageRows = shown.slice((page - 1) * PAGE, page * PAGE);
-  const pageHref = (n: number) => `/documents?${new URLSearchParams({ ...(view !== "all" ? { view } : {}), ...(sp.q ? { q: sp.q } : {}), page: String(n) })}`;
+  const pageHref = (n: number) => `/documents?${new URLSearchParams({ ...(view !== DEFAULT_VIEW ? { view } : {}), ...(sp.q ? { q: sp.q } : {}), page: String(n) })}`;
   const expiring = rows.filter((r) => r.status === "expiring");
   const expiredBlocking = rows.filter((r) => r.status === "expired" && r.required);
   const missing = rows.filter((r) => r.status === "missing");
@@ -82,16 +92,16 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
   const certTypeOpts = (CERT_TYPES as readonly string[]).map((k) => ({ key: k, label: pair(DOC_TYPES, k, locale) }));
   const scan = lastScan?.after ? (JSON.parse(lastScan.after) as { suppliersNotified?: number; expiring?: number; expired?: number }) : null;
   const viewLabel: Record<View, string> = {
-    all: L("כל האישורים", "All certificates"), attention: L("דורש טיפול", "Needs action"), expiring: L(`פג בתוך ${rules.lead} יום`, `Expiring ≤ ${rules.lead} days`),
+    pending: L("ממתין לבדיקה", "Pending review"), all: L("כל האישורים", "All certificates"), attention: L("דורש טיפול", "Needs action"), expiring: L(`פג בתוך ${rules.lead} יום`, `Expiring ≤ ${rules.lead} days`),
     expired: L("פג תוקף", "Expired"), missing: L("חסר", "Missing"), valid: L("בתוקף", "Valid"),
   };
-  const href = (o: { view?: string; q?: string }) => { const p = new URLSearchParams(); const v = o.view ?? view; if (v !== "all") p.set("view", v); const qq = o.q ?? sp.q ?? ""; if (qq) p.set("q", qq); const s = p.toString(); return `/documents${s ? `?${s}` : ""}`; };
+  const href = (o: { view?: string; q?: string }) => { const p = new URLSearchParams(); const v = o.view ?? view; if (v !== DEFAULT_VIEW) p.set("view", v); const qq = o.q ?? sp.q ?? ""; if (qq) p.set("q", qq); const s = p.toString(); return `/documents${s ? `?${s}` : ""}`; };
 
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker={L("אישורים ותוקף", "Certificates & validity")}
-        title={L("אישורים שספק חייב להחזיק", "Certificates suppliers must hold")}
+        kicker={L("ספקים · מסמכים", "Suppliers · documents")}
+        title={L("מסמכי ספקים ותוקף", "Supplier documents & validity")}
         subtitle={L("אישור ניהול ספרים, ניכוי מס במקור, תעודת עוסק, בעלות חשבון וביטוח — מה בתוקף, מה פג ומה חוסם תשלום. לא חשבוניות ולא קבלות.", "Bookkeeping, withholding, dealer certificate, bank ownership and insurance — what's valid, what expired and what blocks payment. Not invoices or receipts.")}
         actions={edit && <ScanButton />}
       />
@@ -103,7 +113,15 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
         <Kpi label={L("חסרים", "Missing")} value={missing.length} tone={missing.length ? "bad" : undefined} sub={L("סוגי חובה שלא הוגשו", "Required types never submitted")} href={href({ view: "missing" })} />
       </div>
 
-      <Card title={L("בדיקת תוקף אוטומטית", "Automatic validity check")} subtitle={L("המערכת סורקת כל יום את תוקף האישורים ומתריעה מראש — לספק ול־Owner — כדי שלא נגיע למועד תשלום עם מסמך שפג.", "Certificates are scanned daily and both the supplier and the owner are warned ahead, so no payment date arrives with an expired document.")}>
+      <details className="card group" data-testid="rules">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3.5 [&::-webkit-details-marker]:hidden">
+          <span className="text-[15px] font-medium">{L("הגדרות בדיקת תוקף", "Validity check settings")}</span>
+          <span className="text-[12.5px] text-ink-3">{L(`התראה ${rules.lead} יום מראש`, `Notify ${rules.lead} days ahead`)}{lastScan && <> · {L("בדיקה אחרונה", "Last check")} {ago(lastScan.createdAt, locale)}</>}</span>
+          <span className="ms-auto text-[12.5px] text-accent group-open:hidden">{L("הצגה", "Show")}</span>
+          <span className="ms-auto hidden text-[12.5px] text-accent group-open:inline">{L("הסתרה", "Hide")}</span>
+        </summary>
+        <div className="border-t border-line px-5 py-4">
+        <p className="mb-4 text-[13px] text-ink-2">{L("המערכת סורקת כל יום את תוקף האישורים ומתריעה מראש — לספק ולאחראי — כדי שלא נגיע למועד תשלום עם מסמך שפג.", "Certificates are scanned daily and both the supplier and the owner are warned ahead, so no payment date arrives with an expired document.")}</p>
         <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <RulesForm rules={rules} canEdit={edit} />
           <div className="space-y-2 text-[13px]">
@@ -117,29 +135,30 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
             <p className="hint">{L("הכללים נשמרים לכל הארגון. ההתראה לספק כוללת קישור מאובטח להעלאת אישור מעודכן.", "Rules apply organisation-wide. Supplier notices include a secure link to upload an updated certificate.")}</p>
           </div>
         </div>
-      </Card>
+        </div>
+      </details>
 
       <div className="flex flex-wrap items-center gap-2">
         {VIEWS.map((v) => (
           <Link key={v} href={href({ view: v })} className="chip" aria-current={view === v ? "page" : undefined}>{viewLabel[v]} <span className="n num">{count(v)}</span></Link>
         ))}
         <form className="ms-auto" action="/documents">
-          {view !== "all" && <input type="hidden" name="view" value={view} />}
-          <input name="q" defaultValue={sp.q ?? ""} className="inp w-64" placeholder={L("חיפוש ספק או אישור", "Search supplier or certificate")} />
+          {view !== DEFAULT_VIEW && <input type="hidden" name="view" value={view} />}
+          <input name="q" defaultValue={sp.q ?? ""} className="inp w-full sm:w-64" placeholder={L("חיפוש ספק או אישור", "Search supplier or certificate")} />
         </form>
       </div>
 
       <div className="card">
         {shown.length === 0 ? (
           rows.length === 0 ? <Empty title={L("עדיין אין אישורים", "No certificates yet")} body={L("אישורים נאספים בקליטת ספק או בבקשת מסמך.", "Certificates are collected at onboarding or by requesting them.")} />
-            : view === "attention" || view === "expired" || view === "missing" ? <Empty tone="positive" title={L("אין מה לטפל כאן", "Nothing to handle here")} body={viewLabel[view]} action={<ButtonLink href="/documents" size="sm">{L("כל האישורים", "All certificates")}</ButtonLink>} />
-            : <Empty title={L("אין תוצאות לסינון", "No results for this filter")} body={`${viewLabel[view]}${q ? ` · “${sp.q}”` : ""}`} action={<ButtonLink href="/documents" size="sm">{L("ניקוי סינון", "Clear filters")}</ButtonLink>} />
+            : view === "attention" || view === "expired" || view === "missing" || view === "pending" ? <Empty tone="positive" title={L("אין מה לטפל כאן", "Nothing to handle here")} body={viewLabel[view]} action={<ButtonLink href={href({ view: "all" })} size="sm">{L("כל האישורים", "All certificates")}</ButtonLink>} />
+            : <Empty title={L("אין תוצאות לסינון", "No results for this filter")} body={`${viewLabel[view]}${q ? ` · “${sp.q}”` : ""}`} action={<ButtonLink href={href({ view: "all", q: "" })} size="sm">{L("ניקוי סינון", "Clear filters")}</ButtonLink>} />
         ) : (
           <div className="scroll-x">
             <table className="tbl">
               <thead><tr>
                 <th>{L("ספק", "Supplier")}</th><th>{L("אישור", "Certificate")}</th><th>{L("נדרש", "Required")}</th><th>{L("בתוקף עד", "Valid until")}</th>
-                <th>{L("נותרו", "Days left")}</th><th>{L("סטטוס", "Status")}</th><th>{L("התראה לספק", "Last notice")}</th><th className="text-end">{edit ? L("פעולות", "Actions") : ""}</th>
+                <th>{L("נותרו", "Days left")}</th><th>{L("סטטוס", "Status")}</th><th>{L("התראה לספק", "Last notice")}</th><th className="text-end">{edit || review ? L("פעולות", "Actions") : ""}</th>
               </tr></thead>
               <tbody>
                 {pageRows.map((r) => (
@@ -152,7 +171,9 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                     </td>
                     <td>
                       {r.docId ? <a href={`/api/files/${r.docId}`} target="_blank" rel="noreferrer" className="hover:text-accent">{r.name}</a> : <span>{r.name}</span>}
-                      <div className="text-[12px] text-ink-3">{pair(DOC_TYPES, r.type, locale)}{r.version > 1 && <> · {L("גרסה", "v")} {r.version}</>}</div>
+                      {(r.name !== pair(DOC_TYPES, r.type, locale) || r.version > 1) && (
+                        <div className="text-[12px] text-ink-3">{[r.name !== pair(DOC_TYPES, r.type, locale) && pair(DOC_TYPES, r.type, locale), r.version > 1 && `${L("גרסה", "v")} ${r.version}`].filter(Boolean).join(" · ")}</div>
+                      )}
                     </td>
                     <td>{r.required ? <Pill tone="info">{L("חובה", "Required")}</Pill> : <Pill>{L("רשות", "Optional")}</Pill>}</td>
                     <td className="num">{r.validUntil ? date(r.validUntil) : "—"}</td>
@@ -163,7 +184,10 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                     </td>
                     <td className="text-[12.5px] text-ink-3">{r.lastNotice ? ago(r.lastNotice, locale) : "—"}</td>
                     <td className="text-end">
-                      {edit && (
+                      {r.status === "pending" && r.docId && review && (
+                        <div className="mb-1 inline-flex justify-end"><ReviewDoc id={r.supplierId} docId={r.docId} /></div>
+                      )}
+                      {edit && r.status !== "pending" && (
                         <div className="inline-flex flex-wrap justify-end gap-1">
                           {["expiring", "expired", "missing"].includes(r.status) && <NotifyButton supplierId={r.supplierId} type={r.type} missing={r.status === "missing"} />}
                           <RequestButton supplierId={r.supplierId} supplierName={r.supplierName} types={typeOpts} defaultType={r.type} />

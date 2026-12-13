@@ -9,7 +9,7 @@ export const SCREEN_LABELS: Record<Screen, [string, string]> = {
   finance: ["ביצוע תשלומים", "Payment execution"],
   exceptions: ["חריגות", "Exceptions"],
   contracts: ["חוזים וחתימות", "Contracts"],
-  documents: ["אישורים ותוקף", "Certificates"],
+  documents: ["מסמכי ספקים ותוקף", "Supplier documents"],
   receipts: ["קבלות אחרי תשלום", "Receipts"],
   clients: ["לקוחות ושיתופי פעולה", "Clients & partners"],
   media: ["מדיה ופרסום", "Media & ads"],

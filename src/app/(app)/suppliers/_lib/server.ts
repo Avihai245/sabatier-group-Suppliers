@@ -6,6 +6,7 @@ import { token as mkToken } from "@/lib/auth";
 import { sendMail, appUrl, btn } from "@/lib/mail";
 import { DOC_TYPES } from "@/lib/status";
 import { daysBetween, date } from "@/lib/format";
+import { CERT_TYPES } from "@/lib/docscan";
 
 export type Health = { level: "ok" | "watch" | "blocked"; he: string[]; en: string[] };
 type HealthInput = {
@@ -135,10 +136,20 @@ export function docState(d: { validUntil: Date | null; status: string }) {
 }
 
 export function validityText(d: { validUntil: Date | null }, locale: "he" | "en") {
-  if (!d.validUntil) return locale === "en" ? "No expiry" : "ללא תוקף";
+  if (!d.validUntil) return locale === "en" ? "No expiry date" : "ללא תאריך תפוגה";
   const days = daysBetween(new Date(), d.validUntil);
   if (days < 0) return `${date(d.validUntil)} · ${locale === "en" ? `expired ${-days}d ago` : `פג לפני ${-days} ימים`}`;
   return `${date(d.validUntil)} · ${locale === "en" ? `${days} days left` : `עוד ${days} ימים`}`;
 }
 
 export const mask = (s: string | null | undefined) => (s ? "••••" + String(s).replace(/\s/g, "").slice(-4) : "—");
+
+/** Document types that are supplier certificates (not invoices, receipts or signed contracts). */
+export const isCertType = (t: string) => (CERT_TYPES as readonly string[]).includes(t);
+
+/** The certificates a supplier must hold — one source for the supplier page and the documents screen: what its latest
+ *  onboarding invitation asked for, or (created manually / imported, no invitation) what the onboarding form for its
+ *  entity type requires. */
+export function requiredDocTypes(entityType: string | null, invitationDocs: string[] | null, byEntity: Record<string, string[]>) {
+  return (invitationDocs ?? byEntity[entityType ?? ""] ?? []).filter(isCertType);
+}

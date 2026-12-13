@@ -25,6 +25,8 @@ function parseRecipients(text: string) {
   });
 }
 
+const RECIP = 0, FORM = 1, DOCS = 2, REVIEW = 3;
+
 export function InviteWizard({ forms, contracts, owners, me, org }: { forms: Form[]; contracts: { id: string; code: string; name: string }[]; owners: { id: string; name: string }[]; me: string; org: { name: string; brand: string; welcome: string; terms: number; currency: string } }) {
   const { L, locale } = useI18n();
   const [step, setStep] = useState(0);
@@ -35,21 +37,22 @@ export function InviteWizard({ forms, contracts, owners, me, org }: { forms: For
   const [contract, setContract] = useState(contracts[0]?.id ?? "");
   const [expiry, setExpiry] = useState(14);
   const [tried, setTried] = useState(false);
+  const [bulk, setBulk] = useState(false);
   const [sent, setSent] = useState<Sent[] | null>(null);
   const form = forms.find((f) => f.id === tpl);
   const recips = useMemo(() => parseRecipients(v.emails), [v.emails]);
   const bad = recips.filter((r) => !emailValid(r.email));
   const emailOk = recips.length > 0 && bad.length === 0;
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setV((x) => ({ ...x, [k]: e.target.value }));
-  const steps = [L("שאלון", "Form"), L("נמען", "Recipient"), L("מסמכים והסכם", "Documents & agreement"), L("בדיקה ושליחה", "Review & send")];
+  const steps = [L("נמען", "Recipient"), L("שאלון", "Form"), L("מסמכים והסכם", "Documents & agreement"), L("בדיקה ושליחה", "Review & send")];
   const catL = (k: string) => { const c = CATEGORIES.find((x) => x[0] === k); return c ? (locale === "en" ? c[2] : c[1]) : "—"; };
   const deptL = (k: string) => { const c = DEPARTMENTS.find((x) => x[0] === k); return c ? (locale === "en" ? c[2] : c[1]) : "—"; };
   const docL = (k: string) => (DOC_TYPES[k] ? (locale === "en" ? DOC_TYPES[k][1] : DOC_TYPES[k][0]) : k);
   const expL = (d: number) => (d ? L(`${d} יום`, `${d} days`) : L("ללא הגבלה", "Unlimited"));
   const termsL = (n: string) => (locale === "en" ? `Net ${n}` : `שוטף+${n}`);
   const next = () => {
-    if (step === 1) { setTried(true); if (!emailOk) return; }
-    setStep((s) => Math.min(3, s + 1));
+    if (step === RECIP) { setTried(true); if (!emailOk) return; }
+    setStep((s) => Math.min(REVIEW, s + 1));
   };
 
   if (sent) {
@@ -73,7 +76,7 @@ export function InviteWizard({ forms, contracts, owners, me, org }: { forms: For
           ))}</tbody>
         </table></div>
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn" onClick={() => { setSent(null); setStep(0); setV((x) => ({ ...x, emails: "", name: "", legalId: "", phone: "" })); setTried(false); }}>{L("הזמנה נוספת", "Another invitation")}</button>
+          <button type="button" className="btn" onClick={() => { setSent(null); setStep(RECIP); setV((x) => ({ ...x, emails: "", name: "", legalId: "", phone: "" })); setTried(false); setBulk(false); }}>{L("הזמנה נוספת", "Another invitation")}</button>
           <Link href="/suppliers?view=onboarding" className="btn btn-primary">{L("לרשימת הספקים בקליטה", "Go to onboarding suppliers")}</Link>
         </div>
       </div>
@@ -89,17 +92,21 @@ export function InviteWizard({ forms, contracts, owners, me, org }: { forms: For
 
   return (
     <div className="space-y-4">
-      <ol className="grid grid-cols-4 gap-2">
+      <ol className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4" data-testid="invite-steps">
         {steps.map((s, i) => (
           <li key={s}>
-            <button type="button" disabled={i > step} onClick={() => setStep(i)} className={`w-full border-t-2 pt-2 text-start text-[12.5px] ${i <= step ? "border-[var(--accent)]" : "border-line"} ${i === step ? "text-ink" : "text-ink-3"}`}>
-              <span className="num me-1.5">{i + 1}</span>{s}
+            <button type="button" disabled={i > step} onClick={() => setStep(i)} aria-current={i === step ? "step" : undefined}
+              className={`flex w-full items-center gap-2.5 border-t-2 pt-2.5 text-start text-[13px] ${i <= step ? "border-[var(--accent)]" : "border-line"} ${i === step ? "font-medium text-ink" : "text-ink-3"}`}>
+              <span className={`num grid h-6 w-6 shrink-0 place-items-center rounded-full border text-[12px] ${i < step ? "border-[var(--accent)] bg-[var(--accent)] text-canvas" : i === step ? "border-[var(--accent)] text-accent" : "border-line-2"}`}>
+                {i < step ? <Check size={13} strokeWidth={2} /> : i + 1}
+              </span>
+              <span className="min-w-0">{s}</span>
             </button>
           </li>
         ))}
       </ol>
 
-      {step === 0 && (
+      {step === FORM && (
         <div className="card card-pad space-y-3">
           <p className="text-[13.5px] text-ink-2">{L("איזה שאלון הספק ימלא? התבנית קובעת אילו שדות ומסמכים יידרשו ממנו.", "Which form will the supplier fill? The template sets the fields and documents required.")}</p>
           {forms.length === 0 && <div className="notice notice-warn">{L("אין תבניות שאלון פעילות. צרו תבנית בהגדרות ← טפסים ותבניות.", "No active form templates. Create one in Settings → Forms & templates.")}</div>}
@@ -117,29 +124,43 @@ export function InviteWizard({ forms, contracts, owners, me, org }: { forms: For
         </div>
       )}
 
-      {step === 1 && (
+      {step === RECIP && (
         <div className="card card-pad space-y-3">
-          <h3 className="text-[15px]">{L("פרטי הנמען", "Recipient details")}</h3>
-          <label className="block">
-            <span className="lbl">{L("אימייל לשליחת ההזמנה · חובה", "Email to send the invitation to · required")}</span>
-            <textarea value={v.emails} onChange={set("emails")} rows={recips.length > 1 ? Math.min(8, recips.length + 1) : 2} className="txt ltr" placeholder={"billing@supplier.co.il\nStudio Name, hello@studio.com"} aria-invalid={tried && !emailOk} />
-            {tried && !emailOk ? <div className="err">{recips.length === 0 ? L("נדרש אימייל תקין כדי לשלוח", "A valid email is required to send") : L(`אימייל לא תקין: ${bad.map((b) => b.email).join(", ")}`, `Invalid email: ${bad.map((b) => b.email).join(", ")}`)}</div>
-              : <div className="hint">{L("אפשר להזמין כמה ספקים בבת אחת — שורה לכל נמען, בפורמט ״שם, אימייל״ או אימייל בלבד.", "Invite several suppliers at once — one recipient per line, as “Name, email” or just the email.")}{recips.length > 1 && ` · ${recips.length} ${L("נמענים", "recipients")}`}</div>}
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="flex-1 text-[15px]">{bulk ? L("נמענים", "Recipients") : L("למי לשלוח את ההזמנה?", "Who should get the invitation?")}</h3>
+            <button type="button" className="btn btn-ghost btn-sm" data-testid="bulk-toggle"
+              onClick={() => { setBulk((b) => !b); setTried(false); if (bulk) setV((x) => ({ ...x, emails: x.emails.split(/\n/).map((l) => l.trim()).find(Boolean) ?? "" })); }}>
+              {bulk ? L("הזמנת ספק אחד", "Invite one supplier") : L("הזמנת כמה ספקים יחד", "Invite several suppliers at once")}
+            </button>
+          </div>
+          {bulk ? (
+            <label className="block">
+              <span className="lbl">{L("אימיילים · שורה לכל ספק", "Emails · one supplier per line")}</span>
+              <textarea value={v.emails} onChange={set("emails")} rows={Math.min(8, Math.max(4, recips.length + 1))} className="txt ltr" placeholder={"billing@supplier.co.il\nStudio Name, hello@studio.com"} aria-invalid={tried && !emailOk} autoFocus />
+              {tried && !emailOk ? <div className="err">{recips.length === 0 ? L("נדרש לפחות אימייל תקין אחד", "At least one valid email is required") : L(`אימייל לא תקין: ${bad.map((b) => b.email).join(", ")}`, `Invalid email: ${bad.map((b) => b.email).join(", ")}`)}</div>
+                : <div className="hint">{L("שורה לכל נמען, בפורמט ״שם, אימייל״ או אימייל בלבד. כל ספק מקבל קישור אישי משלו.", "One recipient per line, as “Name, email” or just the email. Each supplier gets a personal link.")}{recips.length > 1 && ` · ${recips.length} ${L("נמענים", "recipients")}`}</div>}
+            </label>
+          ) : (
+            <label className="block sm:max-w-md">
+              <span className="lbl">{L("אימייל הספק · חובה", "Supplier email · required")}</span>
+              <input type="email" value={v.emails} onChange={set("emails")} className="inp ltr" placeholder="billing@supplier.co.il" aria-invalid={tried && !emailOk} autoFocus data-testid="invite-email" />
+              {tried && !emailOk && <div className="err">{L("נדרש אימייל תקין כדי לשלוח", "A valid email is required to send")}</div>}
+            </label>
+          )}
           <div className="grid gap-3 sm:grid-cols-3">
             {recips.length <= 1 && <label className="block"><span className="lbl">{L("שם הספק או איש הקשר", "Supplier or contact name")}</span><input value={v.name} onChange={set("name")} className="inp" /></label>}
             {recips.length <= 1 && <label className="block"><span className="lbl">{L("ח.פ / ע.מ (לבדיקת כפילות)", "Company ID (duplicate check)")}</span><input value={v.legalId} onChange={set("legalId")} className="inp ltr" /></label>}
             <label className="block"><span className="lbl">{L("טלפון", "Phone")}</span><input value={v.phone} onChange={set("phone")} className="inp ltr" /></label>
             <label className="block"><span className="lbl">{L("קטגוריה", "Category")}</span><select value={v.category} onChange={set("category")} className="sel"><option value="">—</option>{CATEGORIES.map((c) => <option key={c[0]} value={c[0]}>{locale === "en" ? c[2] : c[1]}</option>)}</select></label>
             <label className="block"><span className="lbl">{L("מחלקה", "Department")}</span><select value={v.department} onChange={set("department")} className="sel"><option value="">—</option>{DEPARTMENTS.map((c) => <option key={c[0]} value={c[0]}>{locale === "en" ? c[2] : c[1]}</option>)}</select></label>
-            <label className="block"><span className="lbl">{L("Owner פנימי", "Internal owner")}</span><select value={v.ownerId} onChange={set("ownerId")} className="sel">{owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+            <label className="block"><span className="lbl">{L("אחראי פנימי", "Internal owner")}</span><select value={v.ownerId} onChange={set("ownerId")} className="sel">{owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
             <label className="block"><span className="lbl">{L("מטבע", "Currency")}</span><select value={v.currency} onChange={set("currency")} className="sel"><option>ILS</option><option>USD</option><option>EUR</option></select></label>
             <label className="block"><span className="lbl">{L("תנאי תשלום", "Payment terms")}</span><select value={v.terms} onChange={set("terms")} className="sel">{["0", "15", "30", "45", "60", "90"].map((n) => <option key={n} value={n}>{termsL(n)}</option>)}</select></label>
           </div>
         </div>
       )}
 
-      {step === 2 && (
+      {step === DOCS && (
         <div className="card card-pad space-y-4">
           <div>
             <div className="mb-2 flex items-center gap-2"><h3 className="text-[15px]">{L("מסמכים נדרשים", "Required documents")}</h3><span className="pill pill-neutral">{L(`${docs.length} נבחרו`, `${docs.length} selected`)}</span></div>
@@ -168,7 +189,7 @@ export function InviteWizard({ forms, contracts, owners, me, org }: { forms: For
         </div>
       )}
 
-      {step === 3 && (
+      {step === REVIEW && (
         <ActionForm action={sendInvitationsAction} onDone={(r) => setSent(((r.data as { sent?: Sent[] })?.sent) ?? [])}>
           {(st) => (
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -187,9 +208,9 @@ export function InviteWizard({ forms, contracts, owners, me, org }: { forms: For
                   <dt>{L("הסכם לחתימה", "Agreement to sign")}</dt><dd>{attach ? contracts.find((c) => c.id === contract)?.name : L("ללא", "None")}</dd>
                   <dt>{L("תוקף קישור", "Link expiry")}</dt><dd>{expL(expiry)}</dd>
                 </dl>
-                {!emailOk && <div className="err">{L("חסר אימייל תקין — חזרו לשלב 2 כדי להשלים.", "No valid email — go back to step 2 to complete.")}</div>}
+                {!emailOk && <div className="err">{L("חסר אימייל תקין — חזרו לשלב 1 כדי להשלים.", "No valid email — go back to step 1 to complete.")}</div>}
                 <div className="flex justify-end gap-2 pt-2">
-                  <button type="button" className="btn btn-ghost" onClick={() => setStep(2)}>{L("חזרה", "Back")}</button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setStep(DOCS)}>{L("חזרה", "Back")}</button>
                   <SubmitButton disabled={!emailOk || !tpl}>{recips.length > 1 ? L(`שליחת ${recips.length} הזמנות`, `Send ${recips.length} invitations`) : L("שליחת ההזמנה", "Send invitation")}</SubmitButton>
                 </div>
               </div>
@@ -225,10 +246,10 @@ export function InviteWizard({ forms, contracts, owners, me, org }: { forms: For
         </ActionForm>
       )}
 
-      {step < 3 && (
+      {step < REVIEW && (
         <div className="flex justify-end gap-2">
           {step === 0 ? <Link href="/suppliers" className="btn btn-ghost">{L("ביטול", "Cancel")}</Link> : <button type="button" className="btn btn-ghost" onClick={() => setStep((s) => s - 1)}>{L("חזרה", "Back")}</button>}
-          <button type="button" className="btn btn-primary" disabled={step === 0 && !tpl} onClick={next}>{L("המשך", "Continue")}</button>
+          <button type="button" className="btn btn-primary" disabled={step === FORM && !tpl} onClick={next}>{L("המשך", "Continue")}</button>
         </div>
       )}
     </div>

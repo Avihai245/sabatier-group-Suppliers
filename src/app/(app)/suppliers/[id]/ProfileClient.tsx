@@ -1,14 +1,15 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import clsx from "clsx";
 import { Copy, Check } from "lucide-react";
 import { useI18n } from "@/i18n/client";
-import { ActionForm, SubmitButton, ModalButton, ActionButton, FileDrop, useToast } from "@/components/ui/client";
+import { ActionForm, SubmitButton, ModalButton, ActionButton, FileDrop, Modal, useToast } from "@/components/ui/client";
 import type { ActionResult } from "@/lib/action";
 import { DupList, IL_BANKS } from "../new/NewSupplierForm";
 import type { DupHit } from "../_lib/server";
 import {
   changeStatusAction, reviewDecisionAction, updateSupplierAction, saveContactAction, bankChangeAction, uploadDocAction,
-  requestDocAction, openBudgetAction, sendContractAction, saveRecurringAction, addNoteAction, reviewDocAction,
+  requestDocAction, openBudgetAction, saveRecurringAction, addNoteAction, reviewDocAction,
 } from "./actions";
 
 type FormAction = (prev: ActionResult, fd: FormData) => Promise<ActionResult>;
@@ -39,54 +40,101 @@ export function CopyButton({ text, label, size = "sm" }: { text: string; label: 
 }
 
 // ───────── status ─────────
-export function StatusButtons({ id, options }: { id: string; options: { to: string; label: string; variant: "secondary" | "danger" | "ok"; reason: boolean; blocked?: string }[] }) {
+type StatusOpt = { to: string; label: string; variant: "secondary" | "danger" | "ok"; reason: boolean; confirm?: string; blocked?: string };
+
+/** "⋯ Change status": the status transitions live in a menu; each one is confirmed in a dialog (with a reason where required). */
+export function StatusMenu({ id, options }: { id: string; options: StatusOpt[] }) {
   const { L } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [pick, setPick] = useState<StatusOpt | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    window.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc); };
+  }, [open]);
+  if (!options.length) return null;
   return (
-    <>
-      {options.map((o) => o.blocked ? (
-        <span key={o.to} className="inline-flex items-center gap-1.5"><button className="btn btn-sm" disabled>{o.label}</button><span className="text-[12px] text-ink-3">{o.blocked}</span></span>
-      ) : !o.reason ? (
-        <ActionButton key={o.to} action={changeStatusAction} fields={{ id, to: o.to }} size="sm" variant={o.variant} confirm={L(`לבצע: ${o.label}?`, `Confirm: ${o.label}?`)}>{o.label}</ActionButton>
-      ) : (
-        <ModalButton key={o.to} label={o.label} title={o.label} size="sm" variant={o.variant}>
-          {(close) => (
-            <ActionForm action={changeStatusAction} onDone={close} className="space-y-3">
-              {(st) => (
-                <>
-                  <input type="hidden" name="id" value={id} /><input type="hidden" name="to" value={o.to} />
+    <div className="relative" ref={ref}>
+      <button type="button" className="btn btn-sm" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="status-menu">⋯ {L("שינוי סטטוס", "Change status")}</button>
+      {open && (
+        <div role="menu" className="card-raised fade-in absolute end-0 top-full z-30 mt-1 min-w-[210px] p-1">
+          {options.map((o) => (
+            <button key={o.to} type="button" role="menuitem" disabled={!!o.blocked} onClick={() => { setOpen(false); setPick(o); }}
+              className={clsx("block w-full rounded-md px-3 py-2 text-start text-[13px] hover:bg-fill disabled:cursor-not-allowed disabled:opacity-60", o.variant === "danger" && "text-bad-ink", o.variant === "ok" && "text-ok-ink")}>
+              {o.label}
+              {o.blocked && <span className="block text-[11.5px] text-ink-3">{o.blocked}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      <Modal open={!!pick} onClose={() => setPick(null)} title={pick?.label ?? ""}>
+        {pick && (
+          <ActionForm action={changeStatusAction} onDone={() => setPick(null)} className="space-y-3">
+            {(st) => (
+              <>
+                <input type="hidden" name="id" value={id} /><input type="hidden" name="to" value={pick.to} />
+                {pick.reason ? (
                   <label className="block"><span className="lbl">{L("סיבה (נשמרת ביומן ומוצגת בפרופיל)", "Reason (logged and shown on the profile)")}</span>
                     <textarea name="reason" className="txt" required minLength={3} rows={3} autoFocus /><Err e={st.fieldErrors} k="reason" /></label>
-                  {o.to === "hold" && <p className="hint">{L("בזמן השהיה לא ניתן לשלם לספק או לאשר דרישות חדשות שלו.", "While on hold the supplier can't be paid and new requests can't be approved.")}</p>}
-                  <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={close}>{L("ביטול", "Cancel")}</button><SubmitButton variant={o.variant === "danger" ? "danger" : "primary"}>{o.label}</SubmitButton></div>
-                </>
-              )}
-            </ActionForm>
-          )}
-        </ModalButton>
-      ))}
-    </>
+                ) : <p className="text-[13.5px] text-ink-2">{pick.confirm || L(`לבצע: ${pick.label}?`, `Confirm: ${pick.label}?`)}</p>}
+                {pick.to === "hold" && <p className="hint">{L("בזמן השהיה לא ניתן לשלם לספק או לאשר דרישות חדשות שלו.", "While on hold the supplier can't be paid and new requests can't be approved.")}</p>}
+                {(pick.to === "archived" || pick.to === "inactive") && <p className="hint">{L("הגישה של הספק לפורטל תיסגר מיד.", "The supplier's portal access is closed at once.")}</p>}
+                <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={() => setPick(null)}>{L("ביטול", "Cancel")}</button><SubmitButton variant={pick.variant === "danger" ? "danger" : pick.variant === "ok" ? "ok" : "primary"}>{pick.label}</SubmitButton></div>
+              </>
+            )}
+          </ActionForm>
+        )}
+      </Modal>
+    </div>
   );
 }
 
-export function ReviewButtons({ id }: { id: string }) {
+export function ReviewButtons({ id, gaps, supplierName }: { id: string; gaps: string[]; supplierName: string }) {
   const { L } = useI18n();
+  const [approve, setApprove] = useState<null | "confirm" | "return">(null);
+  const close = () => setApprove(null);
   // eslint-disable-next-line react/display-name
-  const reasonForm = (decision: string, cta: string, hint: string, variant: "primary" | "danger") => (close: () => void) => (
+  const reasonForm = (decision: string, cta: string, hint: string, variant: "primary" | "danger", initial = "") => (close: () => void) => (
     <ActionForm action={reviewDecisionAction} onDone={close} className="space-y-3">
       {(st) => (
         <>
           <input type="hidden" name="id" value={id} /><input type="hidden" name="decision" value={decision} />
-          <label className="block"><span className="lbl">{hint}</span><textarea name="reason" className="txt" rows={4} required minLength={3} autoFocus /><Err e={st.fieldErrors} k="reason" /></label>
+          <label className="block"><span className="lbl">{hint}</span><textarea name="reason" className="txt" rows={4} required minLength={3} autoFocus defaultValue={initial} /><Err e={st.fieldErrors} k="reason" /></label>
           <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={close}>{L("ביטול", "Cancel")}</button><SubmitButton variant={variant}>{cta}</SubmitButton></div>
         </>
       )}
     </ActionForm>
   );
+  const returnHint = L("מה הספק צריך להשלים או לתקן? (יישלח אליו במייל)", "What should the supplier complete or fix? (emailed to them)");
   return (
     <div className="flex flex-wrap gap-2">
-      <ActionButton action={reviewDecisionAction} fields={{ id, decision: "approve" }} variant="primary" confirm={L("לאשר את הספק, לפתוח גישה לפורטל ולשלוח מייל ברוכים הבאים?", "Approve the supplier, open portal access and send a welcome email?")}>{L("אישור ספק ושליחת מייל", "Approve & send email")}</ActionButton>
+      <button type="button" className="btn btn-primary" onClick={() => setApprove("confirm")} data-testid="approve-supplier">{L("אישור ספק ושליחת מייל", "Approve & send email")}</button>
+      <Modal open={!!approve} onClose={close} title={approve === "return" ? L("החזרה לספק להשלמה", "Return to supplier for completion") : gaps.length ? L(`לאשר את ${supplierName} למרות החוסרים?`, `Approve ${supplierName} despite the gaps?`) : L(`אישור ${supplierName}`, `Approve ${supplierName}`)}>
+        {approve === "return" ? reasonForm("changes", L("שליחה לספק", "Send to supplier"), returnHint, "primary", gaps.join("\n"))(close) : (
+          <ActionForm action={reviewDecisionAction} onDone={close} className="space-y-3">
+            <input type="hidden" name="id" value={id} /><input type="hidden" name="decision" value="approve" />
+            {gaps.length > 0 ? (
+              <>
+                <p className="text-[13.5px] text-ink-2">{L("הספק השלים את השאלון, אבל חסרים:", "The supplier completed the form, but these are missing:")}</p>
+                <ul className="space-y-1.5" data-testid="approve-gaps">
+                  {gaps.map((g) => <li key={g} className="flex items-start gap-2 text-[13.5px]"><i className="dot dot-cross mt-1.5 text-bad" />{g}</li>)}
+                </ul>
+                <p className="hint">{L("אישור פותח לספק גישה לפורטל ושולח מייל ברוכים הבאים. אפשר במקום זאת להחזיר לו את הרשימה להשלמה.", "Approving opens portal access and sends a welcome email. Alternatively, send the list back to the supplier to complete.")}</p>
+              </>
+            ) : <p className="text-[13.5px] text-ink-2">{L("כל הבדיקות עברו. האישור פותח לספק גישה לפורטל ושולח מייל ברוכים הבאים.", "All checks passed. Approving opens portal access and sends a welcome email.")}</p>}
+            <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
+              {gaps.length > 0 ? <button type="button" className="btn" onClick={() => setApprove("return")}>{L("החזרה להשלמה", "Return for completion")}</button> : <button type="button" className="btn btn-ghost" onClick={close}>{L("ביטול", "Cancel")}</button>}
+              <SubmitButton variant={gaps.length ? "secondary" : "primary"}>{gaps.length ? L("לאשר בכל זאת", "Approve anyway") : L("אישור ושליחת מייל", "Approve & send email")}</SubmitButton>
+            </div>
+          </ActionForm>
+        )}
+      </Modal>
       <ModalButton label={L("החזרה להשלמה", "Return for completion")} title={L("החזרה לספק להשלמה", "Return to supplier for completion")}>
-        {reasonForm("changes", L("שליחה לספק", "Send to supplier"), L("מה הספק צריך להשלים או לתקן? (יישלח אליו במייל)", "What should the supplier complete or fix? (emailed to them)"), "primary")}
+        {reasonForm("changes", L("שליחה לספק", "Send to supplier"), returnHint, "primary", gaps.join("\n"))}
       </ModalButton>
       <ModalButton label={L("דחייה", "Reject")} title={L("דחיית בקשת הספק", "Reject supplier application")} variant="danger">
         {reasonForm("reject", L("דחייה והעברה לארכיון", "Reject & archive"), L("סיבת הדחייה (פנימית, הספק מקבל הודעה כללית)", "Rejection reason (internal; the supplier gets a generic notice)"), "danger")}
@@ -283,7 +331,7 @@ export function RequestDoc({ id, types, paymentId, label, variant = "secondary",
             <>
               <input type="hidden" name="id" value={id} />{paymentId && <input type="hidden" name="paymentId" value={paymentId} />}
               <label className="block"><span className="lbl">{L("סוג מסמך", "Document type")} *</span><select {...bind("type")} className="sel" required><option value="">—</option>{types.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select><Err e={st.fieldErrors} k="type" /></label>
-              <label className="block"><span className="lbl">{L("תקופה", "Period")}</span><input {...bind("period")} type="month" className="inp ltr" /></label>
+              <label className="block"><span className="lbl">{L("לאיזו תקופה (רשות)", "For which period (optional)")}</span><input {...bind("period")} type="month" className="inp ltr" /></label>
               <label className="block"><span className="lbl">{L("הערה לספק", "Note to supplier")}</span><textarea {...bind("note")} className="txt" rows={3} /></label>
               <p className="hint">{L("הספק יקבל מייל עם קישור אישי להעלאה, בלי צורך בכניסה לפורטל.", "The supplier gets an email with a personal upload link — no portal login needed.")}</p>
               <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={close}>{L("ביטול", "Cancel")}</button><SubmitButton>{L("שליחת בקשה", "Send request")}</SubmitButton></div>
@@ -314,30 +362,6 @@ export function OpenBudget({ id, clients, month }: { id: string; clients: Opt[];
               </div>
               <p className="hint">{L("כשהבקרה פעילה, הספק יוכל להגיש דרישת תשלום רק מול תקציב פתוח, ועד היתרה.", "When control is on, the supplier can only submit against an open budget, up to its remainder.")}</p>
               <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={close}>{L("ביטול", "Cancel")}</button><SubmitButton>{L("פתיחה", "Open")}</SubmitButton></div>
-            </>
-          )}
-        </ActionForm>
-      )}
-    </ModalButton>
-  );
-}
-
-// ───────── contracts ─────────
-export function SendContract({ id, templates }: { id: string; templates: Opt[] }) {
-  const { L } = useI18n();
-  const { bind } = useVals({ templateId: templates[0]?.value ?? "", title: "", value: "" });
-  return (
-    <ModalButton label={L("שליחת הסכם", "Send contract")} title={L("שליחת הסכם לחתימה", "Send a contract for signature")} size="sm" variant="primary" disabled={!templates.length}>
-      {(close) => (
-        <ActionForm action={sendContractAction} onDone={close} className="space-y-3">
-          {(st) => (
-            <>
-              <input type="hidden" name="id" value={id} />
-              <label className="block"><span className="lbl">{L("תבנית", "Template")} *</span><select {...bind("templateId")} className="sel">{templates.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select><Err e={st.fieldErrors} k="templateId" /></label>
-              <label className="block"><span className="lbl">{L("כותרת (אופציונלי)", "Title (optional)")}</span><input {...bind("title")} className="inp" /></label>
-              <label className="block"><span className="lbl">{L("היקף / תמורה (אופציונלי)", "Value (optional)")}</span><input {...bind("value")} className="inp" /></label>
-              <p className="hint">{L("הספק יקבל מייל עם קישור לחתימה; אחריו החותמים הבאים לפי סדר התבנית.", "The supplier gets an email with a signing link, followed by the next signers in template order.")}</p>
-              <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={close}>{L("ביטול", "Cancel")}</button><SubmitButton>{L("שליחה לחתימה", "Send for signature")}</SubmitButton></div>
             </>
           )}
         </ActionForm>
