@@ -70,16 +70,12 @@ export function portalStatus(i: PStatusInput): PortalStatus {
   return { he: s, en: s, tone: "neutral", shape: "hollow" };
 }
 
-/** "אצל נועם בר" / "צפוי עד 31.12" — the second line of a request card. */
+/** "אצל נועם בר" — the second line of a request card. An approved request has none: its status already says
+ *  "אושרה · צפוי להיות משולם עד 31.12", so a second "צפוי עד" line would repeat it. */
 export function nextLine(i: PStatusInput, locale: "he" | "en") {
   if (IN_REVIEW.includes(i.status)) {
     const st = stepOf(i.steps);
     if (st?.with) return locale === "en" ? `With ${st.with}` : `אצל ${st.with}`;
-    return null;
-  }
-  if (["approved", "scheduled"].includes(i.status)) {
-    const d = i.scheduledFor ?? i.dueDate;
-    return d ? (locale === "en" ? `Expected by ${dm(d)}` : `צפוי עד ${dm(d)}`) : null;
   }
   return null;
 }

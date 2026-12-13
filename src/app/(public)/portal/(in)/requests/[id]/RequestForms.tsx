@@ -1,8 +1,8 @@
 "use client";
-import { useRef, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
-import { ActionForm, SubmitButton, FileDrop, useToast } from "@/components/ui/client";
+import { ActionForm, SubmitButton, FileDrop, useToast, useToastDismiss } from "@/components/ui/client";
 import { useI18n } from "@/i18n/client";
 import type { ActionResult } from "@/lib/action";
 import { sendPortalMessage, resubmitPortalRequest } from "../../actions";
@@ -35,6 +35,8 @@ export function ResubmitForm({ requestId, currency, vatApplies, vatRate, budgetR
 }) {
   const { L, locale } = useI18n();
   const toast = useToast();
+  const dismiss = useToastDismiss();
+  const source = useId(); // a new submit attempt clears this form's earlier error toasts
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [f, setF] = useState(initial);
@@ -67,12 +69,13 @@ export function ResubmitForm({ requestId, currency, vatApplies, vatRate, budgetR
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    dismiss(source);
     start(async () => {
       const r = await resubmitPortalRequest({ ok: true }, fd).catch((err) => ({ ok: false, error: String(err) }) as ActionResult);
       setState(r);
-      if (r.ok) { toast({ tone: "ok", title: r.message ?? L("הוגש מחדש", "Resubmitted") }); router.refresh(); window.scrollTo({ top: 0, behavior: "smooth" }); }
+      if (r.ok) { toast({ tone: "ok", title: r.message ?? L("הוגש מחדש", "Resubmitted"), source }); router.refresh(); window.scrollTo({ top: 0, behavior: "smooth" }); }
       else {
-        toast({ tone: "bad", title: L("ההגשה החוזרת לא בוצעה", "Resubmission failed"), body: errorReason(r.fieldErrors, r.error) });
+        toast({ tone: "bad", title: L("ההגשה החוזרת לא בוצעה", "Resubmission failed"), body: errorReason(r.fieldErrors, r.error), source });
         focusFirstError(formRef.current, r.fieldErrors);
       }
     });

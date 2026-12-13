@@ -70,20 +70,31 @@ export async function mailRequestUpdate(requestId: string, kind: "approved" | "c
   await sendAll(r.organizationId, to, m, "supplier");
 }
 
-/** Bank change requested in the portal: every contact and the main address hear about it ("not you? call…"). */
+/** "Not you?" line of the bank-change e-mail: contact the company owner at once — "· טלפון …" only when a phone is
+ *  known (company users have no phone on file today, so it reads "פנו מיד ל־דנה לוי · dana@…"). */
+function bankAlertContact(owner: { name: string; email: string; phone?: string | null } | null) {
+  const phone = owner?.phone?.trim();
+  const who = owner ? `${esc(owner.name)} · <span dir="ltr">${esc(owner.email)}</span>` : "";
+  return {
+    he: owner ? `פנו מיד ל־${who}${phone ? ` · טלפון <span dir="ltr">${esc(phone)}</span>` : ""}` : "פנו מיד לאיש הקשר שלכם בחברה",
+    en: owner ? `Contact ${who}${phone ? ` · phone <span dir="ltr">${esc(phone)}</span>` : ""} right away` : "Contact your company contact right away",
+  };
+}
+
+/** Bank change requested in the portal: every contact and the main address hear about it ("not you? contact…"). */
 export async function mailBankChangeRequested(supplierId: string, acc: { bankName: string; accountNumber: string }, actor: string) {
   const s = await db.supplier.findUnique({ where: { id: supplierId }, include: { organization: true } });
   if (!s) return;
   const to = await supplierRecipients(s.id, true);
   if (!to.length) return;
   const owner = s.ownerId ? await db.user.findFirst({ where: { id: s.ownerId, organizationId: s.organizationId }, select: { name: true, email: true } }) : null;
-  const who = owner ? `${esc(owner.name)} · ${esc(owner.email)}` : "";
+  const contact = bankAlertContact(owner);
   const acct = `${esc(acc.bankName)} ••••${esc(acc.accountNumber.slice(-4))}`;
   const m = compose(
     { he: `בקשה לשינוי פרטי הבנק של ${s.name}`, en: `Bank details change requested for ${s.name}` },
     {
-      he: `<p>${esc(actor)} ביקש/ה בפורטל הספקים של ${esc(s.organization.name)} להחליף את חשבון הבנק של ${esc(s.name)} לחשבון ${acct}.</p><p>עד לאימות על ידי החברה לא יבוצעו תשלומים.</p><p><b>לא אתם?</b> התקשרו מיד ל${who ? `־${who}` : "איש הקשר שלכם בחברה"} — אל תשיבו למייל הזה.</p>${btn(appUrl("/portal/bank"), "פרטי הבנק בפורטל · Bank details")}`,
-      en: `<p>${esc(actor)} asked, in the ${esc(s.organization.nameEn || s.organization.name)} supplier portal, to change the bank account of ${esc(s.name)} to ${acct}.</p><p>No payments are made until the company verifies it.</p><p><b>Not you?</b> Call ${who || "your company contact"} right away — don't reply to this email.</p>`,
+      he: `<p>${esc(actor)} ביקש/ה בפורטל הספקים של ${esc(s.organization.name)} להחליף את חשבון הבנק של ${esc(s.name)} לחשבון ${acct}.</p><p>עד לאימות על ידי החברה לא יבוצעו תשלומים.</p><p><b>לא אתם?</b> ${contact.he} — אל תשיבו למייל הזה.</p>${btn(appUrl("/portal/bank"), "פרטי הבנק בפורטל · Bank details")}`,
+      en: `<p>${esc(actor)} asked, in the ${esc(s.organization.nameEn || s.organization.name)} supplier portal, to change the bank account of ${esc(s.name)} to ${acct}.</p><p>No payments are made until the company verifies it.</p><p><b>Not you?</b> ${contact.en} — don't reply to this email.</p>`,
     });
   await sendAll(s.organizationId, to, m, "supplier_bank");
 }

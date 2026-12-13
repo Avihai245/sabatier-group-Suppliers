@@ -290,7 +290,7 @@ async function main() {
   }
 
   // ───────── Payment requests ─────────
-  type R = { sn: string; inv: string; before: number; cur?: string; month: string; status: string; wait: number; desc: string; flags?: unknown[]; budget?: string; steps: [string, string | null, string][]; paidDaysAgo?: number; due?: number };
+  type R = { sn: string; inv: string; before: number; cur?: string; month: string; status: string; wait: number; desc: string; flags?: { code: string; severity: string; he: string; en: string; ref?: string }[]; twinOf?: string; budget?: string; steps: [string, string | null, string][]; paidDaysAgo?: number; due?: number };
   const vat = (n: number, cur = "ILS", type = "company") => (cur === "ILS" && type !== "foreign" ? Math.round(n * 0.18) : 0);
   const REQ: R[] = [
     { sn: "SUP-000124", inv: "23455", before: 24068, month: PREV, status: "manager", wait: 2, desc: "ניהול קמפיין דיגיטלי", budget: `SUP-000124|${PREV}|ניהול מדיה · פארמה־טק`, flags: [{ code: "above_avg", severity: "warn", he: "23% מעל הממוצע של 6 חודשים", en: "23% above the 6-month average" }], steps: [["manager", noam.id, "pending"], ["finance", dana.id, "pending"]], due: 18 },
@@ -300,7 +300,7 @@ async function main() {
     { sn: "SUP-000161", inv: "1204", before: 7924, month: PREV, status: "approved", wait: 0, desc: "כיבוד משרדי", budget: `SUP-000161|${PREV}|הפקות טעימות · טעם הבית`, steps: [["manager", uri.id, "approved"], ["finance", dana.id, "approved"]], due: 4 },
     { sn: "SUP-000142", inv: "331", before: 15254, month: PREV, status: "approved", wait: 0, desc: "ייעוץ ארגוני", steps: [["manager", uri.id, "approved"], ["finance", dana.id, "approved"]], due: 4 },
     { sn: "SUP-000155", inv: "77120", before: 10551, month: PREV, status: "changes", wait: 5, desc: "הדפסת חומרי תערוכה", budget: `SUP-000155|${PREV}|שילוט ודפוס · טעם הבית`, flags: [{ code: "doc_expired", severity: "warn", he: "אישור ניהול ספרים פג", en: "Bookkeeping certificate expired" }], steps: [["manager", noam.id, "cancelled"], ["finance", dana.id, "cancelled"]] },
-    { sn: "SUP-000124", inv: "23455-B", before: 24068, month: PREV, status: "exception", wait: 1, desc: "ניהול קמפיין דיגיטלי (הגשה חוזרת)", flags: [{ code: "twin", severity: "warn", he: "סכום וחודש זהים לדרישה אחרת", en: "Same amount and month as another request" }], steps: [["manager", noam.id, "pending"], ["finance", dana.id, "pending"]] },
+    { sn: "SUP-000124", inv: "23455-B", before: 24068, month: PREV, status: "exception", wait: 1, desc: "ניהול קמפיין דיגיטלי (הגשה חוזרת)", twinOf: "23455", flags: [{ code: "twin", severity: "warn", he: "סכום וחודש זהים לדרישה אחרת", en: "Same amount and month as another request" }], steps: [["manager", noam.id, "pending"], ["finance", dana.id, "pending"]] },
     { sn: "SUP-000098", inv: "R-0926", before: 81356, month: CUR, status: "scheduled", wait: 0, desc: "שכירות משרדים", steps: [["manager", uri.id, "approved"], ["finance", dana.id, "approved"], ["cfo", ronit.id, "approved"]], due: 19 },
     { sn: "SUP-000172", inv: "CC-88213", before: 4200, cur: "USD", month: PREV2, status: "paid", wait: 0, desc: "אחסון ותעבורה", steps: [["manager", uri.id, "approved"], ["finance", dana.id, "approved"]], paidDaysAgo: 6 },
     { sn: "SUP-000118", inv: "TF-9874", before: 21017, month: PREV2, status: "paid", wait: 0, desc: "תחזוקת מערכות", steps: [["manager", uri.id, "approved"], ["finance", dana.id, "approved"]], paidDaysAgo: 6 },
@@ -314,6 +314,7 @@ async function main() {
   ];
   const batch = await db.paymentBatch.create({ data: { organizationId: O, number: `BAT-${Y}-017`, name: "תשלומי ספקים · סבב קודם", executeDate: daysAgo(6), sourceAccount: "SA1", status: "paid", exportedAt: daysAgo(7), paidAt: daysAgo(6), createdById: rotem.id } });
   const REQS: Record<string, string> = {};
+  const REQNO: Record<string, string> = {};
   for (const r of REQ) {
     const s = SUP[r.sn];
     const cur = r.cur ?? "ILS";
@@ -331,11 +332,13 @@ async function main() {
         submittedAt: created, approvedAt: ["approved", "scheduled", "paid"].includes(r.status) ? daysAgo((r.paidDaysAgo ?? 0) + 1) : null,
         paidAt: r.paidDaysAgo !== undefined ? daysAgo(r.paidDaysAgo) : null, paidAmount: r.status === "paid" ? total - wh : 0,
         dueDate: r.due !== undefined ? daysFromNow(r.due) : r.paidDaysAgo !== undefined ? daysAgo(r.paidDaysAgo) : null,
-        flags: JSON.stringify(r.flags ?? []), fileHash: f.sha, source: "portal", rateAtApproval: cur === "USD" ? 3.67 : null, rateAtPayment: cur === "USD" && r.status === "paid" ? 3.64 : null, createdAt: created,
+        // a twin flag names the request it resembles (ref + number), as the engine records it
+        flags: JSON.stringify((r.flags ?? []).map((f) => (f.code === "twin" && r.twinOf && REQS[r.twinOf] ? { ...f, he: `סכום וחודש זהים לדרישה ${REQNO[r.twinOf]}`, en: `Same amount and month as ${REQNO[r.twinOf]}`, ref: REQS[r.twinOf] } : f))), fileHash: f.sha, source: "portal", rateAtApproval: cur === "USD" ? 3.67 : null, rateAtPayment: cur === "USD" && r.status === "paid" ? 3.64 : null, createdAt: created,
         batchId: r.status === "paid" && r.paidDaysAgo === 6 ? batch.id : null,
       },
     });
     REQS[r.inv] = req.id;
+    REQNO[r.inv] = number;
     await db.document.create({ data: { organizationId: O, code: `DOC-${String(++docN).padStart(5, "0")}`, supplierId: S[r.sn], paymentRequestId: req.id, type: "invoice", name: `invoice-${r.inv}.pdf`, filePath: f.rel, mime: "application/pdf", size: f.size, sha256: f.sha, uploadedBy: s.contact } });
     const kindRole: Record<string, string> = { manager: "dept", finance: "finmgr", cfo: "cfo", legal: "legal", ceo: "ceo" };
     const users: Record<string, { name: string }> = { [noam.id]: noam, [uri.id]: uri, [dana.id]: dana, [ronit.id]: ronit, [legal.id]: legal };
