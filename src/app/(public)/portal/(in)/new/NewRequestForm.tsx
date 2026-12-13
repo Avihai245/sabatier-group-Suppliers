@@ -8,6 +8,7 @@ import { useI18n } from "@/i18n/client";
 import type { ActionResult } from "@/lib/action";
 import { extractDraftInvoice, submitPortalRequest, type DraftInvoice } from "../actions";
 import { focusFirstError, errorReason } from "../../_components/focusError";
+import { termsLabel } from "@/lib/format";
 
 type Flag = { code: string; severity: "block" | "warn"; he: string; en: string };
 type Props = {
@@ -115,7 +116,7 @@ export function NewRequestForm({ supplier, vatRate, lockedMonth, lockedLabel, cu
         </p>
         {done.dueDate && (
           <p className="mx-auto mt-3 max-w-[46ch] rounded-[10px] bg-fill px-3 py-2 text-[13.5px]">
-            {L(`לפי שוטף+${done.terms} · תשלום צפוי עד `, `Net ${done.terms} · expected payment by `)}<span className="num font-medium">{new Date(done.dueDate).toLocaleDateString("en-GB").replace(/\//g, ".")}</span>{L(" (בכפוף לאישור)", " (subject to approval)")}
+            {L(`לפי ${termsLabel(done.terms, "he")} · תשלום צפוי עד `, `${termsLabel(done.terms, "en")} · expected payment by `)}<span className="num font-medium">{new Date(done.dueDate).toLocaleDateString("en-GB").replace(/\//g, ".")}</span>{L(" (בכפוף לאישור)", " (subject to approval)")}
           </p>
         )}
         {done.flags.length > 0 && (

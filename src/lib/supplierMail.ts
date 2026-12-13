@@ -3,6 +3,7 @@
 import "server-only";
 import { db } from "./db";
 import { sendMail, appUrl, btn, esc } from "./mail";
+import { termsLabel } from "./format";
 
 export type MailLang = "he" | "en" | null;
 type Bi = { he: string; en: string };
@@ -44,8 +45,8 @@ export async function mailRequestReceived(requestId: string, lang: MailLang = nu
   const m = compose(
     { he: `קיבלנו את דרישה ${r.number}`, en: `We received request ${r.number}` },
     {
-      he: `<p>שלום ${esc(r.supplier.contactName ?? r.supplier.name)},</p><p>${esc(org.name)} קיבלה את דרישת התשלום <b>${r.number}</b> — חשבונית ${esc(r.invoiceNumber)}, ${amt(r.total, r.currency)}.</p>${due ? `<p>לפי שוטף+${terms} · תשלום צפוי עד <b>${due}</b> (בכפוף לאישור).</p>` : ""}<p>נעדכן אתכם כאן ובמייל בכל שלב.</p>${portalBtn(requestLink(r.id))}`,
-      en: `<p>Hello ${esc(r.supplier.contactName ?? r.supplier.name)},</p><p>${esc(org.nameEn || org.name)} received payment request <b>${r.number}</b> — invoice ${esc(r.invoiceNumber)}, ${amt(r.total, r.currency)}.</p>${due ? `<p>Net ${terms} · expected payment by <b>${due}</b> (subject to approval).</p>` : ""}<p>We'll keep you posted at every step.</p>`,
+      he: `<p>שלום ${esc(r.supplier.contactName ?? r.supplier.name)},</p><p>${esc(org.name)} קיבלה את דרישת התשלום <b>${r.number}</b> — חשבונית ${esc(r.invoiceNumber)}, ${amt(r.total, r.currency)}.</p>${due ? `<p>לפי ${termsLabel(terms, "he")} · תשלום צפוי עד <b>${due}</b> (בכפוף לאישור).</p>` : ""}<p>נעדכן אתכם כאן ובמייל בכל שלב.</p>${portalBtn(requestLink(r.id))}`,
+      en: `<p>Hello ${esc(r.supplier.contactName ?? r.supplier.name)},</p><p>${esc(org.nameEn || org.name)} received payment request <b>${r.number}</b> — invoice ${esc(r.invoiceNumber)}, ${amt(r.total, r.currency)}.</p>${due ? `<p>${termsLabel(terms, "en")} · expected payment by <b>${due}</b> (subject to approval).</p>` : ""}<p>We'll keep you posted at every step.</p>`,
     }, lang);
   await sendAll(r.organizationId, to, m, "supplier");
 }

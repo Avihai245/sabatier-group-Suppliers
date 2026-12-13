@@ -24,7 +24,7 @@ export default async function ApproveFromEmail({ params, searchParams }: { param
         <LangSwitch />
       </header>
       {body}
-      <div className="mt-6 text-center text-[12px] text-ink-3">{L("קישור חד־פעמי ואישי. ההחלטה נרשמת ב־Audit Log בשמך.", "Personal one-time link. Your decision is recorded in the audit log under your name.")}</div>
+      <div className="mt-6 text-center text-[12px] text-ink-3">{L("קישור חד־פעמי ואישי. ההחלטה נרשמת ביומן הביקורת בשמך.", "Personal one-time link. Your decision is recorded in the audit log under your name.")}</div>
     </div>
   );
 
