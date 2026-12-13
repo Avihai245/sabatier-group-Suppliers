@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { Copy, Check } from "lucide-react";
 import { useI18n } from "@/i18n/client";
@@ -93,13 +93,32 @@ export function StatusMenu({ id, options }: { id: string; options: StatusOpt[] }
   );
 }
 
-export function ReviewButtons({ id, gaps, supplierName }: { id: string; gaps: string[]; supplierName: string }) {
+/** Set by ReviewGate: called once a review decision succeeded, so the panel goes away at once (before the refresh lands). */
+const ReviewDone = createContext<(message: string) => void>(() => {});
+
+/** Wraps the onboarding review panel: after a decision succeeds the panel (and its buttons) is replaced by a short
+ *  "updating" line until the refreshed page — where the supplier is no longer in review — arrives. */
+export function ReviewGate({ children }: { children: React.ReactNode }) {
+  const [done, setDone] = useState<string | null>(null);
+  if (done) return (
+    <div className="notice notice-ok items-center" role="status" aria-live="polite" data-testid="review-done">
+      <span className="inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-e-transparent" aria-hidden />
+      <span className="min-w-0 flex-1 font-medium">{done}</span>
+    </div>
+  );
+  return <ReviewDone.Provider value={setDone}>{children}</ReviewDone.Provider>;
+}
+
+export function ReviewButtons({ id, gaps, agreementNote, supplierName }: { id: string; gaps: string[]; agreementNote?: string; supplierName: string }) {
   const { L } = useI18n();
+  const finished = useContext(ReviewDone);
   const [approve, setApprove] = useState<null | "confirm" | "return">(null);
   const close = () => setApprove(null);
+  const after = (message: string) => (r: ActionResult) => { if (r.ok) finished(message); };
+  const UPDATING = { changes: L("הוחזר לספק · מעדכן…", "Returned to the supplier · updating…"), reject: L("נדחה · מעדכן…", "Rejected · updating…") } as Record<string, string>;
   // eslint-disable-next-line react/display-name
   const reasonForm = (decision: string, cta: string, hint: string, variant: "primary" | "danger", initial = "") => (close: () => void) => (
-    <ActionForm action={reviewDecisionAction} onDone={close} className="space-y-3">
+    <ActionForm action={reviewDecisionAction} onDone={(r) => { close(); after(UPDATING[decision])(r); }} className="space-y-3">
       {(st) => (
         <>
           <input type="hidden" name="id" value={id} /><input type="hidden" name="decision" value={decision} />
@@ -115,7 +134,7 @@ export function ReviewButtons({ id, gaps, supplierName }: { id: string; gaps: st
       <button type="button" className="btn btn-primary" onClick={() => setApprove("confirm")} data-testid="approve-supplier">{L("אישור ספק ושליחת מייל", "Approve & send email")}</button>
       <Modal open={!!approve} onClose={close} title={approve === "return" ? L("החזרה לספק להשלמה", "Return to supplier for completion") : gaps.length ? L(`לאשר את ${supplierName} למרות החוסרים?`, `Approve ${supplierName} despite the gaps?`) : L(`אישור ${supplierName}`, `Approve ${supplierName}`)}>
         {approve === "return" ? reasonForm("changes", L("שליחה לספק", "Send to supplier"), returnHint, "primary", gaps.join("\n"))(close) : (
-          <ActionForm action={reviewDecisionAction} onDone={close} className="space-y-3">
+          <ActionForm action={reviewDecisionAction} onDone={(r) => { close(); after(L("אושר · מעדכן…", "Approved · updating…"))(r); }} className="space-y-3">
             <input type="hidden" name="id" value={id} /><input type="hidden" name="decision" value="approve" />
             {gaps.length > 0 ? (
               <>
@@ -123,9 +142,15 @@ export function ReviewButtons({ id, gaps, supplierName }: { id: string; gaps: st
                 <ul className="space-y-1.5" data-testid="approve-gaps">
                   {gaps.map((g) => <li key={g} className="flex items-start gap-2 text-[13.5px]"><i className="dot dot-cross mt-1.5 text-bad" />{g}</li>)}
                 </ul>
+                {agreementNote && <p className="text-[13.5px] text-ink-2" data-testid="approve-agreement">{agreementNote} — {L("אחרי האישור הספק ימתין לחתימה ויופעל כשכל הצדדים יחתמו.", "after approval the supplier waits for that signature and becomes active once every party has signed.")}</p>}
                 <p className="hint">{L("אישור פותח לספק גישה לפורטל ושולח מייל ברוכים הבאים. אפשר במקום זאת להחזיר לו את הרשימה להשלמה.", "Approving opens portal access and sends a welcome email. Alternatively, send the list back to the supplier to complete.")}</p>
               </>
-            ) : <p className="text-[13.5px] text-ink-2">{L("כל הבדיקות עברו. האישור פותח לספק גישה לפורטל ושולח מייל ברוכים הבאים.", "All checks passed. Approving opens portal access and sends a welcome email.")}</p>}
+            ) : (
+              <>
+                <p className="text-[13.5px] text-ink-2">{L("כל הבדיקות עברו. האישור פותח לספק גישה לפורטל ושולח מייל ברוכים הבאים.", "All checks passed. Approving opens portal access and sends a welcome email.")}</p>
+                {agreementNote && <p className="flex items-start gap-2 text-[13.5px] text-ink-2" data-testid="approve-agreement"><i className="dot dot-hollow mt-1.5 text-warn" />{agreementNote} — {L("אחרי האישור הספק ימתין לחתימה ויופעל כשכל הצדדים יחתמו.", "after approval the supplier waits for that signature and becomes active once every party has signed.")}</p>}
+              </>
+            )}
             <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
               {gaps.length > 0 ? <button type="button" className="btn" onClick={() => setApprove("return")}>{L("החזרה להשלמה", "Return for completion")}</button> : <button type="button" className="btn btn-ghost" onClick={close}>{L("ביטול", "Cancel")}</button>}
               <SubmitButton variant={gaps.length ? "secondary" : "primary"}>{gaps.length ? L("לאשר בכל זאת", "Approve anyway") : L("אישור ושליחת מייל", "Approve & send email")}</SubmitButton>

@@ -15,7 +15,7 @@ type HealthInput = {
   bankAccounts: { status: string }[];
 };
 
-/** blocked: hold/blocked, expired required doc or pending bank · watch: doc expiring ≤30d or no bank · ok otherwise. */
+/** blocked: hold/blocked, expired required doc or no verified bank account (none / pending) · watch: doc expiring ≤30d · ok otherwise. */
 export function supplierHealth(s: HealthInput): Health {
   const he: string[] = [], en: string[] = [];
   let level: Health["level"] = "ok";
@@ -35,8 +35,9 @@ export function supplierHealth(s: HealthInput): Health {
       if (days <= 30) { bump("watch"); he.push(`${nm(0)} פג בעוד ${days} ימים`); en.push(`${nm(1)} expires in ${days} days`); }
     }
   }
+  // no verified account = nothing can be paid: the same "blocked" the page banner states
   const noBank = !s.bankAccounts.some((b) => b.status === "active" || b.status === "pending");
-  if (noBank && !["archived", "inactive"].includes(s.status)) { bump("watch"); he.push("חסרים פרטי בנק"); en.push("Bank details missing"); }
+  if (noBank && !["archived", "inactive"].includes(s.status)) { bump("blocked"); he.push("חסרים פרטי בנק"); en.push("Bank details missing"); }
   return { level, he, en };
 }
 
@@ -140,6 +141,26 @@ export function validityText(d: { validUntil: Date | null }, locale: "he" | "en"
   const days = daysBetween(new Date(), d.validUntil);
   if (days < 0) return `${date(d.validUntil)} · ${locale === "en" ? `expired ${-days}d ago` : `פג לפני ${-days} ימים`}`;
   return `${date(d.validUntil)} · ${locale === "en" ? `${days} days left` : `עוד ${days} ימים`}`;
+}
+
+/** A document's name for display: in English mode a stored Hebrew name ("אישור ניהול ספרים") is shown as its type's
+ *  English name; names in other scripts (file names, "W-8BEN-E") are shown as stored. */
+export function docName(d: { type: string; name: string }, locale: "he" | "en") {
+  if (locale === "en" && DOC_TYPES[d.type] && /[\u0590-\u05FF]/.test(d.name)) return DOC_TYPES[d.type][1];
+  return d.name;
+}
+
+/** Status notes the app itself writes, stored in Hebrew and shown in the reader's language. */
+export const APPROVAL_NOTES = {
+  supplier: ["אושר · ממתין לחתימת הספק על ההסכם", "Approved · awaiting the supplier's signature on the agreement"],
+  company: ["אושר · ממתין לחתימת החברה על ההסכם", "Approved · awaiting company signature on the agreement"],
+} as const;
+const KNOWN_NOTES: (readonly [string, string])[] = [...Object.values(APPROVAL_NOTES), ["נוצר ידנית", "Created manually"], ["יובא מ־CSV", "Imported from CSV"]];
+/** True when the note is one of the automatic agreement notes (superseded by the live contract status on the page). */
+export const isAgreementNote = (note: string) => Object.values(APPROVAL_NOTES).some((p) => (p as readonly string[]).includes(note));
+export function statusNoteText(note: string, locale: "he" | "en") {
+  const p = KNOWN_NOTES.find((x) => x.includes(note));
+  return p ? p[locale === "en" ? 1 : 0] : note;
 }
 
 export const mask = (s: string | null | undefined) => (s ? "••••" + String(s).replace(/\s/g, "").slice(-4) : "—");

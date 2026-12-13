@@ -239,7 +239,8 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers: realSigners,
         </div>
 
         {!readOnly && (
-          <ActionForm action={saveFields} onDone={() => { setDirty(false); setVersion((v) => v + 1); }}>
+          // "upload & send": the send dialog that opens next says "step 3 of 3" itself — no toast over it
+          <ActionForm action={saveFields} onDone={() => { setDirty(false); setVersion((v) => v + 1); }} successToast={!sendTo}>
             <input type="hidden" name="id" value={templateId} />
             {sendTo && <input type="hidden" name="sendTo" value={sendTo.id} />}
             {placed && <input type="hidden" name="placed" value="1" />}

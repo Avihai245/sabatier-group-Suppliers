@@ -14,7 +14,7 @@ import { Tracking, TRACK_FILTERS } from "./Tracking";
 
 const STATUS_FILTERS = ["all", "pending", "active", "renew", "expired", "declined"] as const;
 
-export default async function ContractsPage({ searchParams }: { searchParams: Promise<{ tab?: string; status?: string; q?: string; d?: string; new?: string; tpl?: string; page?: string }> }) {
+export default async function ContractsPage({ searchParams }: { searchParams: Promise<{ tab?: string; status?: string; q?: string; d?: string; new?: string; tpl?: string; page?: string; step?: string }> }) {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
   if (!canView(ctx, "contracts")) return <Denied screen={L("חוזים", "Contracts")} locale={locale} />;
@@ -94,7 +94,8 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
         actions={edit && (
           <>
             <ButtonLink href="/contracts/templates/new">{L("תבנית חדשה", "New template")}</ButtonLink>
-            <NewContractButton key={`${newFor ?? ""}:${tplFor?.id ?? ""}`} suppliers={supOpts} templates={tplOpts} legal={legal} defaultSupplier={newFor} defaultTemplate={tplFor?.id} />
+            <NewContractButton key={`${newFor ?? ""}:${tplFor?.id ?? ""}`} suppliers={supOpts} templates={tplOpts} legal={legal} defaultSupplier={newFor} defaultTemplate={tplFor?.id}
+              uploadStep={!!tplFor && (sp.step === "3" || isOneOff(tplFor))} />
           </>
         )}
       />

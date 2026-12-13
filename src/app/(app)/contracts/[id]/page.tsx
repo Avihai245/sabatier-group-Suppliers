@@ -100,8 +100,17 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
               [L("שווי", "Value"), c.value || "—"],
               [L("נשלח", "Sent"), c.sentAt ? `${dateTime(c.sentAt)} · ${ago(c.sentAt, locale)}` : "—"],
               [L("נוצר על ידי", "Created by"), creator?.name ?? "—"],
-              ...(c.sha256 ? [[L("קוד אימות המסמך החתום", "Signed document fingerprint"), <span key="h" className="ltr num break-all text-[12px]" title={L("טביעת אצבע דיגיטלית (SHA-256): כל שינוי במסמך משנה אותה", "Digital fingerprint (SHA-256): any change to the document changes it")}>{c.sha256}</span>] as [string, React.ReactNode]] : []),
             ]} />
+            {c.sha256 && (
+              <details className="mt-3 rounded-lg border border-line px-3 py-2" data-testid="tech-details">
+                <summary className="cursor-pointer select-none text-[12.5px] text-ink-2">{L("פרטים טכניים", "Technical details")}</summary>
+                <div className="mt-2 text-[12.5px]">
+                  <div className="text-ink-3">{L("קוד אימות המסמך החתום (SHA-256)", "Signed document verification code (SHA-256)")}</div>
+                  <div className="ltr num mt-0.5 break-all text-[12px]" data-testid="sha256">{c.sha256}</div>
+                  <div className="hint mt-1">{L("טביעת אצבע דיגיטלית של הקובץ החתום: כל שינוי במסמך משנה אותה. הקוד נשלח גם לחותמים במייל שמודיע על השלמת החתימה.", "A digital fingerprint of the signed file: any change to the document changes it. It is also in the e-mail that tells the signers the contract is complete.")}</div>
+                </div>
+              </details>
+            )}
           </Card>
 
           <Card title={`${L("חותמים", "Signers")} · ${signed}/${c.signatures.length}`} pad={false}>

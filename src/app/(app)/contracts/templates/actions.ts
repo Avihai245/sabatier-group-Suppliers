@@ -8,7 +8,7 @@ import { run, str, numv, bool, type ActionResult } from "@/lib/action";
 import { saveUpload, fileFrom } from "@/lib/files";
 import { nextNumber } from "@/lib/numbering";
 import { FIELD_TYPES, SIGNER_ROLES, SENDER_TYPES, templatePreviewPdf, type TemplateField, type TemplateSigner, type FieldType, type SignerRole, type FieldParty } from "@/lib/contracts";
-import { ONE_OFF_NOTE, isOneOff } from "../shared";
+import { ONE_OFF_NOTE, isOneOff, bodyToCodes } from "../shared";
 
 function parseSigners(raw: string): TemplateSigner[] {
   let arr: unknown;
@@ -54,7 +54,7 @@ async function readForm(fd: FormData, L: (h: string, e: string) => string) {
   if (!Number.isFinite(months) || months < 1 || months > 120) fieldErrors.validityMonths = L("תוקף בין 1 ל־120 חודשים", "Validity between 1 and 120 months");
   if (!signers.length) fieldErrors.signers = L("נדרש לפחות חותם אחד", "At least one signer is required");
   const note = str(fd, "note");
-  return { name, nameEn: str(fd, "nameEn") || null, note: note && note !== ONE_OFF_NOTE ? note : null, months: Math.round(months), signers, autoRenew: bool(fd, "autoRenew"), body: str(fd, "body"), fieldErrors };
+  return { name, nameEn: str(fd, "nameEn") || null, note: note && note !== ONE_OFF_NOTE ? note : null, months: Math.round(months), signers, autoRenew: bool(fd, "autoRenew"), body: bodyToCodes(str(fd, "body")).replace(/\r\n?/g, "\n"), fieldErrors };
 }
 
 export async function createTemplate(_: ActionResult, fd: FormData): Promise<ActionResult> {
@@ -161,7 +161,7 @@ export async function saveFields(_: ActionResult, fd: FormData): Promise<ActionR
     const sendSupplier = sendTo ? await db.supplier.findFirst({ where: { id: sendTo, organizationId: ctx.org.id }, select: { id: true } }) : null;
     await db.contractTemplate.update({ where: { id: t.id }, data: { fields: JSON.stringify(out) } });
     await audit(ctx, { action: "template.fields", entityType: "ContractTemplate", entityId: t.id, entityLabel: `${t.code} · ${t.name}`, before: { count: JSON.parse(t.fields || "[]").length }, after: { count: out.length } });
-    if (sendTo) return { ok: true, message: L(`${out.length} שדות נשמרו · נותר לאשר ולשלוח`, `${out.length} fields saved · review and send`), redirect: `/contracts?${new URLSearchParams({ tpl: t.id, ...(sendSupplier ? { new: sendSupplier.id } : {}) })}` };
+    if (sendTo) return { ok: true, message: L(`${out.length} שדות נשמרו · נותר לאשר ולשלוח`, `${out.length} fields saved · review and send`), redirect: `/contracts?${new URLSearchParams({ tpl: t.id, ...(sendSupplier ? { new: sendSupplier.id } : {}), step: "3" })}` };
     return { ok: true, message: L(`התבנית נשמרה · ${out.length} שדות חתימה`, `Template saved · ${out.length} signature fields`) + (missing.length ? L(` · אין שדה חתימה ל: ${missing.join(", ")}`, ` · no signature field for: ${missing.join(", ")}`) : ""), data: { count: out.length }, ...(str(fd, "placed") ? { redirect: `/contracts/templates/${t.id}` } : {}) };
   });
 }
