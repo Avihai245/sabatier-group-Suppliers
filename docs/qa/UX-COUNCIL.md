@@ -87,4 +87,44 @@ effect on users.
 
 ## Polish round and final suites
 
-_Filled in after the polish round._
+The chair then ruled that every remaining Medium and Low item is done now rather than after go-live (three polish batches):
+- **Internal app** — live warnings everywhere (dashboard and payments list too); VAT follows the amount when a request is
+  edited and resubmitted, and the page refreshes at once; overdue and approval-deadline exceptions close automatically when the
+  request is paid, cancelled, rejected or credited; USD amounts in bulk confirmation; "תשלומים לביצוע" first for the finance team;
+  bank-change fields that differ are highlighted; supplier list as cards on phones; remaining jargon, plural and ₪ fixes;
+  "מיידי" for immediate payment terms everywhere.
+- **Suppliers & contracts** — the onboarding review shows its outcome at once; agreement status, stored note and welcome e-mail
+  follow the real contract status; the PDF flow's step 3 is labelled and focused; template variables shown as Hebrew tokens;
+  "חסום לתשלום" whenever no verified bank account; English document names.
+- **Supplier side** — "1:00" resend timer; one error toast per form; the public receipt link reads the file like the portal;
+  duplicate explanation always names the supplier's own earlier invoice; warning when a receipt amount differs from the invoice;
+  bank-change e-mail wording.
+
+P2 re-tested the polish build (new public receipt-reading action, receipt changes, duplicate explanation, e-mail escaping,
+back-door regression): **APPROVE — no back door, nothing before go-live.**
+
+Final automated suites on the final build (production build, fresh seed before each):
+
+| Suite | Result |
+|---|---|
+| `qa:smoke` — every screen × every role | 28 / 28 · navigation median 661 ms, p95 910 ms |
+| `qa:perms` — users and per-user screen access | 25 / 25 |
+| `qa:esign` — e-signature incl. "upload PDF and send" | 41 / 41 |
+| `qa:portal` — supplier journey on a phone | 29 / 29 |
+| `qa:extract` — invoice reading, Hebrew and English layouts | 11 / 11 |
+| `tsc`, `eslint`, `next build` | clean, 0 errors, succeeds |
+
+## Sign-off
+
+| Member | Final verdict |
+|---|---|
+| U1 Daily money work | **APPROVE** |
+| U2 Suppliers & contracts | **APPROVE** |
+| U3 Visual, accessibility, phone | **APPROVE** (its conditions were all post-go-live and are now done) |
+| U4 Day one / management | **APPROVE** |
+| P1 Supplier experience | **APPROVE** |
+| P2 Supplier-side security | **APPROVE** (rounds 1, 2 and the polish build) |
+
+**The usability council signs off: the system is simple for daily use inside the company and for suppliers, and the supplier
+side has no back door.** Go-live remains subject to the deployment and business conditions G1–G9 in
+[PRODUCTION-SIGNOFF.md](PRODUCTION-SIGNOFF.md).
