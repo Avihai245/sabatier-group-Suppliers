@@ -225,7 +225,7 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   }
   await tellSupplier(r.id, `דרישה ${r.number} אושרה לתשלום`, `מועד תשלום צפוי: ${r.dueDate ? r.dueDate.toLocaleDateString("en-GB") : "—"}`);
   const fin = await db.user.findMany({ where: { organizationId: r.organizationId, role: { in: ["finteam"] }, status: "active" } });
-  await notify(fin.map((u) => u.id), { kind: "approval", title: `${r.number} מוכנה לתשלום`, titleEn: `${r.number} is ready for payment`, body: r.supplier.name, link: `/finance` });
+  await notify(fin.map((u) => u.id), { kind: "ready", title: `${r.number} מוכנה לתשלום`, titleEn: `${r.number} is ready for payment`, body: r.supplier.name, link: `/finance` });
   return "approved";
 }
 

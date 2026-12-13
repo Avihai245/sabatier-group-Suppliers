@@ -9,7 +9,7 @@ export { clsx };
 export function PageHeader({ kicker, title, subtitle, actions, back }: { kicker?: React.ReactNode; title: React.ReactNode; subtitle?: React.ReactNode; actions?: React.ReactNode; back?: { href: string; label: string } }) {
   return (
     <div className="mb-6 flex flex-wrap items-end gap-x-6 gap-y-3">
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-full sm:basis-0">
         {back && <Link href={back.href} className="mb-2 inline-flex items-center gap-1 text-[12.5px] text-ink-3 hover:text-ink">‹ {back.label}</Link>}
         {kicker && <div className="kicker mb-1.5">{kicker}</div>}
         <h1 className="text-[26px] leading-tight">{title}</h1>
