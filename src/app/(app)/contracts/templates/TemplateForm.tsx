@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActionForm, SubmitButton, FileDrop } from "@/components/ui/client";
 import { useI18n } from "@/i18n/client";
 import type { ActionResult } from "@/lib/action";
@@ -18,6 +18,18 @@ export const SAMPLE_BODY = `הסכם מסגרת לשירותים
 4. סודיות: הספק ישמור בסודיות כל מידע שיגיע אליו במסגרת ההתקשרות.
 5. תוקף ההסכם: מ־{{from}} ועד {{to}}. כל צד רשאי לסיים בהודעה של 30 יום.`;
 
+/** Placeholders the body text can hold, with the plain-language name shown on the chips. */
+const VARS: { key: string; he: string; en: string }[] = [
+  { key: "supplier", he: "שם הספק", en: "Supplier name" },
+  { key: "legalId", he: "ח.פ / ע.מ של הספק", en: "Supplier company ID" },
+  { key: "org", he: "שם החברה", en: "Company name" },
+  { key: "terms", he: "תנאי תשלום (ימים)", en: "Payment terms (days)" },
+  { key: "value", he: "שווי / תמורה", en: "Value" },
+  { key: "from", he: "תחילת התוקף", en: "Valid from" },
+  { key: "to", he: "סוף התוקף", en: "Valid to" },
+  { key: "number", he: "מספר החוזה", en: "Contract number" },
+];
+
 export function SignersEditor({ value, onChange, error }: { value: Signer[]; onChange: (s: Signer[]) => void; error?: string }) {
   const { L, locale } = useI18n();
   const missing = (Object.keys(ROLE) as Role[]).filter((r) => !value.some((s) => s.role === r));
@@ -27,19 +39,24 @@ export function SignersEditor({ value, onChange, error }: { value: Signer[]; onC
       <span className="lbl">{L("סדר חותמים", "Signing order")}</span>
       <ol className="space-y-2">
         {value.map((s, i) => (
-          <li key={s.role} className="flex items-center gap-2 rounded-lg border border-line bg-fill/40 px-3 py-2">
-            <span className="num grid h-6 w-6 place-items-center rounded-full bg-accent-100 text-[12px] text-accent">{i + 1}</span>
-            <span className="w-36 shrink-0 text-[13px] text-ink-2">{locale === "en" ? ROLE[s.role][1] : ROLE[s.role][0]}</span>
-            <input className="inp h-8 flex-1" value={s.label} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} aria-label={L("תווית", "Label")} />
-            <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={i === 0} onClick={() => move(i, -1)} aria-label="up">↑</button>
-            <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={i === value.length - 1} onClick={() => move(i, 1)} aria-label="down">↓</button>
-            <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={value.length === 1} onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label="remove">✕</button>
+          <li key={s.role} className="rounded-lg border border-line bg-fill/40 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <span className="num grid h-6 w-6 shrink-0 place-items-center rounded-full bg-accent-100 text-[12px] text-accent">{i + 1}</span>
+              <span className="min-w-0 flex-1 truncate text-[13px] text-ink-2">{locale === "en" ? ROLE[s.role][1] : ROLE[s.role][0]}</span>
+              <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={i === 0} onClick={() => move(i, -1)} aria-label={L("הזזה למעלה", "Move up")}>↑</button>
+              <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={i === value.length - 1} onClick={() => move(i, 1)} aria-label={L("הזזה למטה", "Move down")}>↓</button>
+              <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={value.length === 1} onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={L("הסרה", "Remove")}>✕</button>
+            </div>
+            <label className="mt-1.5 block">
+              <span className="text-[12px] text-ink-3">{L("שם התפקיד כפי שיופיע לחותם", "Role name as the signer will see it")}</span>
+              <input className="inp mt-0.5 h-8" value={s.label} maxLength={40} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
+            </label>
           </li>
         ))}
       </ol>
       {missing.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
-          {missing.map((r) => <button key={r} type="button" className="chip" onClick={() => onChange([...value, { role: r, label: ROLE[r][0] }])}>+ {locale === "en" ? ROLE[r][1] : ROLE[r][0]}</button>)}
+          {missing.map((r) => <button key={r} type="button" className="chip" onClick={() => onChange([...value, { role: r, label: locale === "en" ? ROLE[r][1] : ROLE[r][0] }])}>+ {locale === "en" ? ROLE[r][1] : ROLE[r][0]}</button>)}
         </div>
       )}
       {error ? <div className="err">{error}</div> : <div className="hint">{L("כל חותם מקבל קישור רק כשהקודם לו חתם", "Each signer gets a link only after the previous one signed")}</div>}
@@ -53,9 +70,17 @@ export function TemplateForm({ action, initial, isNew, hasBasePdf, onDone }: {
   initial?: { id: string; name: string; nameEn: string; note: string; months: number; autoRenew: boolean; body: string; signers: Signer[] };
   isNew?: boolean; hasBasePdf?: boolean; onDone?: () => void;
 }) {
-  const { L } = useI18n();
-  const [mode, setMode] = useState<"body" | "pdf">(hasBasePdf ? "pdf" : "body");
-  const [signers, setSigners] = useState<Signer[]>(initial?.signers ?? [{ role: "supplier", label: "ספק" }, { role: "company", label: "מנהל ספקים" }]);
+  const { L, locale } = useI18n();
+  // a new template starts from an existing PDF (the common case); an edited one keeps its kind
+  const [mode, setMode] = useState<"body" | "pdf">(isNew || hasBasePdf ? "pdf" : "body");
+  const [signers, setSigners] = useState<Signer[]>(initial?.signers ?? defaultSigners(locale));
+  const body = useRef<HTMLTextAreaElement>(null);
+  const insertVar = (key: string) => {
+    const t = body.current;
+    if (!t) return;
+    t.focus();
+    t.setRangeText(`{{${key}}}`, t.selectionStart, t.selectionEnd, "end");
+  };
   return (
     <ActionForm action={action} onDone={onDone}>
       {(s) => (
@@ -72,8 +97,8 @@ export function TemplateForm({ action, initial, isNew, hasBasePdf, onDone }: {
           <SignersEditor value={signers} onChange={setSigners} error={s.fieldErrors?.signers} />
           {isNew && (
             <div className="seg">
-              <button type="button" aria-pressed={mode === "body"} onClick={() => setMode("body")}>{L("כתיבת נוסח", "Write the text")}</button>
               <button type="button" aria-pressed={mode === "pdf"} onClick={() => setMode("pdf")}>{L("העלאת PDF קיים", "Upload an existing PDF")}</button>
+              <button type="button" aria-pressed={mode === "body"} onClick={() => setMode("body")}>{L("כתיבת נוסח", "Write the text")}</button>
             </div>
           )}
           {mode === "pdf" ? (
@@ -82,11 +107,17 @@ export function TemplateForm({ action, initial, isNew, hasBasePdf, onDone }: {
               {s.fieldErrors?.file && <div className="err">{s.fieldErrors.file}</div>}
             </div>
           ) : (
-            <label className="block">
-              <span className="lbl">{L("נוסח ההסכם", "Agreement text")}</span>
-              <textarea name="body" className="txt font-[inherit]" rows={14} defaultValue={initial?.body ?? SAMPLE_BODY} />
-              {s.fieldErrors?.body ? <div className="err">{s.fieldErrors.body}</div> : <div className="hint">{L("השורה הראשונה היא הכותרת. משתנים:", "The first line is the title. Placeholders:")} <span className="ltr">{"{{org}} {{supplier}} {{legalId}} {{terms}} {{from}} {{to}} {{value}}"}</span></div>}
-            </label>
+            <div>
+              <label htmlFor="tpl-body" className="lbl">{L("נוסח ההסכם", "Agreement text")}</label>
+              <textarea id="tpl-body" ref={body} name="body" className="txt font-[inherit]" rows={14} defaultValue={initial?.body ?? SAMPLE_BODY} />
+              {s.fieldErrors?.body && <div className="err">{s.fieldErrors.body}</div>}
+              <div className="mt-2" data-testid="body-vars">
+                <div className="hint mb-1.5">{L("השורה הראשונה היא הכותרת. לחיצה על שדה מוסיפה אותו במקום הסמן — הוא יתמלא אוטומטית בכל חוזה:", "The first line is the title. Click a field to insert it at the cursor — it is filled in automatically on every contract:")}</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {VARS.map((v) => <button key={v.key} type="button" className="chip" onClick={() => insertVar(v.key)} title={`{{${v.key}}}`}>+ {locale === "en" ? v.en : v.he}</button>)}
+                </div>
+              </div>
+            </div>
           )}
           <div className="flex justify-end gap-2 border-t border-line pt-4">
             {onDone && <button type="button" className="btn btn-ghost" onClick={onDone}>{L("ביטול", "Cancel")}</button>}
@@ -97,3 +128,5 @@ export function TemplateForm({ action, initial, isNew, hasBasePdf, onDone }: {
     </ActionForm>
   );
 }
+
+const defaultSigners = (locale: "he" | "en"): Signer[] => [{ role: "supplier", label: locale === "en" ? "Supplier" : "ספק" }, { role: "company", label: locale === "en" ? "Vendor manager" : "מנהל ספקים" }];

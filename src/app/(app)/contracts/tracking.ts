@@ -45,6 +45,15 @@ export const STAGES: { key: Stage; he: string; en: string; hintHe: string; hintE
   { key: "closed", he: "נדחה / בוטל / פג", en: "Declined / cancelled / expired", hintHe: "דורש שליחה מחדש או חידוש", hintEn: "Needs resend or renewal", tone: "neutral" },
 ];
 
+/** The board's four columns: where the ball is. Each groups one or more stages (a card keeps its exact stage). */
+export type Column = "not_sent" | "supplier" | "company" | "done";
+export const COLUMNS: { key: Column; stages: Stage[]; he: string; en: string; hintHe: string; hintEn: string; tone: "ok" | "bad" | "warn" | "info" | "neutral" }[] = [
+  { key: "not_sent", stages: ["not_sent"], he: "לא נשלח", en: "Not sent", hintHe: "טיוטה, אין אימייל או שליחה שנכשלה", hintEn: "Draft, no email or failed send", tone: "bad" },
+  { key: "supplier", stages: ["sent", "viewed"], he: "אצל הספק", en: "With the supplier", hintHe: "נשלח לספק · ממתין לחתימתו", hintEn: "Sent to the supplier · awaiting their signature", tone: "warn" },
+  { key: "company", stages: ["company"], he: "אצלנו", en: "With us", hintHe: "הספק חתם · תור החברה / היועץ", hintEn: "Supplier signed · our turn", tone: "info" },
+  { key: "done", stages: ["signed", "closed"], he: "הושלם / נכשל", en: "Completed / failed", hintHe: "נחתם במלואו, או נדחה / בוטל / פג", hintEn: "Fully signed, or declined / cancelled / expired", tone: "ok" },
+];
+
 export function stageOf(c: TContract): Stage {
   if (c.status === "declined" || c.status === "expired") return "closed";
   if (c.status === "active" || c.status === "renew") return "signed";

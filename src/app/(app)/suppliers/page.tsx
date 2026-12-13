@@ -34,6 +34,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
     db.supplier.count({ where: { organizationId: O, status: "review" } }),
     db.savedView.findMany({ where: { organizationId: O, userId: ctx.user.id, screen: "suppliers" }, orderBy: { createdAt: "asc" } }),
   ]);
+  const onlyReview = pendingReview === 1 ? await db.supplier.findFirst({ where: { organizationId: O, status: "review" }, select: { id: true, name: true } }) : null;
   const counts = Object.fromEntries(VIEWS.map((v) => [v.key, byStatus.filter((s) => !v.statuses || v.statuses.includes(s.status)).reduce((a, b) => a + b._count, 0)]));
   const paid = new Map(paidAgg.map((a) => [a.supplierId, { sum: a._sum.total ?? 0, last: a._max.paidAt }]));
   const statusOrder = Object.keys(SUPPLIER_STATUS);
@@ -80,7 +81,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
   const active = [
     p.view !== "all" && (locale === "en" ? VIEWS.find((v) => v.key === p.view)!.en : VIEWS.find((v) => v.key === p.view)!.he),
     p.cat && `${L("קטגוריה", "Category")}: ${catLabel(p.cat, locale)}`,
-    p.owner && `Owner: ${p.owner === "none" ? L("ללא", "none") : uname.get(p.owner) ?? "—"}`,
+    p.owner && `${L("אחראי", "Owner")}: ${p.owner === "none" ? L("ללא", "none") : uname.get(p.owner) ?? "—"}`,
     p.q && `${L("חיפוש", "Search")}: “${p.q}”`,
   ].filter(Boolean) as string[];
   const exportHref = `/api/suppliers/export?${new URLSearchParams(Object.entries({ view: p.view, cat: p.cat, q: p.q, owner: p.owner }).filter(([, v]) => v))}`;
@@ -89,8 +90,8 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker={L("ספקים", "Suppliers")}
-        title={L("ניהול ספקים", "Supplier management")}
+        kicker={L("עם מי עובדים", "Who we work with")}
+        title={L("ספקים", "Suppliers")}
         subtitle={`${num(total)} ${L("ספקים", "suppliers")} · ${num(counts.active)} ${L("פעילים", "active")} · ${num(counts.onboarding + counts.review + counts.signature)} ${L("בתהליך קליטה", "onboarding")} · ${num(counts.hold)} ${L("מושהים", "on hold")}`}
         actions={edit ? (
           <>
@@ -102,8 +103,11 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
       />
 
       {pendingReview > 0 && (
-        <Notice tone="warn" title={L(`${pendingReview} ספקים השלימו את שאלון הקליטה וממתינים לאישורך`, `${pendingReview} suppliers completed onboarding and await your review`)}
-          action={<ButtonLink href={qs({ view: "review" })} size="sm">{L("הצגה ובדיקה", "Show & review")}</ButtonLink>}>
+        <Notice tone="warn"
+          title={onlyReview
+            ? L(`${onlyReview.name} השלים את שאלון הקליטה וממתין לאישורך`, `${onlyReview.name} completed onboarding and awaits your review`)
+            : L(`${pendingReview} ספקים השלימו את שאלון הקליטה וממתינים לאישורך`, `${pendingReview} suppliers completed onboarding and await your review`)}
+          action={<ButtonLink href={onlyReview ? `/suppliers/${onlyReview.id}` : qs({ view: "review" })} size="sm">{onlyReview ? L("מעבר לבדיקה", "Review now") : L("הצגה ובדיקה", "Show & review")}</ButtonLink>}>
           {L("ספק לא מקבל גישה ולא יכול להגיש דרישות תשלום לפני אישור.", "A supplier gets no access and cannot submit payment requests before approval.")}
         </Notice>
       )}
@@ -136,7 +140,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
           <span className="lbl">{L("אחראי", "Owner")}</span>
           <select name="owner" defaultValue={p.owner} className="sel">
             <option value="">{L("כולם", "Everyone")}</option>
-            <option value="none">{L("ללא Owner", "No owner")}</option>
+            <option value="none">{L("ללא אחראי", "No owner")}</option>
             {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
         </label>

@@ -79,7 +79,7 @@ export function RulesForm({ rules, canEdit }: { rules: { lead: number; notifySup
   const [lead, setLead] = useState(rules.lead);
   const toggles = [
     { key: "notifySupplier", label: L("התראה לספק במייל עם קישור להעלאה", "Email the supplier an upload link"), note: L("נשלח פעם ב־24 שעות לכל היותר לכל מסמך", "At most once per 24h per document"), on: rules.notifySupplier },
-    { key: "notifyOwner", label: L("עדכון גם ל־Owner הפנימי", "Also notify the internal owner"), note: L("מנהל הספק מקבל סיכום לפני שהמסמך פג", "The supplier's owner gets a summary before expiry"), on: rules.notifyOwner },
+    { key: "notifyOwner", label: L("עדכון גם לאחראי הפנימי", "Also notify the internal owner"), note: L("מנהל הספק מקבל סיכום לפני שהמסמך פג", "The supplier's owner gets a summary before expiry"), on: rules.notifyOwner },
     { key: "activeOnly", label: L("רק ספקים פעילים", "Active suppliers only"), note: L("ספק מושהה / לא פעיל — מסומן אך לא מקבל התראה", "On-hold / inactive suppliers are flagged but not emailed"), on: rules.activeOnly },
   ];
   return (

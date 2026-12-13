@@ -12,14 +12,15 @@ import {
   catLabel, deptLabel, label, pair,
 } from "@/lib/status";
 import { auditLabel } from "@/lib/auditLabels";
-import { supplierHealth, HEALTH_META, findDuplicates, docState, validityText, mask } from "../_lib/server";
+import { supplierHealth, HEALTH_META, findDuplicates, docState, validityText, mask, requiredDocTypes, isCertType } from "../_lib/server";
+import { requiredTypesByEntity } from "@/lib/docscan";
 import { parseSteps, answerText, fieldLabel, stepTitle, SPECIAL_STEPS, israeliIdValid } from "../_lib/form";
 import type { OnbSignature } from "../_lib/contract";
 import { resendInvitationAction } from "../actions";
 import { toggleRequiredAction, toggleBudgetAction, budgetModeAction, recurringOpAction, deleteContactAction, portalAccessAction, remindDocRequestAction } from "./actions";
-import { CopyButton, StatusButtons, ReviewButtons, EditSupplier, ContactModal, BankChange, UploadDoc, ReviewDoc, RequestDoc, OpenBudget, SendContract, RecurringModal, NoteForm } from "./ProfileClient";
+import { CopyButton, StatusMenu, ReviewButtons, EditSupplier, ContactModal, BankChange, UploadDoc, ReviewDoc, RequestDoc, OpenBudget, RecurringModal, NoteForm } from "./ProfileClient";
 
-const TABS = ["overview", "payments", "receipts", "budgets", "contracts", "documents", "recurring", "activity", "notes"] as const;
+const TABS = ["overview", "payments", "receipts", "budgets", "contracts", "documents", "recurring", "activity"] as const;
 const RECEIPT: Record<string, { he: string; en: string; tone: "ok" | "warn" | "bad" | "info" | "neutral"; shape: "solid" | "hollow" | "cross" | "half" }> = {
   missing: { he: "חסר מסמך", en: "Missing", tone: "warn", shape: "hollow" },
   received: { he: "התקבל", en: "Received", tone: "ok", shape: "solid" },
@@ -32,7 +33,8 @@ export default async function SupplierProfile({ params, searchParams }: { params
   if (!canView(ctx, "suppliers")) return <Denied screen={L("ספקים", "Suppliers")} locale={locale} />;
   const { id } = await params;
   const sp = await searchParams;
-  const tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? sp.tab! : "overview";
+  // "notes" was merged into "activity" (old links keep working)
+  const tab = sp.tab === "notes" ? "activity" : (TABS as readonly string[]).includes(sp.tab ?? "") ? sp.tab! : "overview";
   const O = ctx.org.id;
   const s = await db.supplier.findFirst({
     where: { id, organizationId: O },
@@ -45,12 +47,12 @@ export default async function SupplierProfile({ params, searchParams }: { params
   });
   if (!s) notFound();
   const edit = canEdit(ctx, "suppliers");
-  const [requests, users, messages, clients, templates] = await Promise.all([
+  const [requests, users, messages, clients, byEntity] = await Promise.all([
     db.paymentRequest.findMany({ where: { supplierId: s.id, organizationId: O }, include: { payments: true }, orderBy: { createdAt: "desc" } }),
     db.user.findMany({ where: { organizationId: O }, select: { id: true, name: true, status: true }, orderBy: { name: "asc" } }),
     db.message.findMany({ where: { organizationId: O, entityType: "supplier", entityId: s.id }, orderBy: { createdAt: "desc" } }),
     db.client.findMany({ where: { organizationId: O, status: { not: "inactive" } }, select: { id: true, name: true, number: true }, orderBy: { name: "asc" } }),
-    db.contractTemplate.findMany({ where: { organizationId: O }, orderBy: { code: "asc" } }),
+    requiredTypesByEntity(O),
   ]);
   const ids = [s.id, ...requests.map((r) => r.id), ...s.bankAccounts.map((b) => b.id), ...s.contracts.map((c) => c.id), ...s.documents.map((d) => d.id), ...s.budgets.map((b) => b.id), ...s.recurring.map((r) => r.id)];
   const activity = await db.auditEvent.findMany({ where: { organizationId: O, entityId: { in: ids } }, orderBy: { createdAt: "desc" }, take: 120 });
@@ -84,7 +86,10 @@ export default async function SupplierProfile({ params, searchParams }: { params
   const supDocTypeOpts = docTypeOpts.filter((o) => !["invoice", "proof", "receipt", "tax_invoice", "tax_invoice_receipt"].includes(o.value));
   const recDocTypeOpts = docTypeOpts.filter((o) => ["tax_invoice_receipt", "receipt", "tax_invoice", "invoice", "books", "withholding", "insurance", "other"].includes(o.value));
   const requiredFromInv = inv ? j<string[]>(inv.requiredDocs, []) : [];
-  const missingTypes = requiredFromInv.filter((t) => !s.documents.some((d) => d.type === t && d.status !== "rejected"));
+  // same source as the documents screen: the invitation's list, else what the entity type's onboarding form requires
+  const missingTypes = requiredDocTypes(s.entityType, inv ? requiredFromInv : null, byEntity).filter((t) => !s.documents.some((d) => d.type === t && d.status !== "rejected"));
+  const certDocs = s.documents.filter((d) => isCertType(d.type));
+  const pendingReq = (t: string) => s.docRequests.find((r) => r.type === t && r.status === "pending");
   const paidPayments = requests.flatMap((r) => r.payments.filter((p) => p.status === "paid").map((p) => ({ ...p, req: r }))).sort((a, b) => (b.paidAt?.getTime() ?? 0) - (a.paidAt?.getTime() ?? 0));
   const receiptsMissing = paidPayments.filter((p) => p.receiptStatus === "missing").length;
 
@@ -92,6 +97,7 @@ export default async function SupplierProfile({ params, searchParams }: { params
   const statusOpts = edit && s.status !== "review"
     ? (SUPPLIER_TRANSITIONS[s.status] ?? []).filter((t) => ["active", "hold", "blocked", "inactive", "archived"].includes(t)).map((to) => ({
       to,
+      confirm: ({ active: L("הספק יחזור לפעילות: הפורטל ייפתח וניתן יהיה לאשר ולשלם את הדרישות שלו.", "The supplier becomes active: the portal opens and its requests can be approved and paid.") } as Record<string, string>)[to] ?? "",
       label: ({ active: s.status === "signature" ? L("הפעלה ידנית", "Activate manually") : L("הפעלה", "Activate"), hold: L("השהיית ספק", "Put on hold"), blocked: L("חסימה", "Block"), inactive: L("העברה ללא פעיל", "Inactivate"), archived: L("העברה לארכיון", "Archive") } as Record<string, string>)[to],
       variant: (to === "blocked" || to === "archived" ? "danger" : to === "active" ? "ok" : "secondary") as "danger" | "ok" | "secondary",
       reason: to !== "active",
@@ -103,7 +109,7 @@ export default async function SupplierProfile({ params, searchParams }: { params
   const onboardingOpen = inv && ["invited", "onboarding", "missing", "expired"].includes(s.status) && !["approved", "cancelled"].includes(inv.status);
 
   // ───── review panel ─────
-  let review: null | { checks: { label: string; val: string; tone: "ok" | "warn" | "bad" }[]; rows: { step: string; items: [string, string][] }[]; sig: OnbSignature | null } = null;
+  let review: null | { checks: { label: string; val: string; tone: "ok" | "warn" | "bad" }[]; rows: { step: string; items: [string, string][] }[]; sig: OnbSignature | null; gaps: string[] } = null;
   if (s.status === "review") {
     const answers = inv ? j<Record<string, unknown>>(inv.answers, {}) : {};
     const steps = parseSteps(inv?.formSnapshot);
@@ -113,21 +119,38 @@ export default async function SupplierProfile({ params, searchParams }: { params
     const dups = await findDuplicates(O, { legalId: s.legalId, email: s.email, accountNumber: pend?.accountNumber, branch: pend?.branch, iban: pend?.iban }, s.id);
     const norm = (x: string) => x.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
     const holderOk = pend ? norm(pend.holderName) === norm(s.name) || norm(pend.holderName) === norm(s.contactName ?? "") : false;
-    const docsOk = requiredFromInv.length - missingTypes.length;
+    const reviewMissing = requiredFromInv.filter((t) => !s.documents.some((d) => d.type === t && d.status !== "rejected"));
+    const docsOk = requiredFromInv.length - reviewMissing.length;
     const idOk = !!s.legalId && (s.entityType === "foreign" || israeliIdValid(s.legalId));
     const sig = (answers._sig as OnbSignature | undefined) ?? null;
     review = {
       checks: [
         { label: L("פרטי עסק", "Business details"), val: idOk ? L("הושלם · ח.פ תקין", "Complete · ID valid") : L("ח.פ חסר או לא תקין", "ID missing or invalid"), tone: idOk ? "ok" : "bad" },
-        { label: L("פרטי בנק", "Bank details"), val: !pend ? L("חסר", "Missing") : holderOk ? L("ייווצר כממתין לאימות Finance", "Will be pending finance verification") : L("שם בעל החשבון שונה משם הספק", "Holder name differs from supplier name"), tone: !pend ? "bad" : holderOk ? "warn" : "bad" },
-        { label: L("מסמכים", "Documents"), val: `${docsOk}/${requiredFromInv.length}`, tone: missingTypes.length ? "warn" : "ok" },
+        { label: L("פרטי בנק", "Bank details"), val: !pend ? L("חסר", "Missing") : holderOk ? L("ייווצר כממתין לאימות צוות הכספים", "Will be pending finance-team verification") : L("שם בעל החשבון שונה משם הספק", "Holder name differs from supplier name"), tone: !pend ? "bad" : holderOk ? "warn" : "bad" },
+        { label: L("מסמכים", "Documents"), val: `${docsOk}/${requiredFromInv.length}`, tone: reviewMissing.length ? "warn" : "ok" },
         { label: L("כפילות", "Duplicates"), val: dups.length ? dups.map((d) => d.number).join(", ") : L("לא נמצאה", "None found"), tone: dups.length ? "bad" : "ok" },
         ...(inv?.contractTemplateId ? [{ label: L("הסכם", "Agreement"), val: sig ? (sig.applied ? L(`נחתם ע״י ${sig.name}`, `Signed by ${sig.name}`) : L(`נחתם ע״י ${sig.name} · ממתין ליצירת חוזה`, `Signed by ${sig.name} · contract pending creation`)) : inv.signedAt ? L(`נחתם ${date(inv.signedAt)}`, `Signed ${date(inv.signedAt)}`) : L("לא נחתם", "Not signed"), tone: (sig || inv.signedAt ? "ok" : "warn") as "ok" | "warn" }] : []),
       ],
       rows: steps.filter((st) => !SPECIAL_STEPS.includes(st.key) && st.fields?.length).map((st) => ({ step: stepTitle(st, locale), items: (st.fields ?? []).filter((f) => a[f.key] !== undefined && a[f.key] !== "").map((f) => [fieldLabel(f, locale), f.key === "accountNumber" || f.key === "iban" ? (seesBank ? a[f.key] : mask(a[f.key])) : answerText(f, a[f.key], locale)] as [string, string]) })),
       sig,
+      // what approving now would skip — listed in the approval dialog
+      gaps: [
+        ...reviewMissing.map((t) => L(`חסר מסמך חובה: ${pair(DOC_TYPES, t, "he")}`, `Missing required document: ${pair(DOC_TYPES, t, "en")}`)),
+        ...(!pend ? [L("לא הוזנו פרטי בנק — לא ניתן יהיה לשלם לספק", "No bank details — the supplier can't be paid")] : []),
+        ...(inv?.contractTemplateId && !sig && !inv.signedAt ? [L("ההסכם לא נחתם על ידי הספק", "The agreement was not signed by the supplier")] : []),
+      ],
     };
   }
+
+  // the agreement waiting for a signature: say exactly whose turn it is (never a stored, stale note)
+  const pendingContract = s.contracts.find((c) => ["pending_supplier", "pending_company"].includes(c.status));
+  const curSig = pendingContract ? [...pendingContract.signatures].sort((a, b) => a.order - b.order).find((x) => x.status !== "signed") ?? null : null;
+  const myTurn = !!curSig && curSig.signerRole !== "supplier" && can(ctx, "sign") && canView(ctx, "contracts") && (curSig.userId === ctx.user.id || (ctx.realRole === "admin" && ctx.role === "admin"));
+  const agreementNote = !curSig ? null : curSig.signerRole === "supplier"
+    ? L(`ממתין לחתימת הספק · ${curSig.name}`, `Waiting for the supplier's signature · ${curSig.name}`)
+    : curSig.userId === ctx.user.id ? L("ממתין לחתימתך", "Waiting for your signature")
+    : L(`ממתין לחתימת החברה · ${curSig.name}`, `Waiting for the company's signature · ${curSig.name}`);
+  const AUTO_NOTES = ["אושר · ממתין לחתימת החברה על ההסכם", "Approved · awaiting company signature on the agreement"];
 
   // budgets
   const orgBudgetOn = ctx.org.budgetControl;
@@ -141,10 +164,9 @@ export default async function SupplierProfile({ params, searchParams }: { params
     { key: "receipts", label: L("קבלות", "Receipts"), count: paidPayments.length },
     { key: "budgets", label: L("תקציבים", "Budgets"), count: s.budgets.length },
     { key: "contracts", label: L("חוזים", "Contracts"), count: s.contracts.length },
-    { key: "documents", label: L("מסמכים", "Documents"), count: s.documents.length },
+    { key: "documents", label: L("מסמכים", "Documents"), count: certDocs.length + missingTypes.length },
     { key: "recurring", label: L("התחייבויות חוזרות", "Recurring"), count: s.recurring.length },
-    { key: "activity", label: L("פעילות", "Activity") },
-    { key: "notes", label: L("הערות", "Notes"), count: messages.length },
+    { key: "activity", label: L("פעילות והערות", "Activity & notes"), count: messages.length },
   ];
 
   return (
@@ -161,23 +183,31 @@ export default async function SupplierProfile({ params, searchParams }: { params
         }
         subtitle={
           <span className="flex flex-wrap gap-x-1.5">
-            <span className="ltr">{s.number}</span>·<span className="ltr">{s.legalId || "—"}</span>·<span>{pair(ENTITY_TYPES, s.entityType, locale)}</span>·<span>{catLabel(s.category, locale)}</span>·<span>Owner {owner ?? "—"}</span>·
+            <span className="ltr">{s.number}</span>·<span className="ltr">{s.legalId || "—"}</span>·<span>{pair(ENTITY_TYPES, s.entityType, locale)}</span>·<span>{catLabel(s.category, locale)}</span>·<span>{L("אחראי", "Owner")}: {owner ?? "—"}</span>·
             <span>{s.since ? `${L("מאז", "since")} ${date(s.since)}` : inv ? `${L("הוזמן", "invited")} ${date(inv.createdAt)}` : `${L("נוצר", "created")} ${date(s.createdAt)}`}</span>
           </span>
         }
         actions={
           <>
-            {s.portalEnabled ? <CopyButton text={appUrl("/portal/login")} label={L("קישור לפורטל", "Portal link")} /> : edit && ["active", "hold", "signature"].includes(s.status) && s.email ? <ActionButton action={portalAccessAction} fields={{ id: s.id }} size="sm">{L("שליחת גישה לפורטל", "Send portal access")}</ActionButton> : null}
+            <StatusMenu id={s.id} options={statusOpts} />
             {onboardingOpen && <CopyButton text={appUrl(`/onboard/${inv!.token}`)} label={L("קישור לשאלון", "Onboarding link")} />}
             {onboardingOpen && can(ctx, "invite") && edit && <ActionButton action={resendInvitationAction} fields={{ id: inv!.id }} size="sm">{L("שליחת ההזמנה שוב", "Resend invitation")}</ActionButton>}
-            <StatusButtons id={s.id} options={statusOpts} />
+            {s.portalEnabled ? <CopyButton text={appUrl("/portal/login")} label={L("קישור לפורטל", "Portal link")} /> : edit && ["active", "hold", "signature"].includes(s.status) && s.email ? <ActionButton action={portalAccessAction} fields={{ id: s.id }} size="sm">{L("שליחת גישה לפורטל", "Send portal access")}</ActionButton> : null}
             {canRequest ? <ButtonLink href={`/payments/new?supplier=${s.id}`} size="sm" variant="primary">{L("דרישת תשלום בשם הספק", "Payment request on behalf")}</ButtonLink>
-              : mayRequest && <span className="inline-flex items-center gap-1.5"><button className="btn btn-sm" disabled>{L("דרישת תשלום", "Payment request")}</button><span className="text-[12px] text-ink-3">{L("רק לספק פעיל", "Active suppliers only")}</span></span>}
+              : mayRequest && <span className="inline-flex items-center gap-1.5"><button className="btn btn-sm btn-primary" disabled>{L("דרישת תשלום בשם הספק", "Payment request on behalf")}</button><span className="text-[12px] text-ink-3">{L("רק לספק פעיל", "Active suppliers only")}</span></span>}
           </>
         }
       />
 
-      {s.statusNote && !["active"].includes(s.status) && <Notice tone={["blocked", "archived"].includes(s.status) ? "bad" : "info"} title={label(SUPPLIER_STATUS, s.status, locale)}>{s.statusNote}</Notice>}
+      {pendingContract && agreementNote && (
+        <Notice tone={myTurn ? "warn" : "info"} title={agreementNote}
+          action={myTurn ? <ButtonLink href={`/contracts/${pendingContract.id}/sign`} size="sm" variant="primary">{L("מילוי וחתימה בשם החברה", "Fill in & sign for the company")}</ButtonLink>
+            : canView(ctx, "contracts") ? <ButtonLink href={`/contracts/${pendingContract.id}`} size="sm">{L("פתיחת החוזה", "Open the contract")}</ButtonLink> : undefined}>
+          <span>{pendingContract.title} · <span className="ltr">{pendingContract.number}</span>{pendingContract.sentAt && <> · {L("נשלח", "sent")} {ago(pendingContract.sentAt, locale)}</>}</span>
+          {s.status === "signature" && <div className="mt-0.5 opacity-90">{L("הספק אושר; הוא יהפוך לפעיל כשכל הצדדים יחתמו.", "The supplier is approved; it becomes active once every party has signed.")}</div>}
+        </Notice>
+      )}
+      {s.statusNote && !["active"].includes(s.status) && !(pendingContract && AUTO_NOTES.includes(s.statusNote)) && <Notice tone={["blocked", "archived"].includes(s.status) ? "bad" : "info"} title={label(SUPPLIER_STATUS, s.status, locale)}>{s.statusNote}</Notice>}
 
       {review && (
         <Card title={L("הספק השלים את שאלון הקליטה וממתין לאישורך", "The supplier completed onboarding and awaits your review")} subtitle={L("עד לאישור אין לספק גישה לפורטל והוא לא יכול להגיש דרישות תשלום.", "Until approved the supplier has no portal access and cannot submit payment requests.")}>
@@ -210,7 +240,7 @@ export default async function SupplierProfile({ params, searchParams }: { params
                 <div>
                   <div className="mb-1.5 text-[12.5px] text-ink-3">{L("חתימת הספק על ההסכם", "Supplier signature on the agreement")}</div>
                   <div className="rounded-lg border border-line bg-white p-2"><img src={review.sig.image} alt="signature" className="mx-auto h-16" /></div>
-                  <div className="mt-1 text-[12px] text-ink-3">{review.sig.name} · {dateTime(review.sig.at)} · IP <span className="ltr">{review.sig.ip}</span></div>
+                  <div className="mt-1 text-[12px] text-ink-3">{review.sig.name} · {dateTime(review.sig.at)} · {L("כתובת רשת", "IP")} <span className="ltr">{review.sig.ip}</span></div>
                 </div>
               )}
             </div>
@@ -225,30 +255,30 @@ export default async function SupplierProfile({ params, searchParams }: { params
             </div>
           </div>
           <div className="mt-4 border-t border-line pt-4">
-            {["admin", "vendor"].includes(ctx.role) ? <ReviewButtons id={s.id} /> : <div className="text-[13px] text-ink-3">{L("אישור ספקים זמין למנהל מערכת ולמנהל ספקים.", "Supplier approval is available to admins and vendor managers.")}</div>}
+            {["admin", "vendor"].includes(ctx.role) ? <ReviewButtons id={s.id} gaps={review.gaps} supplierName={s.name} /> : <div className="text-[13px] text-ink-3">{L("אישור ספקים זמין למנהל מערכת ולמנהל ספקים.", "Supplier approval is available to admins and vendor managers.")}</div>}
           </div>
         </Card>
       )}
 
       {health.level !== "ok" && s.status !== "review" && (
         <Notice tone={health.level === "blocked" ? "bad" : "warn"} title={healthNote} action={canView(ctx, "exceptions") && s.exceptions.length ? <ButtonLink href="/exceptions" size="sm">{L("מרכז חריגות", "Exception center")}</ButtonLink> : undefined}>
-          {health.level === "blocked" ? L("תשלומים לספק חסומים עד לטיפול.", "Payments to this supplier are blocked until resolved.") : L("נדרש מעקב — עדיין ניתן לשלם.", "Needs attention — payments still possible.")}
+          {!activeBank ? L("לא ניתן לשלם עד שיוזנו ויאומתו פרטי בנק.", "Payments are not possible until bank details are entered and verified.")
+            : health.level === "blocked" ? L("תשלומים לספק חסומים עד לטיפול.", "Payments to this supplier are blocked until resolved.")
+            : L("נדרש מעקב — התשלומים אינם חסומים כרגע.", "Needs attention — payments are not blocked yet.")}
         </Notice>
       )}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Kpi label={L("סה״כ שולם", "Total paid")} value={money(totalPaid, cur)} />
-        <Kpi label={L("שולם השנה", "Paid this year")} value={money(ytd, cur)} />
-        <Kpi label={L("ממוצע חודשי", "Monthly average")} value={money(last12 / monthsActive, cur)} sub={L("12 חודשים אחרונים", "Last 12 months")} />
-        <Kpi label={L("חשבוניות", "Invoices")} value={num(invoices)} />
-        <Kpi label={L("זמן אישור ממוצע", "Avg. approval time")} value={avgAppr == null ? "—" : `${avgAppr.toFixed(1)} ${L("ימים", "days")}`} />
-        <Kpi label={L("תשלום אחרון", "Last payment")} value={lastPaid ? date(lastPaid) : "—"} sub={lastPaid ? ago(lastPaid, locale) : undefined} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Kpi label={L("שולם השנה", "Paid this year")} value={money(ytd, cur)} sub={`${L("סה״כ מאז ומעולם", "All time")} ${money(totalPaid, cur)}`} />
+        <Kpi label={L("ממוצע חודשי", "Monthly average")} value={money(last12 / monthsActive, cur)} sub={L(`12 חודשים אחרונים · ${invoices === 1 ? "חשבונית אחת" : `${num(invoices)} חשבוניות`}`, `Last 12 months · ${num(invoices)} ${invoices === 1 ? "invoice" : "invoices"}`)} />
+        <Kpi label={L("זמן אישור ממוצע", "Avg. approval time")} value={avgAppr == null ? "—" : avgAppr.toFixed(1) === "1.0" ? L("יום אחד", "1 day") : `${avgAppr.toFixed(1)} ${L("ימים", "days")}`} />
+        <Kpi label={L("תשלום אחרון", "Last payment")} value={lastPaid ? date(lastPaid) : "—"} sub={lastPaid ? (() => { const d = Math.max(0, Math.round((Date.now() - lastPaid.getTime()) / 86400000)); return d === 0 ? L("היום", "Today") : d === 1 ? L("אתמול", "Yesterday") : L(`לפני ${d} ימים`, `${d} days ago`); })() : L("עדיין לא שולם", "Not paid yet")} />
       </div>
 
       <Tabs tabs={tabs} current={tab} base={`/suppliers/${s.id}`} />
 
       {tab === "overview" && (
-        <div className="grid gap-4 xl:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-2">
           <div className="space-y-4">
             <Card title={L("פרטי ספק", "Supplier details")} actions={edit ? <EditSupplier s={{
               id: s.id, name: s.name, legalId: s.legalId ?? "", entityType: s.entityType ?? "company", category: s.category ?? "", department: s.department ?? "", ownerId: s.ownerId ?? "",
@@ -289,8 +319,8 @@ export default async function SupplierProfile({ params, searchParams }: { params
             </Card>
           </div>
           <div className="space-y-4">
-            <Card title={L("פרטי בנק", "Bank details")} actions={can(ctx, "editBank") && s.status !== "archived" ? <BankChange id={s.id} foreign={s.entityType === "foreign"} needPassword={!recentlyAuthed(ctx)} holder={s.name} /> : <span className="inline-flex items-center gap-1.5"><button className="btn btn-sm" disabled>{L("שינוי חשבון בנק", "Change bank account")}</button><span className="text-[12px] text-ink-3">{L("Finance בלבד", "Finance only")}</span></span>}>
-              {!activeBank && !pendingBanks.length ? <div className="text-[13.5px] text-ink-3">{L("לא הוזנו פרטי בנק. תשלום לספק לא אפשרי עד הזנה ואימות.", "No bank details. Payment is not possible until entered and verified.")}</div> : (
+            <Card title={L("פרטי בנק", "Bank details")} actions={can(ctx, "editBank") && s.status !== "archived" ? <BankChange id={s.id} foreign={s.entityType === "foreign"} needPassword={!recentlyAuthed(ctx)} holder={s.name} /> : <span className="inline-flex items-center gap-1.5"><button className="btn btn-sm" disabled>{L("שינוי חשבון בנק", "Change bank account")}</button><span className="text-[12px] text-ink-3">{L("צוות הכספים בלבד", "Finance team only")}</span></span>}>
+              {!activeBank && !pendingBanks.length ? <div className="text-[13.5px] text-ink-3">{L("לא הוזנו פרטי בנק. לא ניתן לשלם עד שיוזנו ויאומתו פרטי בנק.", "No bank details. Payments are not possible until bank details are entered and verified.")}</div> : (
                 <div className="space-y-4">
                   {activeBank && (
                     <div>
@@ -301,7 +331,7 @@ export default async function SupplierProfile({ params, searchParams }: { params
                         [L("בעל החשבון", "Holder"), activeBank.holderName],
                         [L("אומת", "Verified"), activeBank.verifiedAt ? `${date(activeBank.verifiedAt)} · ${activeBank.verifiedByName ?? ""}` : "—"],
                       ]} />
-                      {!seesBank && <p className="hint mt-2">{L("ארבע ספרות אחרונות בלבד. החשבון המלא גלוי ל־Finance בלבד.", "Last four digits only. The full account is visible to Finance only.")}</p>}
+                      {!seesBank && <p className="hint mt-2">{L("ארבע ספרות אחרונות בלבד. החשבון המלא גלוי לצוות הכספים בלבד.", "Last four digits only. The full account is visible to the finance team only.")}</p>}
                     </div>
                   )}
                   {pendingBanks.map((b) => (
@@ -315,9 +345,9 @@ export default async function SupplierProfile({ params, searchParams }: { params
               )}
             </Card>
             <Card title={L("מסמכים ותקפות", "Documents & validity")} actions={<ButtonLink href={`/suppliers/${s.id}?tab=documents`} size="sm" variant="ghost">{L("כל המסמכים", "All documents")}</ButtonLink>} pad={false}>
-              {s.documents.length === 0 && missingTypes.length === 0 ? <Empty title={L("אין מסמכים", "No documents")} /> : (
+              {certDocs.length === 0 && missingTypes.length === 0 ? <Empty title={L("אין מסמכים", "No documents")} /> : (
                 <ul className="divide-y divide-[var(--line)]">
-                  {s.documents.filter((d) => d.required || d.validUntil).slice(0, 8).map((d) => {
+                  {certDocs.filter((d) => d.required || d.validUntil).slice(0, 8).map((d) => {
                     const stt = docState(d);
                     return (
                       <li key={d.id} className="flex items-center gap-3 px-5 py-2.5">
@@ -383,10 +413,10 @@ export default async function SupplierProfile({ params, searchParams }: { params
               <ul className="divide-y divide-[var(--line)]">
                 {s.docRequests.map((r) => (
                   <li key={r.id} className="flex items-center gap-3 px-5 py-2.5">
-                    <div className="min-w-0 flex-1"><div className="text-[13.5px]">{pair(DOC_TYPES, r.type, locale)}{r.period && ` · ${monthLabel(r.period, locale)}`}</div><div className="text-[12px] text-ink-3">{L("נשלחה", "Sent")} {ago(r.createdAt, locale)} · {L("קישור ישיר להעלאה", "direct upload link")}{r.reminders ? ` · ${r.reminders} ${L("תזכורות", "reminders")}` : ""}</div></div>
+                    <div className="min-w-0 flex-1"><div className="text-[13.5px]">{pair(DOC_TYPES, r.type, locale)}{r.period && ` · ${monthLabel(r.period, locale)}`}</div><div className="text-[12px] text-ink-3">{L("נשלחה בקשה", "Request sent")} <span className="num">{date(r.createdAt)}</span> · {L("קישור ישיר להעלאה", "direct upload link")}{r.reminders ? ` · ${r.reminders === 1 ? L("תזכורת אחת", "1 reminder") : L(`${r.reminders} תזכורות`, `${r.reminders} reminders`)}` : ""}</div></div>
                     <Pill tone={r.status === "fulfilled" ? "ok" : r.status === "cancelled" ? "neutral" : "warn"} shape={r.status === "fulfilled" ? "solid" : "hollow"}>{r.status === "fulfilled" ? L("התקבל", "Received") : r.status === "cancelled" ? L("בוטל", "Cancelled") : L("ממתין", "Pending")}</Pill>
                     {r.status === "fulfilled" && r.documentId && <a className="btn btn-ghost btn-sm" href={`/api/files/${r.documentId}`} target="_blank" rel="noreferrer">{L("מסמך", "Document")}</a>}
-                    {r.status === "pending" && (edit || canEdit(ctx, "receipts")) && <ActionButton action={remindDocRequestAction} fields={{ reqId: r.id }} size="sm" variant="ghost">{L("תזכורת", "Remind")}</ActionButton>}
+                    {r.status === "pending" && (edit || canEdit(ctx, "receipts")) && <ActionButton action={remindDocRequestAction} fields={{ reqId: r.id }} size="sm" variant="ghost">{L("שליחה חוזרת", "Send again")}</ActionButton>}
                   </li>
                 ))}
               </ul>
@@ -446,8 +476,8 @@ export default async function SupplierProfile({ params, searchParams }: { params
       )}
 
       {tab === "contracts" && (
-        <Card title={L("חוזים", "Contracts")} actions={canEdit(ctx, "contracts") ? <SendContract id={s.id} templates={templates.map((t) => ({ value: t.id, label: `${locale === "en" ? t.nameEn || t.name : t.name} · ${t.code}` }))} /> : undefined} pad={false}>
-          {s.contracts.length === 0 ? <Empty title={L("אין חוזים", "No contracts")} body={L("שלחו הסכם מתבנית — הספק יחתום דיגיטלית לפי סדר החותמים.", "Send an agreement from a template — the supplier signs digitally in signer order.")} /> : (
+        <Card title={L("חוזים", "Contracts")} actions={canEdit(ctx, "contracts") && ["active", "signature", "review", "hold", "missing", "onboarding"].includes(s.status) ? <ButtonLink href={`/contracts?new=${s.id}`} size="sm" variant="primary">{L("שליחת הסכם", "Send contract")}</ButtonLink> : undefined} pad={false}>
+          {s.contracts.length === 0 ? <Empty title={L("אין חוזים", "No contracts")} body={L("העלו PDF או בחרו תבנית — הספק יחתום דיגיטלית לפי סדר החותמים.", "Upload a PDF or pick a template — the supplier signs digitally in signer order.")} /> : (
             <div className="scroll-x"><table className="tbl">
               <thead><tr><th>{L("מספר", "Number")}</th><th>{L("כותרת", "Title")}</th><th>{L("סטטוס", "Status")}</th><th>{L("תוקף", "Validity")}</th><th>{L("חתימות", "Signatures")}</th></tr></thead>
               <tbody>{s.contracts.map((c) => (
@@ -465,26 +495,37 @@ export default async function SupplierProfile({ params, searchParams }: { params
       )}
 
       {tab === "documents" && (
-        <Card title={L("מסמכים", "Documents")} subtitle={L("אישורי מס, ביטוח ובעלות חשבון · מסמך חובה שפג חוסם תשלום", "Tax, insurance and account certificates · an expired required document blocks payment")}
-          actions={<>{edit && <RequestDoc id={s.id} types={supDocTypeOpts} label={L("בקשה מהספק", "Request from supplier")} variant="ghost" />}{edit && <UploadDoc id={s.id} types={supDocTypeOpts} label={L("העלאת מסמך", "Upload document")} variant="primary" />}</>} pad={false}>
-          {s.documents.length === 0 && missingTypes.length === 0 ? <Empty title={L("אין מסמכים", "No documents")} /> : (
+        <Card title={L("מסמכים", "Documents")} subtitle={L("אישורי מס, ביטוח ובעלות חשבון · מסמך חובה שפג חוסם תשלום · חשבוניות וקבלות נמצאות בטאב ״קבלות״", "Tax, insurance and account certificates · an expired required document blocks payment · invoices and receipts are in the Receipts tab")}
+          actions={<>{edit && <RequestDoc id={s.id} types={supDocTypeOpts} defaultType={missingTypes[0] ?? ""} label={L("בקשה מהספק", "Request from supplier")} variant="ghost" />}{edit && <UploadDoc id={s.id} types={supDocTypeOpts} label={L("העלאת מסמך", "Upload document")} variant="primary" />}</>} pad={false}>
+          {certDocs.length === 0 && missingTypes.length === 0 ? <Empty title={L("אין מסמכים", "No documents")} /> : (
             <div className="scroll-x"><table className="tbl">
-              <thead><tr><th>{L("מסמך", "Document")}</th><th>{L("סוג", "Type")}</th><th>{L("גרסה", "Version")}</th><th>{L("תוקף", "Validity")}</th><th>{L("סטטוס", "Status")}</th><th>{L("חובה", "Required")}</th><th>{L("הועלה", "Uploaded")}</th><th /></tr></thead>
+              <thead><tr><th>{L("מסמך", "Document")}</th><th>{L("גרסה", "Version")}</th><th>{L("תוקף", "Validity")}</th><th>{L("סטטוס", "Status")}</th><th>{L("חובה", "Required")}</th><th>{L("הועלה", "Uploaded")}</th><th /></tr></thead>
               <tbody>
-                {missingTypes.map((t) => (
-                  <tr key={t}><td className="text-ink-2">{pair(DOC_TYPES, t, locale)}</td><td>{pair(DOC_TYPES, t, locale)}</td><td>—</td><td>—</td><td><StatusPill map={DOC_STATUS} value="missing" locale={locale} /></td><td>{L("כן", "Yes")}</td><td>—</td>
-                    <td className="text-end">{edit && <RequestDoc id={s.id} types={supDocTypeOpts} defaultType={t} label={L("בקשה", "Request")} variant="ghost" />}</td></tr>
-                ))}
-                {s.documents.map((d) => (
+                {missingTypes.map((t) => {
+                  const rq = pendingReq(t);
+                  return (
+                    <tr key={t}>
+                      <td><div className="font-medium">{pair(DOC_TYPES, t, locale)}</div>{rq && <div className="text-[12px] text-ink-3">{L("נשלחה בקשה", "Request sent")} <span className="num">{date(rq.lastReminderAt ?? rq.createdAt)}</span></div>}</td>
+                      <td>—</td><td>—</td><td><StatusPill map={DOC_STATUS} value="missing" locale={locale} /></td><td><Pill tone="info">{L("חובה", "Required")}</Pill></td><td>—</td>
+                      <td className="text-end">{edit && (rq
+                        ? <ActionButton action={remindDocRequestAction} fields={{ reqId: rq.id }} size="sm" variant="ghost">{L("שליחה חוזרת", "Send again")}</ActionButton>
+                        : <RequestDoc id={s.id} types={supDocTypeOpts} defaultType={t} label={L("בקשה מהספק", "Request")} variant="ghost" />)}</td>
+                    </tr>
+                  );
+                })}
+                {certDocs.map((d) => (
                   <tr key={d.id}>
-                    <td><a href={`/api/files/${d.id}`} target="_blank" rel="noreferrer" className="font-medium hover:text-accent">{d.name}</a><div className="text-[12px] text-ink-3 ltr">{d.code}</div></td>
-                    <td className="text-ink-2">{pair(DOC_TYPES, d.type, locale)}</td>
+                    <td><a href={`/api/files/${d.id}`} target="_blank" rel="noreferrer" className="font-medium hover:text-accent">{d.name}</a><div className="text-[12px] text-ink-3">{d.name === pair(DOC_TYPES, d.type, locale) ? <span className="ltr">{d.code}</span> : <>{pair(DOC_TYPES, d.type, locale)} · <span className="ltr">{d.code}</span></>}</div></td>
                     <td><span className="num">v{d.version}</span></td>
                     <td className="text-[12.5px] text-ink-2">{validityText(d, locale)}</td>
                     <td><StatusPill map={DOC_STATUS} value={docState(d)} locale={locale} /></td>
-                    <td>{edit ? <ActionButton action={toggleRequiredAction} fields={{ id: s.id, docId: d.id }} size="sm" variant="ghost">{d.required ? L("חובה", "Required") : L("סימון כחובה", "Mark required")}</ActionButton> : d.required ? L("כן", "Yes") : L("לא", "No")}</td>
+                    <td>{d.required ? <Pill tone="info">{L("חובה", "Required")}</Pill> : <Pill>{L("רשות", "Optional")}</Pill>}</td>
                     <td className="text-[12.5px] text-ink-3">{date(d.createdAt)}{d.uploadedBy ? ` · ${d.uploadedBy}` : ""}</td>
-                    <td className="text-end">{edit && d.status === "pending" && s.status !== "review" && s.status !== "missing" && <ReviewDoc id={s.id} docId={d.id} />}{edit && <UploadDoc id={s.id} types={supDocTypeOpts} replace={{ id: d.id, name: d.name, validUntil: d.validUntil ? d.validUntil.toISOString().slice(0, 10) : "" }} label={L("גרסה חדשה", "New version")} variant="ghost" />}</td>
+                    <td className="text-end whitespace-nowrap">
+                      {edit && d.status === "pending" && s.status !== "review" && s.status !== "missing" && <ReviewDoc id={s.id} docId={d.id} />}
+                      {edit && <ActionButton action={toggleRequiredAction} fields={{ id: s.id, docId: d.id }} size="sm" variant="ghost" confirm={d.required ? L(`להפוך את ״${d.name}״ למסמך רשות? פקיעתו לא תחסום תשלום.`, `Make “${d.name}” optional? Its expiry will no longer block payment.`) : undefined}>{d.required ? L("סימון כרשות", "Mark optional") : L("סימון כחובה", "Mark required")}</ActionButton>}
+                      {edit && <UploadDoc id={s.id} types={supDocTypeOpts} replace={{ id: d.id, name: d.name, validUntil: d.validUntil ? d.validUntil.toISOString().slice(0, 10) : "" }} label={L("גרסה חדשה", "New version")} variant="ghost" />}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -519,35 +560,34 @@ export default async function SupplierProfile({ params, searchParams }: { params
       )}
 
       {tab === "activity" && (
-        <Card title={L("פעילות", "Activity")} subtitle={L("כל שינוי בספק, בדרישות, בבנק, במסמכים ובחוזים שלו", "Every change to the supplier, its requests, bank, documents and contracts")} pad={false}>
-          {activity.length === 0 ? <Empty title={L("אין פעילות", "No activity")} /> : (
-            <ul className="divide-y divide-[var(--line)]">
-              {activity.map((a) => (
-                <li key={a.id} className="flex items-start gap-3 px-5 py-2.5">
-                  <span className="num w-32 shrink-0 text-[12px] text-ink-3">{dateTime(a.createdAt)}</span>
-                  <div className="min-w-0 flex-1 text-[13.5px]"><span className="font-medium">{a.actorName}</span> {auditLabel(a.action, locale)}{a.entityLabel && <span className="text-ink-3"> · <span className="ltr">{a.entityLabel}</span></span>}</div>
-                  <Pill>{a.source}</Pill>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      )}
-
-      {tab === "notes" && (
-        <Card title={L("הערות פנימיות", "Internal notes")} subtitle={L("ההערות פנימיות ואינן נראות לספק", "Notes are internal and not visible to the supplier")}>
-          <NoteForm id={s.id} />
-          {messages.length === 0 ? <div className="mt-4 text-[13px] text-ink-3">{L("אין הערות עדיין.", "No notes yet.")}</div> : (
-            <ul className="mt-4 space-y-3">
-              {messages.map((m) => (
-                <li key={m.id} className="rounded-lg border border-line bg-fill/40 px-4 py-3">
-                  <div className="mb-1 text-[12px] text-ink-3"><span className="font-medium text-ink-2">{m.authorName}</span> · {ago(m.createdAt, locale)}{m.fromSupplier && ` · ${L("מהספק", "from supplier")}`}</div>
-                  <div className="whitespace-pre-wrap text-[13.5px]">{m.text}</div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+          <Card title={L("הערות פנימיות", "Internal notes")} subtitle={L("ההערות פנימיות ואינן נראות לספק", "Notes are internal and not visible to the supplier")}>
+            <NoteForm id={s.id} />
+            {messages.length === 0 ? <div className="mt-4 text-[13px] text-ink-3">{L("אין הערות עדיין.", "No notes yet.")}</div> : (
+              <ul className="mt-4 space-y-3">
+                {messages.map((m) => (
+                  <li key={m.id} className="rounded-lg border border-line bg-fill/40 px-4 py-3">
+                    <div className="mb-1 text-[12px] text-ink-3"><span className="font-medium text-ink-2">{m.authorName}</span> · {ago(m.createdAt, locale)}{m.fromSupplier && ` · ${L("מהספק", "from supplier")}`}</div>
+                    <div className="whitespace-pre-wrap text-[13.5px]">{m.text}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <Card title={L("פעילות", "Activity")} subtitle={L("כל שינוי בספק, בדרישות, בבנק, במסמכים ובחוזים שלו", "Every change to the supplier, its requests, bank, documents and contracts")} pad={false}>
+            {activity.length === 0 ? <Empty title={L("אין פעילות", "No activity")} /> : (
+              <ul className="divide-y divide-[var(--line)]">
+                {activity.map((a) => (
+                  <li key={a.id} className="flex flex-wrap items-start gap-x-3 gap-y-0.5 px-5 py-2.5">
+                    <span className="num w-32 shrink-0 text-[12px] text-ink-3">{dateTime(a.createdAt)}</span>
+                    <div className="min-w-0 flex-1 text-[13.5px]"><span className="font-medium">{a.actorName}</span> {auditLabel(a.action, locale)}{a.entityLabel && <span className="text-ink-3"> · <span className="ltr">{a.entityLabel}</span></span>}</div>
+                    <Pill>{a.source}</Pill>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
       )}
     </div>
   );

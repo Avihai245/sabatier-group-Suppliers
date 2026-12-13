@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n/client";
 import { usePdf, PdfPageCanvas, useWidth } from "@/components/signature/pdf-client";
 import { clsx } from "@/components/ui";
 import { saveFields } from "../actions";
+import { fieldDisplay, signerDisplay, roleName } from "../../shared";
 
 type FieldType = "signature" | "name" | "date" | "legalId" | "text" | "input" | "checkbox";
 // "sender" = filled in by whoever sends the contract, before it goes out. The others fill their fields while signing.
@@ -40,20 +41,30 @@ const ROLE_TONE: Record<Role, string> = {
 };
 const MAXW = 820;
 
-export function FieldEditor({ templateId, pdfUrl, initial, signers: realSigners, readOnly }: { templateId: string; pdfUrl: string; initial: EField[]; signers: { role: Role; label: string }[]; readOnly?: boolean }) {
+export function FieldEditor({ templateId, pdfUrl, initial, signers: realSigners, readOnly, placed, sendTo }: {
+  templateId: string; pdfUrl: string; initial: EField[]; signers: { role: Role; label: string }[]; readOnly?: boolean;
+  /** Just created: say where the default fields were placed and bring them into view. */
+  placed?: boolean;
+  /** "Upload a PDF and send": saving continues to the send step for this supplier. */
+  sendTo?: { id: string; name: string };
+}) {
   const { L, locale } = useI18n();
   // every party that can own a field: the signers (in signing order) + the sender who pre-fills before sending
-  const signers = useMemo(() => [...realSigners, { role: "sender" as Role, label: locale === "en" ? "Sender · pre-fill" : "השולח · מילוי מראש" }], [realSigners, locale]);
+  const signers = useMemo(() => [...realSigners, { role: "sender" as Role, label: roleName("sender", locale) }], [realSigners, locale]);
   const typesFor = (r: Role) => (r === "sender" ? TYPES.filter((t) => SENDER_TYPES.includes(t.type)) : TYPES);
   const [version, setVersion] = useState(0);
   const { doc, sizes, error } = usePdf(`${pdfUrl}?v=${version}`);
   const [fields, setFields] = useState<EField[]>(initial);
-  const [page, setPage] = useState(0);
+  // the default blocks sit at the bottom of the last page: open there when they were just placed
+  const placedPage = initial.length ? initial[0].page : 0;
+  const [page, setPage] = useState(placed ? placedPage : 0);
+  const [banner, setBanner] = useState(!!placed && !readOnly && initial.length > 0);
   const [sel, setSel] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [signer, setSigner] = useState<Role>(signers[0]?.role ?? "supplier");
   const [wrapRef, wrapW] = useWidth<HTMLDivElement>();
   const overlay = useRef<HTMLDivElement>(null);
+  const scrolled = useRef(false);
   const [ghost, setGhost] = useState<{ type: FieldType; x: number; y: number } | null>(null);
 
   const ps = sizes[page] ?? { w: 595.28, h: 841.89 };
@@ -62,9 +73,34 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers: realSigners,
   const cssH = ps.h * scale;
   const pages = sizes.length || 1;
   const selected = fields.find((f) => f.id === sel) ?? null;
-  const signerLabel = useCallback((r: Role) => signers.find((s) => s.role === r)?.label || r, [signers]);
+  const rawLabel = useCallback((r: Role) => signers.find((s) => s.role === r)?.label, [signers]);
+  const signerLabel = useCallback((r: Role) => signerDisplay(r, rawLabel(r), locale), [rawLabel, locale]);
   const typeLabel = (t: FieldType) => { const x = TYPES.find((y) => y.type === t)!; return locale === "en" ? x.en : x.he; };
-  const fieldText = (f: EField) => f.label || `${typeLabel(f.type)} · ${signerLabel(f.signer)}`;
+  const fieldText = (f: EField) => fieldDisplay(f, locale, rawLabel(f.signer));
+
+  // bring the freshly placed fields (bottom of the page) into view once the page has rendered
+  useEffect(() => {
+    if (!placed || scrolled.current || !doc || !overlay.current) return;
+    scrolled.current = true;
+    overlay.current.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [placed, doc]);
+
+  // unsaved changes: warn before leaving the page (reload / close) and before following an in-app link
+  useEffect(() => {
+    if (!dirty || readOnly) return;
+    const msg = L("יש שינויים בשדות שלא נשמרו. לצאת בלי לשמור?", "You have unsaved field changes. Leave without saving?");
+    const unload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    const click = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || a.target === "_blank" || a.hasAttribute("download") || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey) return;
+      const url = new URL(a.href, location.href);
+      if (url.origin !== location.origin || (url.pathname === location.pathname && url.search === location.search)) return;
+      if (!window.confirm(msg)) { e.preventDefault(); e.stopPropagation(); }
+    };
+    window.addEventListener("beforeunload", unload);
+    document.addEventListener("click", click, true);
+    return () => { window.removeEventListener("beforeunload", unload); document.removeEventListener("click", click, true); };
+  }, [dirty, readOnly, L]);
 
   const update = (id: string, patch: Partial<EField>) => { setFields((fs) => fs.map((f) => (f.id === id ? clamp({ ...f, ...patch }, sizes[f.page] ?? ps) : f))); setDirty(true); };
   const remove = (id: string) => { setFields((fs) => fs.filter((f) => f.id !== id)); if (sel === id) setSel(null); setDirty(true); };
@@ -144,7 +180,7 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers: realSigners,
             <div>
               <div className="lbl">{L("עבור", "For")}</div>
               <div className="seg flex-wrap">
-                {signers.map((s) => <button key={s.role} type="button" aria-pressed={signer === s.role} onClick={() => setSigner(s.role)}>{s.label}</button>)}
+                {signers.map((s) => <button key={s.role} type="button" aria-pressed={signer === s.role} onClick={() => setSigner(s.role)}>{signerLabel(s.role)}</button>)}
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -166,18 +202,21 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers: realSigners,
             <div className="flex items-center gap-2"><span className="flex-1 text-[13px] font-medium">{L("שדה נבחר", "Selected field")}</span>{!readOnly && <button type="button" className="btn btn-ghost btn-sm" onClick={() => remove(selected.id)}>{L("מחיקה", "Delete")}</button>}</div>
             <div className="grid grid-cols-2 gap-2">
               <label className="block"><span className="lbl">{L("סוג", "Type")}</span><select className="sel" disabled={readOnly} value={selected.type} onChange={(e) => update(selected.id, { type: e.target.value as FieldType })}>{typesFor(selected.signer).map((t) => <option key={t.type} value={t.type}>{locale === "en" ? t.en : t.he}</option>)}</select></label>
-              <label className="block"><span className="lbl">{L("מי ממלא", "Filled by")}</span><select className="sel" disabled={readOnly} value={selected.signer} onChange={(e) => { const r = e.target.value as Role; update(selected.id, { signer: r, ...(r === "sender" && !SENDER_TYPES.includes(selected.type) ? { type: "input" as FieldType } : {}) }); }}>{signers.map((s) => <option key={s.role} value={s.role}>{s.label}</option>)}</select></label>
+              <label className="block"><span className="lbl">{L("מי ממלא", "Filled by")}</span><select className="sel" disabled={readOnly} value={selected.signer} onChange={(e) => { const r = e.target.value as Role; update(selected.id, { signer: r, ...(r === "sender" && !SENDER_TYPES.includes(selected.type) ? { type: "input" as FieldType } : {}) }); }}>{signers.map((s) => <option key={s.role} value={s.role}>{signerLabel(s.role)}</option>)}</select></label>
             </div>
             <div className="hint" data-testid="field-how">{locale === "en" ? HOW[selected.type][1] : HOW[selected.type][0]} · {selected.signer === "sender" ? L("לפני השליחה", "before sending") : L(`בתור של ${signerLabel(selected.signer)}`, `on ${signerLabel(selected.signer)}'s turn`)}</div>
             <label className="block"><span className="lbl">{L("תווית", "Label")}</span><input className="inp" disabled={readOnly} value={selected.label ?? ""} onChange={(e) => update(selected.id, { label: e.target.value })} /></label>
             {selected.type === "text" && <label className="block"><span className="lbl">{L("טקסט שיוטבע", "Text to stamp")}</span><input className="inp" disabled={readOnly} value={selected.text ?? ""} onChange={(e) => update(selected.id, { text: e.target.value })} /></label>}
             <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="chk" disabled={readOnly} checked={selected.required !== false} onChange={(e) => update(selected.id, { required: e.target.checked })} /> {L("שדה חובה", "Required")}</label>
-            <div className="grid grid-cols-4 gap-1.5" dir="ltr">
-              {(["x", "y", "w", "h"] as const).map((k) => (
-                <label key={k} className="block"><span className="lbl uppercase">{k}</span><input type="number" step="1" className="inp num h-8 px-1.5" disabled={readOnly} value={Math.round(selected[k])} onChange={(e) => update(selected.id, { [k]: Number(e.target.value) })} /></label>
-              ))}
-            </div>
-            <div className="hint">{L("נקודות PDF · מקור בפינה השמאלית התחתונה · חיצים להזזה", "PDF points · origin bottom-left · arrow keys nudge")}</div>
+            <details className="group rounded-lg border border-line px-3 py-2" data-testid="advanced">
+              <summary className="cursor-pointer select-none text-[12.5px] text-ink-2">{L("מתקדם · מיקום וגודל מדויקים", "Advanced · exact position & size")}</summary>
+              <div className="mt-2 grid grid-cols-4 gap-1.5" dir="ltr">
+                {(["x", "y", "w", "h"] as const).map((k) => (
+                  <label key={k} className="block"><span className="lbl uppercase">{k}</span><input type="number" step="1" className="inp num h-8 px-1.5" disabled={readOnly} value={Math.round(selected[k])} onChange={(e) => update(selected.id, { [k]: Number(e.target.value) })} /></label>
+                ))}
+              </div>
+              <div className="hint mt-1">{L("נקודות PDF · מקור בפינה השמאלית התחתונה · חיצים במקלדת מזיזים את השדה", "PDF points · origin bottom-left · arrow keys nudge the field")}</div>
+            </details>
           </div>
         )}
 
@@ -202,15 +241,27 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers: realSigners,
         {!readOnly && (
           <ActionForm action={saveFields} onDone={() => { setDirty(false); setVersion((v) => v + 1); }}>
             <input type="hidden" name="id" value={templateId} />
+            {sendTo && <input type="hidden" name="sendTo" value={sendTo.id} />}
+            {placed && <input type="hidden" name="placed" value="1" />}
             <input type="hidden" name="fields" value={JSON.stringify(fields)} />
             <input type="hidden" name="pageSizes" value={JSON.stringify(sizes)} />
-            {missingSig.length > 0 && <div className="mb-2 text-[12.5px] text-warn-ink">{L("אין שדה חתימה עבור", "No signature field for")}: {missingSig.map((s) => s.label).join(", ")}</div>}
-            <SubmitButton className="w-full" disabled={!doc}>{L("שמירת התבנית", "Save template")}{dirty ? " •" : ""}</SubmitButton>
+            {missingSig.length > 0 && <div className="mb-2 text-[12.5px] text-warn-ink">{L("אין שדה חתימה עבור", "No signature field for")}: {missingSig.map((s) => signerLabel(s.role)).join(", ")}</div>}
+            <SubmitButton className="w-full" disabled={!doc}>{sendTo ? L("שמירה והמשך לשליחה", "Save & continue to send") : L("שמירת התבנית", "Save template")}{dirty ? " •" : ""}</SubmitButton>
+            {sendTo && <div className="hint mt-1.5 text-center">{L(`בשלב הבא תאשרו את הנמענים ותשלחו ל־${sendTo.name}`, `Next you confirm the recipients and send to ${sendTo.name}`)}</div>}
           </ActionForm>
         )}
       </aside>
 
       <section className="card min-w-0">
+        {banner && (
+          <div className="sticky top-16 z-10 border-b border-line bg-surface p-2" data-testid="placed-banner">
+            <div className="notice notice-info items-center">
+              <span className="min-w-0 flex-1">{L(`הצבנו ${initial.length} שדות בתחתית עמוד ${placedPage + 1} — גררו כל שדה לקו החתימה`, `We placed ${initial.length} fields at the bottom of page ${placedPage + 1} — drag each field onto its signature line`)}</span>
+              {page !== placedPage && <button type="button" className="btn btn-sm" onClick={() => { setPage(placedPage); setSel(null); requestAnimationFrame(() => overlay.current?.scrollIntoView({ block: "end", behavior: "smooth" })); }}>{L("הצגת השדות", "Show the fields")}</button>}
+              <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={L("סגירה", "Dismiss")} onClick={() => setBanner(false)}>✕</button>
+            </div>
+          </div>
+        )}
         <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
           <button type="button" className="btn btn-ghost btn-sm" disabled={page === 0} onClick={() => { setPage(page - 1); setSel(null); }}>{locale === "en" ? "‹" : "›"} {L("הקודם", "Prev")}</button>
           <span className="flex-1 text-center text-[13px] text-ink-2" data-testid="page-indicator">{L("עמוד", "Page")} <span className="num">{page + 1}</span> {L("מתוך", "of")} <span className="num">{pages}</span></span>
@@ -226,7 +277,7 @@ export function FieldEditor({ templateId, pdfUrl, initial, signers: realSigners,
                   <div key={f.id} data-field={f.id} onPointerDown={startMove(f, "move")} style={{ left: f.x * scale, top: (ps.h - f.y - f.h) * scale, width: f.w * scale, height: f.h * scale, touchAction: "none" }}
                     className={clsx("absolute select-none overflow-hidden rounded-[3px] border text-[10.5px] leading-tight", ROLE_TONE[f.signer], readOnly ? "cursor-default" : "cursor-move", sel === f.id && "ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-transparent")}>
                     <span className="block truncate px-1 pt-0.5 font-medium text-[#13233a]" dir="auto">{fieldText(f)}</span>
-                    {!readOnly && sel === f.id && <span onPointerDown={startMove(f, "resize")} data-resize={f.id} className="absolute bottom-0 right-0 h-3 w-3 cursor-nwse-resize bg-[var(--accent)]" style={{ touchAction: "none" }} />}
+                    {!readOnly && <span onPointerDown={startMove(f, "resize")} data-resize={f.id} aria-label={L("שינוי גודל", "Resize")} className={clsx("absolute bottom-0 right-0 h-3 w-3 cursor-nwse-resize rounded-tl-[3px]", sel === f.id ? "bg-[var(--accent)]" : "bg-[color-mix(in_srgb,var(--accent)_55%,transparent)]")} style={{ touchAction: "none" }} />}
                   </div>
                 ))}
               </div>

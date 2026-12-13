@@ -291,6 +291,7 @@ export async function runImportAction(_: ActionResult, fd: FormData): Promise<Ac
     if (mode === "invited" && !tpl) return { ok: false, error: L("יש לבחור תבנית שאלון להזמנה", "Choose a form template for invitations") };
     const checks = await checkRows(ctx, rows, L);
     const report: { idx: number; ok: boolean; number?: string; id?: string; reason?: string }[] = [];
+    let bankImported = 0;
     for (const c of checks) {
       const r = rows[c.idx];
       if (c.errors.length) { report.push({ idx: c.idx, ok: false, reason: c.errors.join(" · ") }); continue; }
@@ -325,6 +326,7 @@ export async function runImportAction(_: ActionResult, fd: FormData): Promise<Ac
             holderName: r.holderName || s.name, currency, status: "pending", enteredBy: ctx.user.id, enteredByName: `${ctx.user.name} (CSV)`,
           },
         });
+        bankImported++;
         await openException({ orgId: ctx.org.id, type: "bank_change", severity: "low", title: `חשבון בנק מיובא ממתין לאימות · ${s.name}`, titleEn: `Imported bank account pending verification · ${s.name}`, detail: `יובא מ־CSV על ידי ${ctx.user.name}`, detailEn: `Imported from CSV by ${ctx.user.name}`, supplierId: s.id, bankAccountId: b.id });
       }
       await audit(ctx, { action: "supplier.created", entityType: "Supplier", entityId: s.id, entityLabel: number, after: { name: s.name, source: "csv" } });
@@ -332,7 +334,12 @@ export async function runImportAction(_: ActionResult, fd: FormData): Promise<Ac
     }
     const n = report.filter((r) => r.ok).length;
     await audit(ctx, { action: "supplier.imported", entityType: "Supplier", entityLabel: `CSV · ${n}/${rows.length}`, after: { created: n, skipped: rows.length - n, mode } });
-    const skippedBank = !can(ctx, "editBank") && rows.some((r) => r.accountNumber || r.iban);
-    return { ok: true, message: L(`יובאו ${n} מתוך ${rows.length} שורות`, `Imported ${n} of ${rows.length} rows`) + (skippedBank ? L(" · פרטי בנק לא יובאו (אין הרשאת עריכת בנק)", " · bank details were not imported (no bank-edit permission)") : ""), data: { report } };
+    const withBank = mode === "active" ? report.filter((x) => x.ok && (rows[x.idx]?.accountNumber || rows[x.idx]?.iban)).length : 0;
+    const skippedBank = !can(ctx, "editBank") && withBank > 0;
+    return {
+      ok: true,
+      message: L(`יובאו ${n} מתוך ${rows.length} שורות`, `Imported ${n} of ${rows.length} rows`) + (skippedBank ? L(" · פרטי בנק לא יובאו", " · bank details were not imported") : ""),
+      data: { report, created: n, skipped: rows.length - n, bankImported, bankSkipped: skippedBank ? withBank : 0, mode },
+    };
   });
 }

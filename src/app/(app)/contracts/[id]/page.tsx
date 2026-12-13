@@ -9,6 +9,7 @@ import { auditLabel } from "@/lib/auditLabels";
 import { PageHeader, Card, StatusPill, KV, Notice, Denied, ButtonLink, Pill, clsx } from "@/components/ui";
 import { contractDocs, currentSigner, ensureContractPdf, SIGNER_ROLES, type SignerRole } from "@/lib/contracts";
 import { PdfPages } from "@/components/signature/pdf-client";
+import { isOneOff } from "../shared";
 import { RemindButton, ResendButton, RenewButton, CancelButton } from "./ContractActions";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -51,12 +52,16 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
         back={{ href: "/contracts", label: L("חוזים", "Contracts") }}
         kicker={<span className="ltr">{c.number}</span>}
         title={c.title}
-        subtitle={<span className="inline-flex flex-wrap items-center gap-2"><StatusPill map={CONTRACT_STATUS} value={c.status} locale={locale} /><Link href={`/suppliers/${c.supplier.id}`} className="hover:text-accent">{c.supplier.name}</Link><span className="text-ink-3">· {locale === "en" ? tpl?.nameEn || tpl?.name : tpl?.name}</span></span>}
+        subtitle={<span className="inline-flex flex-wrap items-center gap-2"><StatusPill map={CONTRACT_STATUS} value={c.status} locale={locale} /><Link href={`/suppliers/${c.supplier.id}`} className="hover:text-accent">{c.supplier.name}</Link>{tpl && !isOneOff(tpl) && <span className="text-ink-3">· {locale === "en" ? tpl.nameEn || tpl.name : tpl.name}</span>}</span>}
         actions={
           <>
             {signable && <ButtonLink href={`/contracts/${c.id}/sign`} variant="primary">{cur!.signerRole === "third" ? L("חתימה כיועץ משפטי", "Sign as legal counsel") : L("מילוי וחתימה בשם החברה", "Fill in & sign as company")}</ButtonLink>}
             {edit && pendingState && <RemindButton contractId={c.id} label={cur?.signerRole === "supplier" ? L("שליחת תזכורת לספק", "Remind supplier") : L("שליחת תזכורת לחותם", "Remind signer")} />}
-            {edit && (pendingState || c.status === "declined") && <ResendButton contractId={c.id} label={L("שליחת חוזה מחדש לחתימה", "Resend for signature")} confirm={L("לשלוח קישורים חדשים? הקישורים הקודמים יבוטלו.", "Send new links? Previous links will stop working.")} />}
+            {edit && (pendingState || c.status === "declined") && <ResendButton contractId={c.id}
+              label={pendingState ? L("ביטול ושליחת גרסה חדשה", "Cancel & send a new version") : L("שליחת גרסה חדשה", "Send a new version")}
+              confirm={pendingState
+                ? L("הגרסה שנשלחה תבוטל: הקישור שקיבלו החותמים יפסיק לעבוד, וכל החותמים יקבלו קישור חדש לפי סדר החתימה. להמשיך?", "The version that was sent is cancelled: the link the signers received stops working, and every signer gets a new link in signing order. Continue?")
+                : L("תישלח גרסה חדשה לחתימה מההתחלה, עם קישורים חדשים לכל החותמים. הקישורים הקודמים לא יעבדו. להמשיך?", "A new version is sent for signature from the start, with new links for every signer. Previous links won't work. Continue?")} />}
             {edit && ["active", "renew", "expired"].includes(c.status) && tpl && <RenewButton contractId={c.id} title={c.title} value={c.value ?? ""} from={iso(defaultRenewFrom)} to={iso(renewTo)} />}
             {edit && pendingState && <CancelButton contractId={c.id} />}
           </>
@@ -72,7 +77,7 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <Card
           title={docs.final ? L("המסמך החתום", "Signed document") : pendingState ? L("המסמך לחתימה", "Document for signature") : L("מסמך החוזה", "Contract document")}
-          subtitle={doc ? <span>{doc.name} · <span className="ltr num">SHA-256 {(docs.final ? c.sha256 : doc.sha256)?.slice(0, 12)}…</span></span> : undefined}
+          subtitle={doc ? <span>{doc.name}{docs.final ? <> · {L("המסמך החתום נעול — כל שינוי בו יתגלה", "The signed document is sealed — any change to it is detectable")}</> : null}</span> : undefined}
           actions={doc && (
             <>
               <ButtonLink href={`/api/files/${doc.id}`} target="_blank" size="sm" variant="ghost">{L("צפייה במסמך המלא", "Open full document")}</ButtonLink>
@@ -90,12 +95,12 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
           <Card title={L("פרטי החוזה", "Contract details")}>
             <KV rows={[
               [L("ספק", "Supplier"), <Link key="s" href={`/suppliers/${c.supplier.id}`} className="hover:text-accent">{c.supplier.name} <span className="ltr num text-ink-3">{c.supplier.number}</span></Link>],
-              [L("תבנית", "Template"), tpl ? <Link key="t" href={`/contracts/templates/${tpl.id}`} className="hover:text-accent">{locale === "en" ? tpl.nameEn || tpl.name : tpl.name}</Link> : "—"],
+              [tpl && isOneOff(tpl) ? L("מסמך", "Document") : L("תבנית", "Template"), tpl ? <Link key="t" href={`/contracts/templates/${tpl.id}`} className="hover:text-accent">{isOneOff(tpl) ? L("PDF שהועלה לחוזה זה", "PDF uploaded for this contract") : locale === "en" ? tpl.nameEn || tpl.name : tpl.name}</Link> : "—"],
               [L("תוקף", "Validity"), <span key="v" className="num">{date(c.validFrom)} — {date(c.validTo)}</span>],
               [L("שווי", "Value"), c.value || "—"],
               [L("נשלח", "Sent"), c.sentAt ? `${dateTime(c.sentAt)} · ${ago(c.sentAt, locale)}` : "—"],
               [L("נוצר על ידי", "Created by"), creator?.name ?? "—"],
-              ...(c.sha256 ? [[L("Hash סופי", "Final hash"), <span key="h" className="ltr num break-all text-[12px]">{c.sha256}</span>] as [string, React.ReactNode]] : []),
+              ...(c.sha256 ? [[L("קוד אימות המסמך החתום", "Signed document fingerprint"), <span key="h" className="ltr num break-all text-[12px]" title={L("טביעת אצבע דיגיטלית (SHA-256): כל שינוי במסמך משנה אותה", "Digital fingerprint (SHA-256): any change to the document changes it")}>{c.sha256}</span>] as [string, React.ReactNode]] : []),
             ]} />
           </Card>
 
@@ -123,8 +128,8 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
                       )}
                       {s.status === "signed" && (
                         <div className="mt-1 text-[12px] text-ink-3">
-                          IP <span className="ltr num">{s.ip || "—"}</span> · {s.otpVerified ? L("אימות קוד באימייל", "Email code verified") : s.userId ? L("משתמש מחובר", "Signed-in user") : "—"}
-                          {s.docHash && <> · hash <span className="ltr num">{s.docHash.slice(0, 8)}…</span></>}
+                          {L("כתובת רשת", "Network address")} <span className="ltr num">{s.ip || "—"}</span> · {s.otpVerified ? L("אימות קוד באימייל", "Email code verified") : s.userId ? L("משתמש מחובר", "Signed-in user") : "—"}
+                          {s.docHash && <> · {L("המסמך שנחתם תועד", "Signed version recorded")}</>}
                         </div>
                       )}
                       {s.status === "declined" && s.declineReason && <div className="mt-1 text-[12px] text-bad-ink">{s.declineReason}</div>}
@@ -136,16 +141,16 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
             </ol>
           </Card>
 
-          <Card title="Audit trail" subtitle={L("קריאה בלבד · כל פעולה על החוזה", "Read-only · every action on this contract")} pad={false}>
+          <Card title={L("יומן הביקורת", "Audit trail")} subtitle={L("קריאה בלבד · כל פעולה על החוזה", "Read-only · every action on this contract")} pad={false}>
             {events.length === 0 ? <div className="px-5 py-4 text-[13px] text-ink-3">{L("אין אירועים", "No events")}</div> : (
               <ul className="divide-y divide-[var(--line)]">
                 {events.map((e) => {
                   const after = (() => { try { return e.after ? JSON.parse(e.after) : null; } catch { return null; } })() as Record<string, unknown> | null;
-                  const extra = after ? [after.signer && `${after.signer}`, after.ip && `IP ${after.ip}`, after.otp === true && L("אימות באימייל", "email OTP"), after.to && `→ ${after.to}`, after.reason && `“${after.reason}”`, after.sha256 && `sha256 ${String(after.sha256).slice(0, 10)}…`, after.renewal && `→ ${after.renewal}`].filter(Boolean).join(" · ") : "";
+                  const extra = after ? [after.signer && `${after.signer}`, after.ip && `${L("כתובת רשת", "IP")} ${after.ip}`, after.otp === true && L("אימות באימייל", "email OTP"), after.to && `→ ${after.to}`, after.reason && `“${after.reason}”`, after.sha256 && L("המסמך החתום ננעל", "signed document sealed"), after.renewal && `→ ${after.renewal}`].filter(Boolean).join(" · ") : "";
                   return (
                     <li key={e.id} className="px-5 py-2.5 text-[13px]">
                       <div><span className="font-medium">{e.actorName}</span> {auditLabel(e.action, locale)}</div>
-                      <div className="text-[12px] text-ink-3"><span className="num">{dateTime(e.createdAt)}</span>{e.ip && <> · IP <span className="ltr num">{e.ip}</span></>}{extra && <> · <span className="break-all">{extra}</span></>}</div>
+                      <div className="text-[12px] text-ink-3"><span className="num">{dateTime(e.createdAt)}</span>{e.ip && <> · {L("כתובת רשת", "IP")} <span className="ltr num">{e.ip}</span></>}{extra && <> · <span className="break-all">{extra}</span></>}</div>
                     </li>
                   );
                 })}
