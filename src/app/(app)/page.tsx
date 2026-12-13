@@ -18,6 +18,7 @@ import { auditLabel } from "@/lib/auditLabels";
 import { currentSigner } from "@/lib/contracts";
 import { clientFinancials } from "@/lib/clients";
 import { CERT_TYPES, latestPerType, requiredTypesByEntity } from "@/lib/docscan";
+import { docName } from "@/app/(app)/suppliers/_lib/server";
 
 const OPEN = ["submitted", "review", "manager", "finance", "approved", "scheduled", "exception", "changes"];
 const IN_APPROVAL = ["submitted", "review", "manager", "finance"];
@@ -358,7 +359,7 @@ export default async function Dashboard() {
               return (
                 <li key={d.id}>
                   <Link href={d.supplier ? `/suppliers/${d.supplier.id}?tab=documents` : "/documents"} className="flex items-center gap-3 px-5 py-2.5 hover:bg-fill/60">
-                    <div className="min-w-0 flex-1"><div className="truncate text-[13px]">{d.supplier?.name}</div><div className="truncate text-[12px] text-ink-3">{d.name}</div></div>
+                    <div className="min-w-0 flex-1"><div className="truncate text-[13px]">{d.supplier?.name}</div><div className="truncate text-[12px] text-ink-3">{docName(d, locale)}</div></div>
                     <Pill tone={days < 0 ? "bad" : "warn"} shape={days < 0 ? "cross" : "hollow"}>{days < 0 ? L(...plural(-days, "פג אתמול", "פג לפני {n} ימים", "expired yesterday", "expired {n} days ago")) : days === 0 ? L("פג היום", "expires today") : L(...plural(days, "עוד יום אחד", "עוד {n} ימים", "in 1 day", "in {n} days"))}</Pill>
                   </Link>
                 </li>

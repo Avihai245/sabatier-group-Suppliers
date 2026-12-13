@@ -5,7 +5,7 @@ import { db } from "./db";
 import { canView, sees, type Ctx } from "./auth";
 import { reqScope, toIls, OPEN, READY, buildForecast } from "./insight";
 import { buildReport } from "./reports";
-import { ym, date, daysBetween, monthLabel } from "./format";
+import { ym, date, daysBetween, monthLabel, termsLabel } from "./format";
 import { REQUEST_STATUS, SUPPLIER_STATUS, EXCEPTION_TYPES, DOC_TYPES, SEVERITY, label, pair, catLabel } from "./status";
 import type { Locale } from "@/i18n";
 
@@ -190,7 +190,7 @@ export async function engineAnswer(ctx: Ctx, q: string, locale: Locale): Promise
           `${c.name} (${c.number}) · ${label(SUPPLIER_STATUS, c.status, "en")} · ${catLabel(c.category, "en")}. Paid year to date ${ils(c.paidYtdIls)}; ${c.openRequests} open requests totalling ${ils(c.openIls)}.`),
         bullets: [
           c.lastPayment ? L(`תשלום אחרון: ${date(c.lastPayment.date)} · ${amt(c.lastPayment.amount, c.lastPayment.currency)} · ${c.lastPayment.number}`, `Last payment: ${date(c.lastPayment.date)} · ${amt(c.lastPayment.amount, c.lastPayment.currency)} · ${c.lastPayment.number}`) : L("עוד לא שולם לספק", "No payments yet"),
-          L(`תנאי תשלום שוטף+${c.terms} · ${c.currency}`, `Terms Net ${c.terms} · ${c.currency}`),
+          L(`תנאי תשלום ${termsLabel(c.terms, "he")} · ${c.currency}`, `Terms ${termsLabel(c.terms, "en")} · ${c.currency}`),
           c.bank.verified ? ("last4" in c.bank ? L(`חשבון בנק מאומת · ${c.bank.bank} ••••${c.bank.last4}`, `Verified bank account · ${c.bank.bank} ••••${c.bank.last4}`) : L("חשבון בנק מאומת", "Verified bank account")) : L("אין חשבון בנק מאומת — תשלום חסום", "No verified bank account — payment blocked"),
           ...c.docsExpiring.map((d) => L(`${pair(DOC_TYPES, d.type, "he")} בתוקף עד ${date(d.validUntil)}`, `${pair(DOC_TYPES, d.type, "en")} valid until ${date(d.validUntil)}`)),
         ],

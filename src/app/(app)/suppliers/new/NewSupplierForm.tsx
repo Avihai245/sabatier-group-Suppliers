@@ -6,6 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/ui/client";
 import { CATEGORIES, DEPARTMENTS, ENTITY_TYPES } from "@/lib/status";
 import { createSupplierAction } from "../actions";
 import type { DupHit } from "../_lib/server";
+import { termsLabel } from "@/lib/format";
 
 export const IL_BANKS = ["לאומי (10)", "הפועלים (12)", "דיסקונט (11)", "מזרחי טפחות (20)", "הבינלאומי (31)", "מרכנתיל (17)", "ירושלים (54)", "יהב (04)", "מסד (46)", "וואן זירו (18)"];
 
@@ -78,7 +79,7 @@ export function NewSupplierForm({ owners, me, defaultTerms, canBank = true }: { 
               <div className="grid gap-3 sm:grid-cols-4">
                 <label className="block"><span className="lbl">{L("מטבע", "Currency")}</span><select {...bind("currency")} className="sel"><option>ILS</option><option>USD</option><option>EUR</option></select></label>
                 <label className="block"><span className="lbl">{L("תנאי תשלום (שוטף+)", "Payment terms (net days)")}</span>
-                  <select {...bind("paymentTerms")} className="sel">{[0, 15, 30, 45, 60, 90].map((n) => <option key={n} value={n}>{locale === "en" ? `Net ${n}` : `שוטף+${n}`}</option>)}</select>
+                  <select {...bind("paymentTerms")} className="sel">{[0, 15, 30, 45, 60, 90].map((n) => <option key={n} value={n}>{termsLabel(n, locale)}</option>)}</select>
                   {e.paymentTerms && <div className="err">{e.paymentTerms}</div>}</label>
                 {F({ name: "withholdingRate", type: "number", label: L("ניכוי במקור %", "Withholding %"), def: "0", ltr: true })}
                 {F({ name: "withholdingUntil", type: "date", label: L("אישור ניכוי בתוקף עד", "Certificate valid until"), ltr: true })}

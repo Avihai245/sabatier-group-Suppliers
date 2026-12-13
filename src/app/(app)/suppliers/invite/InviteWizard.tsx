@@ -10,6 +10,7 @@ import { emailValid, fieldLabel, stepTitle, optLabel, type FormStep } from "../_
 import { DupList } from "../new/NewSupplierForm";
 import type { DupHit } from "../_lib/server";
 import { sendInvitationsAction } from "../actions";
+import { termsLabel } from "@/lib/format";
 
 type Form = { id: string; code: string; name: string; note: string; entityType: string; fields: number; docs: string[]; steps: FormStep[] };
 type Sent = { supplierId: string; number: string; invitationId: string; code: string; email: string; path: string };
@@ -49,7 +50,7 @@ export function InviteWizard({ forms, contracts, owners, me, org }: { forms: For
   const deptL = (k: string) => { const c = DEPARTMENTS.find((x) => x[0] === k); return c ? (locale === "en" ? c[2] : c[1]) : "—"; };
   const docL = (k: string) => (DOC_TYPES[k] ? (locale === "en" ? DOC_TYPES[k][1] : DOC_TYPES[k][0]) : k);
   const expL = (d: number) => (d ? L(`${d} יום`, `${d} days`) : L("ללא הגבלה", "Unlimited"));
-  const termsL = (n: string) => (locale === "en" ? `Net ${n}` : `שוטף+${n}`);
+  const termsL = (n: string) => termsLabel(Number(n), locale);
   const next = () => {
     if (step === RECIP) { setTried(true); if (!emailOk) return; }
     setStep((s) => Math.min(REVIEW, s + 1));

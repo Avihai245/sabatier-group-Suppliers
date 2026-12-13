@@ -7,6 +7,7 @@ import { ActionForm, SubmitButton, ModalButton, ActionButton, FileDrop, Modal, u
 import type { ActionResult } from "@/lib/action";
 import { DupList, IL_BANKS } from "../new/NewSupplierForm";
 import type { DupHit } from "../_lib/server";
+import { termsLabel } from "@/lib/format";
 import {
   changeStatusAction, reviewDecisionAction, updateSupplierAction, saveContactAction, bankChangeAction, uploadDocAction,
   requestDocAction, openBudgetAction, saveRecurringAction, addNoteAction, reviewDocAction,
@@ -203,7 +204,7 @@ export function EditSupplier({ s, owners, cats, depts, entities }: { s: Supplier
                   {W(I("phone", L("טלפון", "Phone"), "text", true), "phone")}
                   <div className="sm:col-span-2">{I("address", L("כתובת", "Address"))}</div>
                   {S("currency", L("מטבע", "Currency"), [{ value: "ILS", label: "ILS" }, { value: "USD", label: "USD" }, { value: "EUR", label: "EUR" }], false)}
-                  {W(S("paymentTerms", L("תנאי תשלום", "Payment terms"), [0, 15, 30, 45, 60, 90].map((n) => ({ value: String(n), label: L(`שוטף+${n}`, `Net ${n}`) })), false), "paymentTerms")}
+                  {W(S("paymentTerms", L("תנאי תשלום", "Payment terms"), [0, 15, 30, 45, 60, 90].map((n) => ({ value: String(n), label: L(termsLabel(n, "he"), termsLabel(n, "en")) })), false), "paymentTerms")}
                   {W(I("withholdingRate", L("שיעור ניכוי במקור %", "Withholding rate %"), "number", true), "withholdingRate")}
                   {I("withholdingUntil", L("אישור ניכוי בתוקף עד", "Withholding certificate valid until"), "date", true)}
                 </div>

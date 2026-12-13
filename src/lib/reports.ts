@@ -8,6 +8,7 @@ import { ym, addMonths, monthLabel, date, daysBetween } from "./format";
 import { REQUEST_STATUS, DOC_STATUS, SUPPLIER_STATUS, DOC_TYPES, catLabel, deptLabel, label, pair } from "./status";
 import type { Locale } from "@/i18n";
 import { clientFinancials } from "./clients";
+import { termsLabel } from "./format";
 
 export const REPORT_TYPES = ["payments", "open", "receipts", "documents", "profit", "media", "sla", "suppliers"] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
@@ -266,7 +267,7 @@ export async function buildReport(ctx: Ctx, p: ReportParams, locale: Locale): Pr
   ];
   const rows: Row[] = sups.map((s) => {
     const mine = paidReqs.filter((r) => r.supplierId === s.id);
-    return { number: s.number, name: s.name, cat: catLabel(s.category, locale), dept: deptLabel(s.department, locale), cur: s.currency, terms: locale === "en" ? `Net ${s.paymentTerms}` : `שוטף+${s.paymentTerms}`, paid: Math.round(mine.filter((r) => r.status === "paid").reduce((a, r) => a + toIls(r, rate), 0)), open: mine.filter((r) => r.status !== "paid").length, status: label(SUPPLIER_STATUS, s.status, locale), status__tone: SUPPLIER_STATUS[s.status]?.tone ?? "neutral" };
+    return { number: s.number, name: s.name, cat: catLabel(s.category, locale), dept: deptLabel(s.department, locale), cur: s.currency, terms: termsLabel(s.paymentTerms, locale), paid: Math.round(mine.filter((r) => r.status === "paid").reduce((a, r) => a + toIls(r, rate), 0)), open: mine.filter((r) => r.status !== "paid").length, status: label(SUPPLIER_STATUS, s.status, locale), status__tone: SUPPLIER_STATUS[s.status]?.tone ?? "neutral" };
   });
   const tp = rows.reduce((a, r) => a + Number(r.paid), 0);
   return { type: p.type, title, rangeLabel, cols, rows, totals: { number: L("סה״כ", "Total"), paid: tp, open: rows.reduce((a, r) => a + Number(r.open), 0) }, summary: `${rows.length} ${L("ספקים", "suppliers")} · ₪${tp.toLocaleString("en-US")} ${L("שולם בטווח", "paid in range")}` };
