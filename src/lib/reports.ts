@@ -18,7 +18,7 @@ export const REPORT_LABEL: Record<ReportType, [string, string]> = {
   documents: ["מסמכים ותוקף", "Documents & validity"],
   profit: ["רווחיות לקוחות", "Client profitability"],
   media: ["ניצול תקציב מדיה", "Media budget utilisation"],
-  sla: ["זמני אישור ו־SLA", "Approval times & SLA"],
+  sla: ["זמני אישור ועמידה ביעד", "Approval times & deadlines"],
   suppliers: ["רשימת ספקים", "Supplier list"],
 };
 
@@ -233,7 +233,7 @@ export async function buildReport(ctx: Ctx, p: ReportParams, locale: Locale): Pr
       { key: "n", he: "החלטות", en: "Decisions", kind: "num", width: 10 },
       { key: "avg", he: "ממוצע (ימים)", en: "Average (days)", kind: "days", width: 14 },
       { key: "target", he: "יעד (ימים)", en: "Target (days)", kind: "days", width: 12 },
-      { key: "late", he: "חריגות SLA", en: "SLA breaches", kind: "num", width: 12 },
+      { key: "late", he: "חריגות מהיעד", en: "Past deadline", kind: "num", width: 12 },
       { key: "status", he: "מצב", en: "State", kind: "status", width: 14 },
     ];
     const rows: Row[] = Object.keys(STEP_LABEL).map((k) => {

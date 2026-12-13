@@ -20,15 +20,17 @@ export const displayKind = (n: { kind: string; link: string | null }) => (n.kind
 /** Event types this user can receive at all (others are not offered in the preferences). */
 export function receivable(p: { screens: Record<Screen, Access>; actions: Record<Action, boolean> }) {
   const sees = (s: Screen) => p.screens[s] !== "none";
+  // view-only screens do not generate work for this user, so their events are not offered
+  const full = (s: Screen) => p.screens[s] === "full";
   const ok: Record<string, boolean> = {
     approval: !!p.actions.approve,
     ready: sees("finance") && (!!p.actions.pay || !!p.actions.batch || p.screens.finance === "full"),
-    exception: sees("exceptions"),
+    exception: full("exceptions") || !!p.actions.verifyBank,
     bank: !!p.actions.verifyBank || !!p.actions.editBank,
-    paid: sees("payments") || sees("finance"),
-    doc: sees("documents") || sees("suppliers") || sees("receipts"),
+    paid: full("payments") || full("finance"),
+    doc: full("documents") || full("suppliers") || full("receipts"),
     client: sees("clients"),
-    contract: sees("contracts") || !!p.actions.sign,
+    contract: full("contracts") || !!p.actions.sign,
     budget: sees("clients") || sees("media") || sees("suppliers"),
     system: true,
   };

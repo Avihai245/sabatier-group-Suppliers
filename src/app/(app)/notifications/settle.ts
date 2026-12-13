@@ -48,7 +48,9 @@ export async function settleNotifications(ctx: Ctx) {
       if (r) {
         // only notifications about the user's own step on the request: done once decided (by them or the chain moving on)
         const own = steps.filter((s) => s.requestId === r);
-        if (!own.length || mine.has(r)) continue;
+        if (mine.has(r)) continue;
+        // "awaiting your approval" for a request where this user holds no step (chain rebuilt, delegated): nothing to do
+        if (!own.length) { if (/ממתינה לאישורך/.test(n.title)) stale.push(n.id); continue; }
         const decidedAfter = own.some((s) => s.decidedById === ctx.user.id && s.decidedAt && s.decidedAt > n.createdAt);
         if (decidedAfter || PAST_APPROVAL.has(status.get(r) ?? "")) stale.push(n.id);
       } else if (link.startsWith("/finance")) {

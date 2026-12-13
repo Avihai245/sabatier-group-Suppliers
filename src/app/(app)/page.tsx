@@ -266,7 +266,7 @@ export default async function Dashboard() {
   );
 
   const box = "min-w-0 flex-[1_1_380px]";
-  const charts = payments && paidReqs.length > 0 && (
+  const charts = payments && !isClientMgr && paidReqs.length > 0 && (
     <div className="flex flex-wrap gap-4">
       <div className="min-w-0 flex-[1.6_1_420px]">
         <Card title={L("הוצאה על ספקים", "Supplier spend")} subtitle={`${L("שולם בפועל לפי חודש", "Actually paid, by month")} · ${L("מתחילת השנה", "Year to date")} ${money(ytd)}`}>
@@ -305,7 +305,7 @@ export default async function Dashboard() {
     ),
     showTimes && sla.some((s) => s.n > 0) && (
       <div key="times" className={box}>
-        <Card title={L("זמני אישור", "Approval times")} subtitle={L(`ממוצע 60 יום · יעד אישור ${ctx.org.slaDays} ימים`, `60-day average · approval target ${ctx.org.slaDays} days`)}>
+        <Card title={L("מהגשה עד אישור", "From submission to approval")} subtitle={L(`ממוצע 60 יום · יעד אישור ${ctx.org.slaDays} ימים`, `60-day average · approval target ${ctx.org.slaDays} days`)}>
           <ul className="space-y-3">
             {sla.map((s) => {
               const name = { manager: L("אישור מנהל", "Manager approval"), finance: L("אישור צוות הכספים", "Finance approval"), cfo: L("אישור סמנכ״ל כספים", "CFO approval") }[s.k];
@@ -321,7 +321,7 @@ export default async function Dashboard() {
         </Card>
       </div>
     ),
-    expiring.length > 0 && (
+    !isClientMgr && expiring.length > 0 && (
       <div key="expiring" className={box}>
         <Card title={L("מסמכים לקראת פקיעה", "Expiring documents")} actions={<ButtonLink href="/documents" size="sm" variant="ghost">{L("הכל", "All")}</ButtonLink>} pad={false}>
           <ul className="divide-y divide-[var(--line)]">
@@ -379,7 +379,7 @@ export default async function Dashboard() {
       <PageHeader
         kicker={`${L("לוח בקרה", "Dashboard")} · ${monthLabel(cur, locale)}`}
         title={`${greet}, ${ctx.user.name.split(" ")[0]}`}
-        actions={payments ? <ButtonLink href="/payments" variant="primary">{L("כל הדרישות", "All requests")}</ButtonLink> : undefined}
+        actions={isClientMgr ? <ButtonLink href="/clients" variant="primary">{L("לקוחות", "Clients")}</ButtonLink> : payments ? <ButtonLink href="/payments" variant="primary">{L("כל הדרישות", "All requests")}</ButtonLink> : undefined}
       />
       <WelcomeCard userKey={ctx.user.id} role={ctx.role} />
       {waiting}

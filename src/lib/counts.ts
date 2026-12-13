@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "./db";
-import type { Ctx } from "./auth";
+import { can, canEdit, type Ctx } from "./auth";
 
 /** Approval steps where it is actually this user's turn: pending, assigned to them (or their role when unassigned),
  * and the earliest pending step of its request. Later steps of the same chain wait and are not counted. */
@@ -43,7 +43,11 @@ export async function navCounts(ctx: Ctx) {
   const soon = new Date(Date.now() + 30 * 86400000);
   const [myApprovals, exceptions, pendingSuppliers, contractsPending, docsExpiring, openRequests, finance, receiptsMissing, unassignedCampaigns, unread] = await Promise.all([
     myTurnCount(ctx),
-    db.exception.count({ where: { organizationId: org, status: "open" } }),
+    (() => {
+      // only exceptions this user can decide (same rule as the dashboard): bank changes need verifyBank
+      const exTypes = [...(canEdit(ctx, "exceptions") ? [{ type: { not: "bank_change" } }] : []), ...(can(ctx, "verifyBank") ? [{ type: "bank_change" }] : [])];
+      return exTypes.length ? db.exception.count({ where: { organizationId: org, status: "open", OR: exTypes } }) : Promise.resolve(0);
+    })(),
     db.supplier.count({ where: { organizationId: org, status: "review" } }),
     db.contract.count({ where: { organizationId: org, status: { in: ["pending_company", "pending_supplier"] } } }),
     db.document.count({ where: { organizationId: org, required: true, validUntil: { lte: soon } } }),

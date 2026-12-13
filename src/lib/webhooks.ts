@@ -8,6 +8,18 @@ import { db } from "./db";
 export type WebhookEvent = "payment_request.submitted" | "payment_request.approved" | "payment.paid" | "supplier.activated" | "contract.signed" | "client.created";
 
 export const WEBHOOK_EVENTS: WebhookEvent[] = ["payment_request.submitted", "payment_request.approved", "payment.paid", "supplier.activated", "contract.signed", "client.created"];
+/** Event names in words, for screens (the codes stay for developers). */
+export const WEBHOOK_EVENT_LABEL: Record<string, [string, string]> = {
+  "*": ["כל האירועים", "All events"],
+  "payment_request.submitted": ["דרישת תשלום הוגשה", "Payment request submitted"],
+  "payment_request.approved": ["דרישת תשלום אושרה", "Payment request approved"],
+  "payment.paid": ["תשלום בוצע", "Payment made"],
+  "supplier.activated": ["ספק הופעל", "Supplier activated"],
+  "contract.signed": ["חוזה נחתם", "Contract signed"],
+  "client.created": ["לקוח נוצר", "Client created"],
+  "charge.succeeded": ["חיוב הצליח", "Charge succeeded"],
+  "charge.failed": ["חיוב נכשל", "Charge failed"],
+};
 
 /** Minutes after the previous attempt: 1m, 5m, 15m, 1h, 3h, 6h, 12h … capped so the last retry is ≤ 24h after creation. */
 const BACKOFF_MIN = [1, 5, 15, 60, 180, 360, 720];

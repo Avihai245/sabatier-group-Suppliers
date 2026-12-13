@@ -160,7 +160,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             </ul>
           )}
         </Card>
-        <Card title={L("זמן אישור לפי שלב", "Approval time by step")} subtitle={`${L("ממוצע ימים להחלטה מול יעד SLA", "Average days to decision vs SLA target")} ${sla} ${L("ימים", "days")}`}>
+        <Card title={L("זמן החלטה בכל שלב", "Decision time per step")} subtitle={`${L("ממוצע ימים להחלטה בכל שלב, מול יעד האישור", "Average days to decision vs SLA target")} ${sla} ${L("ימים", "days")}`}>
           {steps.length === 0 ? <Empty title={L("לא התקבלו החלטות בתקופה", "No decisions in this period")} /> : (
             <ul className="space-y-4">
               {steps.map((s) => {
@@ -179,7 +179,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
                   </li>
                 );
               })}
-              <li className="flex items-center gap-2 text-[12px] text-ink-3"><span className="inline-block h-3 w-[2px] bg-ink-3" /> {L("קו יעד SLA", "SLA target line")}</li>
+              <li className="flex items-center gap-2 text-[12px] text-ink-3"><span className="inline-block h-3 w-[2px] bg-ink-3" /> {L("קו יעד האישור", "SLA target line")}</li>
             </ul>
           )}
         </Card>

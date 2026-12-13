@@ -202,14 +202,22 @@ export async function engineAnswer(ctx: Ctx, q: string, locale: Locale): Promise
       if (!xs.length) return { text: L("אין שום דבר שמחכה לאישורך כרגע. התור ריק.", "Nothing is waiting for your approval right now. The queue is clear."), bullets: [], link: { label: L("האישורים שלי", "My approvals"), href: "/approvals" } };
       const sum = xs.reduce((a, x) => a + (x.currency === "USD" ? x.amount * rate : x.amount), 0);
       const late = xs.filter((x) => x.slaLate).length;
-      return { text: L(`${xs.length} דרישות ממתינות לאישורך בסך ${ils(sum)}${late ? `, ${late} מהן מעבר ל־SLA` : ""}.`, `${xs.length} requests await your approval, totalling ${ils(sum)}${late ? `; ${late} are past SLA` : ""}.`),
-        bullets: xs.slice(0, 5).map((x) => `${x.supplier} · ${amt(x.amount, x.currency)} · ${x.number}${x.waitingDays != null ? L(` · ממתין ${x.waitingDays} ימים`, ` · waiting ${x.waitingDays}d`) : ""}${x.slaLate ? " · SLA" : ""}`),
+      return { text: L(`${xs.length === 1 ? "דרישה אחת ממתינה" : `${xs.length} דרישות ממתינות`} לאישורך בסך ${ils(sum)}${late ? `, ${late} מהן מעבר ליעד האישור` : ""}.`, `${xs.length} requests await your approval, totalling ${ils(sum)}${late ? `; ${late} are past SLA` : ""}.`),
+        bullets: xs.slice(0, 5).map((x) => `${x.supplier} · ${amt(x.amount, x.currency)} · ${x.number}${x.waitingDays != null ? L(` · ממתין ${x.waitingDays} ימים`, ` · waiting ${x.waitingDays}d`) : ""}${x.slaLate ? L(" · עבר היעד", " · past deadline") : ""}`),
         link: { label: L("פתיחת תור האישורים", "Open approval queue"), href: "/approvals" } };
     }
     case "overdue": {
       const xs = await overdue(ctx);
       if (!xs.length) return { text: L("אין תשלומים באיחור. כל הדרישות הפתוחות בתוך המועד.", "Nothing is overdue. All open requests are within their due date."), bullets: [], link: { label: L("דרישות תשלום", "Payment requests"), href: "/payments" } };
-      return { text: L(`${xs.length} דרישות באיחור בסך ${ils(xs.reduce((a, x) => a + x.ils, 0))}.`, `${xs.length} overdue requests totalling ${ils(xs.reduce((a, x) => a + x.ils, 0))}.`),
+      const lateSum = ils(xs.reduce((a, x) => a + x.ils, 0));
+      // "how much do we owe … and what is late": answer both parts
+      let owed = "", owedEn = "";
+      if (/חייב|נותר לשלם|owe|outstanding/i.test(q)) {
+        const open = await db.paymentRequest.findMany({ where: { ...reqScope(ctx), status: { in: OPEN } }, select: { total: true, currency: true, rateAtApproval: true } });
+        const tot = ils(open.reduce((a, r) => a + toIls(r, ctx.org.usdRate), 0));
+        owed = `סה״כ פתוח לספקים ${tot} (${open.length === 1 ? "דרישה אחת" : `${open.length} דרישות`}). `; owedEn = `Open to suppliers: ${tot} (${open.length} request${open.length === 1 ? "" : "s"}). `;
+      }
+      return { text: L(`${owed}${xs.length === 1 ? "דרישה אחת באיחור" : `${xs.length} דרישות באיחור`} בסך ${lateSum}.`, `${owedEn}${xs.length} overdue request${xs.length === 1 ? "" : "s"} totalling ${lateSum}.`),
         bullets: xs.slice(0, 5).map((x) => `${x.supplier} · ${amt(x.amount, x.currency)} · ${L(`באיחור ${x.daysLate} ימים`, `${x.daysLate}d late`)} · ${label(REQUEST_STATUS, x.status, locale)}`),
         link: { label: L("פתיחת הדרישות באיחור", "Open overdue requests"), href: "/payments?view=overdue" } };
     }

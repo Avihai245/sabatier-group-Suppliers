@@ -6,7 +6,7 @@ import { dateTime, ago } from "@/lib/format";
 import { plural } from "@/lib/plural";
 import { PageHeader, Card, Pill, Empty, Denied, Notice, clsx } from "@/components/ui";
 import { getApiSettings, BUILTIN_TARGETS } from "@/lib/integrations";
-import { WEBHOOK_EVENTS } from "@/lib/webhooks";
+import { WEBHOOK_EVENTS, WEBHOOK_EVENT_LABEL } from "@/lib/webhooks";
 import { CodeBlock, CopyButton, NewKeyButton, RevokeKey, MappingForm, WebhookButton, WebhookOps, RetryButton, TestRequestButton, RevealSecret } from "./ui";
 import { SlackSettingsCard } from "@/app/(app)/notifications/SlackCard";
 
@@ -149,7 +149,7 @@ export default async function IntegrationsPage() {
           <ul className="divide-y divide-[var(--line)]">
             {hooks.map((w) => (
               <li key={w.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
-                <span className="ltr rounded bg-fill px-2 py-0.5 font-mono text-[12px]">{w.event}</span>
+                <span className="rounded bg-fill px-2 py-0.5 text-[12px]" title={w.event}>{WEBHOOK_EVENT_LABEL[w.event] ? L(...WEBHOOK_EVENT_LABEL[w.event]) : w.event}</span>
                 <div className="min-w-0 flex-1">
                   <div className="ltr truncate text-[13.5px]">{w.url}</div>
                   <div className="text-[12px] text-ink-3">{w.lastAt ? `${L("אחרון", "Last")}: ${w.lastStatus} · ${ago(w.lastAt, locale)}` : L("עוד לא נשלח", "Not sent yet")}{edit && <> · <RevealSecret secret={w.secret} /></>}</div>

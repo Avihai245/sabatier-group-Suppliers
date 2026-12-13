@@ -103,7 +103,7 @@ export const EXCEPTION_TYPES: Record<string, [string, string]> = {
   bank_change: ["שינוי פרטי בנק", "Bank details change"],
   amount_gap: ["פער סכום", "Amount discrepancy"],
   overdue: ["תשלום באיחור", "Overdue payment"],
-  sla: ["חריגת SLA", "SLA breach"],
+  sla: ["חריגה מיעד האישור", "Approval deadline missed"],
   budget: ["חריגת תקציב", "Budget overrun"],
   client_loss: ["רווחיות לקוח", "Client profitability"],
   charge_failed: ["חיוב לקוח נכשל", "Client charge failed"],

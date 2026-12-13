@@ -65,9 +65,9 @@ async function slaJob(orgId: string, slaDays: number) {
     if (s.approverId && (await once(orgId, "sla-reminder", `${s.id}:${s.approverId}`))) {
       const u = await db.user.findUnique({ where: { id: s.approverId } });
       // in-app notification + an explicit email (the SLA reminder is always emailed, digest users get it in the digest)
-      await db.notification.create({ data: { userId: s.approverId, kind: "approval", title: `תזכורת: ${r.number} ממתינה לאישורך מעבר ל־SLA · Past SLA`, body: `${r.supplier.name} · ${r.total.toLocaleString("en-US")} ${r.currency}`, link: `/payments/${r.id}` } });
+      await db.notification.create({ data: { userId: s.approverId, kind: "approval", title: `תזכורת: ${r.number} ממתינה לאישורך מעבר ליעד · Past the approval deadline`, body: `${r.supplier.name} · ${r.total.toLocaleString("en-US")} ${r.currency}`, link: `/payments/${r.id}` } });
       if (u && !u.digest) {
-        await sendMail(orgId, u.email, `תזכורת SLA · ${r.number}`, `<p>${esc(r.supplier.name)} · ${esc(r.invoiceNumber)} · ${r.total.toLocaleString("en-US")} ${r.currency}</p><p>הדרישה ממתינה לאישורך מעבר לזמן היעד · This request is waiting for your approval past its SLA.</p>${s.emailToken ? btn(appUrl(`/approve/${s.emailToken}`), "צפייה ואישור · Review & approve") : btn(appUrl(`/payments/${r.id}`), "פתיחה · Open")}`, "sla-reminder");
+        await sendMail(orgId, u.email, `תזכורת: עבר יעד האישור · ${r.number}`, `<p>${esc(r.supplier.name)} · ${esc(r.invoiceNumber)} · ${r.total.toLocaleString("en-US")} ${r.currency}</p><p>הדרישה ממתינה לאישורך מעבר לזמן היעד · This request is waiting for your approval past its SLA.</p>${s.emailToken ? btn(appUrl(`/approve/${s.emailToken}`), "צפייה ואישור · Review & approve") : btn(appUrl(`/payments/${r.id}`), "פתיחה · Open")}`, "sla-reminder");
       }
       reminded++;
     }
@@ -91,7 +91,7 @@ async function slaJob(orgId: string, slaDays: number) {
         data: { escalated: true, emailToken: token(18), approverId: to?.id ?? s.approverId, approverName: to?.name ?? s.approverName, slaDueAt: new Date(now.getTime() + slaDays * DAY), reason: `${s.reason ?? ""} · escalated${from ? `:${from.name}` : ""}`.replace(/^ · /, "") },
       });
       if (to) await notify([to.id], { kind: "approval", title: `הסלמה: ${r.number} הועברה אליך`, titleEn: `Escalated: ${r.number} was reassigned to you`, body: `${r.supplier.name} · ${from ? `${from.name} ` : ""}לא אישר/ה בזמן`, bodyEn: `${r.supplier.name} · ${from ? `${from.name} ` : ""}did not approve in time`, link: `/payments/${r.id}` });
-      await exceptionOnce(orgId, `sla:${s.id}`, { type: "sla", severity: "medium", title: `חריגת SLA · ${r.number}`, titleEn: `SLA breach · ${r.number}`, detail: `${r.supplier.name} · ממתינה מעל פי 2 מזמן היעד אצל ${from?.name ?? "—"} · הועברה ל${to?.name ?? "—"}`, detailEn: `${r.supplier.name} · waiting more than twice the target time with ${from?.name ?? "?"} · reassigned to ${to?.name ?? "?"}`, supplierId: r.supplierId, requestId: r.id, amount: r.total, currency: r.currency });
+      await exceptionOnce(orgId, `sla:${s.id}`, { type: "sla", severity: "medium", title: `חריגה מיעד האישור · ${r.number}`, titleEn: `Approval deadline missed · ${r.number}`, detail: `${r.supplier.name} · ממתינה מעל פי 2 מזמן היעד אצל ${from?.name ?? "—"} · הועברה ל${to?.name ?? "—"}`, detailEn: `${r.supplier.name} · waiting more than twice the target time with ${from?.name ?? "?"} · reassigned to ${to?.name ?? "?"}`, supplierId: r.supplierId, requestId: r.id, amount: r.total, currency: r.currency });
       await audit(null, { orgId, action: "approval.escalated", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { approver: from?.name ?? null }, after: { approver: to?.name ?? null, step: s.kind }, source: "system", actorName: "system" });
       escalated++;
     }
