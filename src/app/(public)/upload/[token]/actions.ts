@@ -7,6 +7,7 @@ import { saveUpload, fileFrom, DOCS_ONLY } from "@/lib/files";
 import { nextNumber } from "@/lib/numbering";
 import { notify } from "@/lib/notify";
 import { recordReceipt } from "@/lib/receipts";
+import { limitHit } from "@/lib/portal";
 import { resolveUpload } from "./lib";
 
 const OK_TYPES = ["application/pdf", "image/jpeg", "image/jpg", "image/png"];
@@ -14,14 +15,14 @@ const OK_TYPES = ["application/pdf", "image/jpeg", "image/jpg", "image/png"];
 export async function supplierUploadAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
   const { L } = await getI18n();
   return run(async () => {
-    const u = await resolveUpload(str(fd, "token"));
+    const tk = str(fd, "token");
+    // the token and the supplier's own payments are the authority; uploads per link are rate-limited
+    const lim = limitHit(`upload:${tk.slice(0, 64)}`, 12, 60 * 60000);
+    if (!lim.ok) return { ok: false, error: L(`נשלחו הרבה מסמכים דרך הקישור הזה. נסו שוב בעוד ${lim.retryMinutes} דקות`, `Many documents were sent through this link. Try again in ${lim.retryMinutes} minutes`) };
+    const u = await resolveUpload(tk);
     if (!u || !u.open) return { ok: false, error: L("הקישור אינו תקף עוד", "This link is no longer valid") };
     const { dr } = u;
     const fe: Record<string, string> = {};
-    const supNo = str(fd, "supplierNo").toUpperCase().replace(/\s/g, "");
-    const norm = (s: string) => s.replace(/^SUP-?0*/i, "");
-    if (!supNo) fe.supplierNo = L("שדה חובה", "Required");
-    else if (supNo !== dr.supplier.number && norm(supNo) !== norm(dr.supplier.number)) fe.supplierNo = L("מספר הספק אינו תואם לקישור", "Supplier number does not match this link");
     const paymentId = str(fd, "paymentId");
     const pay = paymentId ? u.pays.find((p) => p.id === paymentId) : null;
     if (paymentId && !pay) fe.paymentId = L("תשלום לא מוכר", "Unknown payment");
@@ -37,12 +38,11 @@ export async function supplierUploadAction(_: ActionResult, fd: FormData): Promi
     if (!file) fe.file = L("יש לצרף קובץ", "Attach a file");
     else if (file.size > 10 * 1024 * 1024) fe.file = L("הקובץ גדול מ־10MB", "File is larger than 10MB");
     else if (!OK_TYPES.includes(file.type)) fe.file = L("רק PDF, JPG או PNG", "PDF, JPG or PNG only");
-    const month = str(fd, "month"), year = str(fd, "year");
-    if (!/^\d{2}$/.test(month) || !/^\d{4}$/.test(year)) fe.month = L("יש לבחור חודש ושנה", "Choose month and year");
+    // the billing month comes from the payment (or from the request itself), never from the visitor
+    const period = pay?.request.billingMonth ?? dr.period ?? new Date().toISOString().slice(0, 7);
     if (Object.keys(fe).length) return { ok: false, error: L("יש לתקן את השדות המסומנים", "Fix the highlighted fields"), fieldErrors: fe };
 
     const saved = await saveUpload(file!, "receipts", DOCS_ONLY);
-    const period = `${year}-${month}`;
     const actor = `${dr.supplier.contactName ?? dr.supplier.name} (${L("ספק", "supplier")})`;
     let docId: string | null;
     if (pay) {

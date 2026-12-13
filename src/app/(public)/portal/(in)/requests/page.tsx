@@ -1,23 +1,31 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { money, date, monthLabel } from "@/lib/format";
-import { PageHeader, StatusPill, Empty, ButtonLink, Tabs } from "@/components/ui";
-import { REQUEST_STATUS, OPEN_REQUEST } from "@/lib/status";
-import { portalCtx } from "../../_lib/ctx";
+import { PageHeader, Empty, ButtonLink, Tabs } from "@/components/ui";
+import { OPEN_REQUEST } from "@/lib/status";
+import { portalCtx, duplicateHints } from "../../_lib/ctx";
+import { nextLine, supplierCanFix, type PStatusInput } from "../../_lib/pstatus";
+import { PStatusPill } from "../../_components/PStatus";
 
 export default async function PortalRequests({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { sup, L, locale } = await portalCtx();
   const tab = (await searchParams).tab ?? "all";
-  const all = await db.paymentRequest.findMany({ where: { supplierId: sup.id, status: { not: "draft" } }, orderBy: { createdAt: "desc" } });
-  const groups: Record<string, (s: string) => boolean> = {
+  const all = await db.paymentRequest.findMany({
+    where: { supplierId: sup.id, status: { not: "draft" } }, orderBy: { createdAt: "desc" },
+    include: { steps: { orderBy: { order: "asc" }, select: { decision: true, approverName: true } }, payments: { where: { status: "planned" }, select: { batch: { select: { executeDate: true } } } } },
+  });
+  const dups = await duplicateHints(sup.id, all.filter((r) => OPEN_REQUEST.includes(r.status)));
+  const si = (r: (typeof all)[number]): PStatusInput => ({ status: r.status, steps: r.steps, dueDate: r.dueDate, paidAt: r.paidAt, scheduledFor: r.payments.find((p) => p.batch?.executeDate)?.batch?.executeDate ?? null, duplicateOf: dups.get(r.id) ?? null, source: r.source });
+  type R = (typeof all)[number];
+  const groups: Record<string, (r: R) => boolean> = {
     all: () => true,
-    open: (s) => OPEN_REQUEST.includes(s) && s !== "changes",
-    changes: (s) => s === "changes",
-    paid: (s) => s === "paid",
-    closed: (s) => ["rejected", "cancelled", "credited"].includes(s),
+    open: (r) => OPEN_REQUEST.includes(r.status) && !supplierCanFix(r),
+    changes: (r) => supplierCanFix(r),
+    paid: (r) => r.status === "paid",
+    closed: (r) => ["rejected", "cancelled", "credited"].includes(r.status),
   };
-  const list = all.filter((r) => (groups[tab] ?? groups.all)(r.status));
-  const n = (k: string) => all.filter((r) => groups[k](r.status)).length;
+  const list = all.filter((r) => (groups[tab] ?? groups.all)(r));
+  const n = (k: string) => all.filter((r) => groups[k](r)).length;
   return (
     <div>
       <PageHeader kicker={L("פורטל ספקים", "Supplier portal")} title={L("הדרישות שלי", "My requests")} subtitle={L("אותו מעקב שהחברה רואה — מהגשה ועד תשלום.", "The same tracking the company sees — from submission to payment.")}
@@ -42,12 +50,13 @@ export default async function PortalRequests({ searchParams }: { searchParams: P
                   <div className="flex items-center gap-2">
                     <span className="ltr text-[13px] text-ink-3">{r.number}</span>
                     <span className="flex-1" />
-                    <StatusPill map={REQUEST_STATUS} value={r.status} locale={locale} />
+                    <PStatusPill i={si(r)} locale={locale} />
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-2">
                     <div className="min-w-0 flex-1 truncate text-[14px]">{L("חשבונית", "Invoice")} <span className="ltr">{r.invoiceNumber}</span> · {monthLabel(r.billingMonth, locale)}</div>
                     <div className="num text-[15px] font-semibold">{money(r.total, r.currency)}</div>
                   </div>
+                  {nextLine(si(r), locale) && <div className="mt-1 text-[12.5px] text-ink-3">{nextLine(si(r), locale)}</div>}
                 </Link>
               </li>
             ))}
@@ -61,7 +70,7 @@ export default async function PortalRequests({ searchParams }: { searchParams: P
                   <td><span className="ltr">{r.invoiceNumber}</span></td>
                   <td>{monthLabel(r.billingMonth, locale)}</td>
                   <td className="num">{date(r.submittedAt ?? r.createdAt)}</td>
-                  <td><StatusPill map={REQUEST_STATUS} value={r.status} locale={locale} /></td>
+                  <td><PStatusPill i={si(r)} locale={locale} />{nextLine(si(r), locale) && <div className="mt-0.5 text-[12px] text-ink-3">{nextLine(si(r), locale)}</div>}</td>
                   <td className="text-end"><span className="num font-medium">{money(r.total, r.currency)}</span></td>
                 </tr>
               ))}

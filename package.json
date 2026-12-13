@@ -14,7 +14,9 @@
     "setup": "prisma db push && npm run db:seed",
     "qa:smoke": "node scripts/qa/smoke.js",
     "qa:esign": "node scripts/qa/esign.js",
-    "qa:perms": "node scripts/qa/perms.js"
+    "qa:perms": "node scripts/qa/perms.js",
+    "qa:portal": "node scripts/qa/portal.js",
+    "qa:extract": "node scripts/qa/extract.test.js"
   },
   "dependencies": {
     "@fontsource-variable/heebo": "^5.3.1",

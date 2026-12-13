@@ -28,7 +28,7 @@ export default async function NewPortalRequest() {
           currentMonth={ym()}
           budgetRequired={budgetOn}
           ownerName={ownerName}
-          budgets={budgets.map((b) => ({ id: b.id, label: `${b.project} · ${monthLabel(b.month, locale)}`, remaining: Math.max(0, Math.round((b.budget - b.used) * 100) / 100) }))}
+          budgets={budgets.map((b) => ({ id: b.id, label: `${b.project} · ${monthLabel(b.month, locale)}`, remaining: Math.max(0, Math.round((b.budget - b.used) * 100) / 100), month: b.month }))}
         />
       )}
     </div>

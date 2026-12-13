@@ -32,7 +32,9 @@ export default async function PortalDocuments() {
               <li key={d.id} className="flex items-center gap-3 px-5 py-3">
                 <span className="dot dot-hollow text-accent" />
                 <div className="min-w-0 flex-1"><div className="text-[13.5px]">{tName(d.type, d.type)}{d.period ? ` · ${monthLabel(d.period, locale)}` : ""}</div>{d.note && <div className="text-[12px] text-ink-3">{d.note}</div>}</div>
-                <Link href={`/upload/${d.token}`} className="btn btn-sm btn-primary">{L("העלאה", "Upload")}</Link>
+                {!CERT_EXCLUDE.includes(d.type)
+                  ? <CertUploadButton types={types} fixedType={d.type} label={L("העלאה", "Upload")} primary />
+                  : <Link href={d.paymentId ? `/portal/payments#p-${d.paymentId}` : d.type === "tax_invoice" ? `/upload/${d.token}` : "/portal/payments"} className="btn btn-sm btn-primary">{L("העלאה", "Upload")}</Link>}
               </li>
             ))}
           </ul>
@@ -57,7 +59,7 @@ export default async function PortalDocuments() {
                   <div className="min-w-0 flex-1 basis-48">
                     <div className="truncate text-[13.5px] font-medium">{tName(d.type, d.name)}</div>
                     <div className="text-[12px] text-ink-3">
-                      {d.validUntil ? <>{L("בתוקף עד", "Valid until")} <span className="num">{date(d.validUntil)}</span>{days !== null && days >= 0 && days <= 30 ? <> · {L(`עוד ${days} ימים`, `${days} days left`)}</> : null}</> : L("ללא תאריך תוקף", "No expiry date")}
+                      {d.validUntil ? <>{L("בתוקף עד", "Valid until")} <span className="num">{date(d.validUntil)}</span>{days !== null && days >= 0 && days <= 30 ? <> · {L(`עוד ${days} ימים`, `${days} days left`)}</> : null}</> : L("ללא תאריך תפוגה", "No expiry date")}
                       {d.version > 1 && <> · {L("גרסה", "version")} <span className="num">{d.version}</span></>}
                     </div>
                   </div>

@@ -10,7 +10,9 @@ export async function sendMail(orgId: string, to: string, subject: string, html:
   const body = wrap(subject, sanitize(html));
   const live = !!process.env.SMTP_HOST;
   // With real delivery the stored copy is a record, not the message: codes and personal links are removed from it.
-  const row = await db.emailOutbox.create({ data: { organizationId: orgId, to, subject, html: live ? redact(body) : body, kind, status: "queued" } });
+  // one-time-code mails carry the code in the subject and body: the stored record keeps neither
+  const otp = (v: string) => (live && kind === "otp" ? v.replace(/\b\d{6}\b/g, "••••••") : v);
+  const row = await db.emailOutbox.create({ data: { organizationId: orgId, to, subject: otp(subject), html: live ? otp(redact(body)) : body, kind, status: "queued" } });
   if (!live) {
     await db.emailOutbox.update({ where: { id: row.id }, data: { status: "logged", sentAt: new Date() } });
     return row;

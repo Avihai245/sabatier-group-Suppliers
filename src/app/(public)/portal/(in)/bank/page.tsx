@@ -17,10 +17,10 @@ export default async function PortalBank() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
-      <PageHeader kicker={L("פורטל ספקים", "Supplier portal")} title={L("פרטי בנק", "Bank details")} subtitle={L("התשלומים מועברים לחשבון המאומת בלבד. שינוי מחייב אימות זהות ואימות של החברה.", "Payments go to the verified account only. A change requires identity re-verification and company verification.")} />
+      <PageHeader kicker={L("פורטל ספקים", "Supplier portal")} title={L("פרטי בנק", "Bank details")} subtitle={L("התשלומים מועברים לחשבון המאומת בלבד. שינוי מחייב אימות זהות ואימות של החברה — עד לאימות לא יבוצעו תשלומים.", "Payments go to the verified account only. A change needs identity re-verification and company verification. No payments are made until it is verified.")} />
       {pending && (
-        <Notice tone="warn" title={L("שינוי פרטי בנק ממתין לאימות — התשלומים מושהים", "Bank change pending verification — payments paused")}>
-          {L(`החשבון החדש (${mask(pending.accountNumber)}) נבדק על ידי מחלקת הכספים, כולל אימות טלפוני. עד לאימות, התשלומים לא יבוצעו. החשבון הקודם נשאר הפעיל.`, `The new account (${mask(pending.accountNumber)}) is being verified by finance, including a phone check. Until then payments are on hold. Your previous account stays active.`)}
+        <Notice tone="warn" title={L("שינוי פרטי בנק ממתין לאימות — עד לאימות לא יבוצעו תשלומים", "Bank change pending verification. No payments until it is verified")}>
+          {L("החשבון החדש", "The new account")} (<span className="ltr inline-block num">{mask(pending.accountNumber)}</span>) {L("נבדק על ידי צוות הכספים, כולל אימות טלפוני. עד לאימות לא יבוצעו תשלומים.", "is being verified by the finance team, including a phone check. No payments are made until then.")}
         </Notice>
       )}
       <Card title={L("החשבון הפעיל", "Active account")}>

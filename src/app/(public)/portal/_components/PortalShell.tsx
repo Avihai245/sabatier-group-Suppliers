@@ -43,7 +43,6 @@ export function PortalShell({ org, supplier, badges, children }: Props) {
             <LangSwitch />
             <form action={portalLogout}><button className="btn btn-ghost btn-sm" type="submit"><LogOut size={15} strokeWidth={1.6} />{L("יציאה", "Sign out")}</button></form>
           </div>
-          <div className="md:hidden"><button type="button" className="btn btn-ghost btn-icon" aria-label={L("תפריט", "Menu")} onClick={() => setMore(true)}><Menu size={18} strokeWidth={1.6} /></button></div>
         </div>
         <nav className="mx-auto hidden max-w-5xl px-4 md:block md:px-6">
           <div className="tabs border-b-0">
@@ -94,7 +93,7 @@ export function PortalShell({ org, supplier, badges, children }: Props) {
             <div className="mb-2 flex items-center gap-3 border-b border-line pb-3">
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{supplier.name}</div>
-                <div className="truncate text-[12px] text-ink-3"><span className="ltr">{supplier.number}</span> · {supplier.actor}</div>
+                <div className="truncate text-[12px] text-ink-3"><span className="ltr inline-block">{supplier.number}</span> · {supplier.actor}</div>
               </div>
               <button type="button" className="btn btn-ghost btn-icon" aria-label={L("סגירה", "Close")} onClick={() => setMore(false)}><X size={18} strokeWidth={1.6} /></button>
             </div>

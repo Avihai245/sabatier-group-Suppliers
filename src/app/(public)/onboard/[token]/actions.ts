@@ -6,7 +6,7 @@ import { db, j } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { nextNumber } from "@/lib/numbering";
 import { notify, usersByRole } from "@/lib/notify";
-import { sendMail } from "@/lib/mail";
+import { sendMail, appUrl, btn, esc } from "@/lib/mail";
 import { saveUpload, fileFrom, DOCS_ONLY } from "@/lib/files";
 import { getI18n } from "@/i18n";
 import { DOC_TYPES, SUPPLIER_TRANSITIONS } from "@/lib/status";
@@ -60,6 +60,11 @@ export async function checkLegalId(token: string, legalId: string): Promise<R> {
   return { ok: true };
 }
 
+/** Foreign supplier by answer, else by the template the invitation was sent with. */
+function isForeign(fc: { entity: string | null }, a: Answers) {
+  return a.entityType ? a.entityType === "foreign" : fc.entity === "foreign";
+}
+
 async function sniff(f: File) {
   const head = new Uint8Array(await f.slice(0, 8).arrayBuffer());
   const s = String.fromCharCode(...head);
@@ -80,6 +85,8 @@ export async function uploadOnboardingDoc(fd: FormData): Promise<R<{ id: string;
     const fc = await formContext(x.inv);
     const form = formFor(fc, clean(j(x.inv.answers, {})));
     const allowed = new Set([...form.docs, ...fc.docs, ...(fc.foreign?.docs ?? []), ...(fc.domestic?.docs ?? [])]);
+    // the withholding certificate is optional for Israeli suppliers (without it 30% is withheld)
+    if (!isForeign(fc, clean(j(x.inv.answers, {})))) allowed.add("withholding");
     if (!DOC_TYPES[type] || !allowed.has(type)) return { ok: false, error: L("סוג מסמך לא צפוי", "Unexpected document type") };
     const f = fileFrom(fd, "file");
     if (!f) return { ok: false, error: L("יש לבחור קובץ", "Choose a file") };
@@ -147,12 +154,16 @@ export async function submitOnboarding(token: string, answers: Answers): Promise
     if (s.status !== to && !(SUPPLIER_TRANSITIONS[s.status] ?? []).includes(to) && !["invited", "expired"].includes(s.status))
       return { ok: false, error: L("לא ניתן לשלוח במצב הנוכחי של הספק", "Can't submit in the supplier's current state") };
     const wh = Number(a.withholdingRate);
+    // no withholding question any more: an Israeli supplier without a certificate is withheld at the full 30%
+    const hasWhCert = docs.some((d) => d.type === "withholding");
+    const whRate = Number.isFinite(wh) && a.withholdingRate !== undefined && a.withholdingRate !== "" ? wh
+      : !isForeign(fc, a) && !hasWhCert && !s.withholdingRate ? 30 : s.withholdingRate;
     await db.supplier.update({
       where: { id: s.id },
       data: {
         name: a.legalName || s.name, legalId: a.legalId || s.legalId, entityType: a.entityType || s.entityType, address: a.address || s.address,
         contactName: a.contactName || s.contactName, email: (a.email || s.email || "").toLowerCase() || null, phone: a.phone || s.phone, taxFileNo: a.taxFileNo || s.taxFileNo,
-        withholdingRate: Number.isFinite(wh) && a.withholdingRate !== undefined && a.withholdingRate !== "" ? wh : s.withholdingRate,
+        withholdingRate: whRate,
         currency: a.entityType === "foreign" && s.currency === "ILS" ? "USD" : s.currency,
         status: to, statusNote: missing.length ? `חסרים מסמכים · Missing documents: ${missing.map((t) => DOC_TYPES[t] ? `${DOC_TYPES[t][0]} (${DOC_TYPES[t][1]})` : t).join(", ")}` : null,
       },
@@ -178,8 +189,10 @@ export async function submitOnboarding(token: string, answers: Answers): Promise
       bodyEn: to === "review" ? "Pending review and approval" : `Missing: ${missing.map((t) => DOC_TYPES[t]?.[1] ?? t).join(", ")}`, link: `/suppliers/${s.id}`,
     });
     const em = (a.email || x.inv.email).toLowerCase();
+    // the signed agreement is reachable in the portal (sign-in with a code), never through a public file link
+    const docsLink = appUrl("/portal/documents");
     if (em) await sendMail(x.inv.organizationId, em, `קיבלנו את הפרטים · We received your details`,
-      `<p>שלום ${a.contactName || ""},</p><p>${x.org.name} תבדוק את הפרטים. כשהחשבון יאושר תקבלו מייל עם כניסה לאזור האישי.${missing.length ? ` שימו לב: חסרים עדיין ${missing.length} מסמכים.` : ""}</p><p>${x.org.nameEn || x.org.name} will review your details. You'll get an email with portal access once approved.</p>`, "onboarding_submitted");
+      `<div style="direction:rtl;text-align:right"><p>שלום ${esc(a.contactName || "")},</p><p>${esc(x.org.name)} תבדוק את הפרטים. כשהחשבון יאושר תקבלו מייל עם כניסה לפורטל הספקים.${missing.length ? ` שימו לב: ${missing.length === 1 ? "חסר עדיין מסמך אחד" : `חסרים עדיין ${missing.length} מסמכים`} — אפשר להשלים מאותו קישור.` : ""}</p>${fc.hasContract ? `<p>עותק חתום של ההסכם שמור בפורטל הספקים, בעמוד "מסמכים וחוזים" (הכניסה בקוד חד־פעמי, לאחר אישור החשבון).</p>` : ""}</div><hr><div style="direction:ltr;text-align:left"><p>${esc(x.org.nameEn || x.org.name)} will review your details. You'll get an email with supplier-portal access once approved.${missing.length ? ` Note: ${missing.length === 1 ? "1 document is" : `${missing.length} documents are`} still missing; you can add them from the same link.` : ""}</p>${fc.hasContract ? `<p>A signed copy of the agreement is kept in the supplier portal under "Documents & contracts" (sign in with a one-time code once your account is approved).</p>` : ""}</div>${fc.hasContract ? btn(docsLink, "ההסכם החתום בפורטל · Signed agreement in the portal") : ""}`, "onboarding_submitted");
     return { ok: true, data: { status: to } };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };

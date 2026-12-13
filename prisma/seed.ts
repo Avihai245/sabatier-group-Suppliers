@@ -87,17 +87,13 @@ async function main() {
       { key: "legalId", label: entity === "foreign" ? "מספר רישום / EIN" : "ח.פ / ע.מ", labelEn: entity === "foreign" ? "Registration no. / EIN" : "Company / dealer ID", type: entity === "foreign" ? "text" : "israeli_id", required: true },
       { key: "entityType", label: "סוג עסק", labelEn: "Business type", type: "select", required: true, options: ["company", "licensed", "exempt", "foreign"] },
       { key: "address", label: "כתובת העסק", labelEn: "Business address", type: "text", required: true },
+      // no withholding-rate / file-number questions: the withholding certificate is asked for in the documents step
+      ...(entity === "foreign" ? [{ key: "taxCountry", label: "מדינת תושבות מס", labelEn: "Tax residence country", type: "text", required: true }] : []),
     ] },
     { key: "contact", title: "איש קשר", titleEn: "Contact", fields: [
       { key: "contactName", label: "שם מלא", labelEn: "Full name", type: "text", required: true },
       { key: "email", label: "אימייל", labelEn: "Email", type: "email", required: true },
       { key: "phone", label: "טלפון", labelEn: "Phone", type: "phone", required: true },
-    ] },
-    { key: "tax", title: "פרטי מס", titleEn: "Tax details", fields: entity === "foreign" ? [
-      { key: "taxCountry", label: "מדינת תושבות מס", labelEn: "Tax residence country", type: "text", required: true },
-    ] : [
-      { key: "taxFileNo", label: "מספר תיק ניכויים", labelEn: "Withholding file no.", type: "text", required: false },
-      { key: "withholdingRate", label: "שיעור ניכוי במקור", labelEn: "Withholding rate", type: "select", required: true, options: ["0", "5", "20", "30"] },
     ] },
     { key: "bank", title: "פרטי בנק", titleEn: "Bank details", fields: entity === "foreign" ? [
       { key: "bankName", label: "שם הבנק", labelEn: "Bank name", type: "text", required: true },
@@ -105,7 +101,8 @@ async function main() {
       { key: "swift", label: "SWIFT", labelEn: "SWIFT", type: "text", required: true },
       { key: "holderName", label: "שם בעל החשבון", labelEn: "Account holder", type: "text", required: true },
     ] : [
-      { key: "bankName", label: "בנק", labelEn: "Bank", type: "select", required: true, options: ["לאומי (10)", "הפועלים (12)", "דיסקונט (11)", "מזרחי טפחות (20)", "הבינלאומי (31)"] },
+      // rendered as the full Israeli bank picker (src/lib/banks.ts) with "another bank"; stored as "בנק לאומי (10)"
+      { key: "bankName", label: "בנק", labelEn: "Bank", type: "text", required: true },
       { key: "branch", label: "סניף", labelEn: "Branch", type: "number", required: true },
       { key: "accountNumber", label: "מספר חשבון", labelEn: "Account number", type: "number", required: true },
       { key: "holderName", label: "שם בעל החשבון", labelEn: "Account holder", type: "text", required: true },
@@ -114,8 +111,8 @@ async function main() {
     { key: "agreement", title: "הסכם", titleEn: "Agreement", fields: [] },
     { key: "review", title: "סקירה ושליחה", titleEn: "Review & submit", fields: [] },
   ]);
-  const frmCompany = await db.formTemplate.create({ data: { organizationId: O, code: "FRM-001", name: "חברה בע״מ", nameEn: "Company Ltd", entityType: "company", note: "ספק ישראלי · ח.פ", steps: steps("company"), requiredDocs: JSON.stringify(["books", "withholding", "incorporation", "bank_ownership"]) } });
-  await db.formTemplate.create({ data: { organizationId: O, code: "FRM-002", name: "עוסק מורשה / פטור", nameEn: "Licensed / exempt dealer", entityType: "licensed", note: "עצמאי · ע.מ", steps: steps("licensed"), requiredDocs: JSON.stringify(["books", "withholding", "bank_ownership"]) } });
+  const frmCompany = await db.formTemplate.create({ data: { organizationId: O, code: "FRM-001", name: "חברה בע״מ", nameEn: "Company Ltd", entityType: "company", note: "ספק ישראלי · ח.פ", steps: steps("company"), requiredDocs: JSON.stringify(["books", "incorporation", "bank_ownership"]) } });
+  await db.formTemplate.create({ data: { organizationId: O, code: "FRM-002", name: "עוסק מורשה / פטור", nameEn: "Licensed / exempt dealer", entityType: "licensed", note: "עצמאי · ע.מ", steps: steps("licensed"), requiredDocs: JSON.stringify(["books", "bank_ownership"]) } });
   await db.formTemplate.create({ data: { organizationId: O, code: "FRM-003", name: "ספק חו״ל", nameEn: "Foreign supplier", entityType: "foreign", note: "W-8 / W-9 · SWIFT", steps: steps("foreign"), requiredDocs: JSON.stringify(["w8", "bank_ownership"]) } });
 
   const sigFields = JSON.stringify([

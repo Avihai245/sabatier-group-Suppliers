@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/client";
 import { useI18n } from "@/i18n/client";
 import type { ActionResult } from "@/lib/action";
+import { focusFirstError } from "./focusError";
 
 type FormAction = (prev: ActionResult, fd: FormData) => Promise<ActionResult>;
 
@@ -28,7 +29,10 @@ export function PForm({ action, children, className, reset, onDone, successToast
           if (reset) ref.current?.reset();
           onDone?.(r);
           if (r.redirect) router.push(r.redirect); else router.refresh();
-        } else if (r.error) toast({ tone: "bad", title: L("הפעולה לא בוצעה", "Action failed"), body: r.error });
+        } else {
+          if (r.error) toast({ tone: "bad", title: L("הפעולה לא בוצעה", "Action failed"), body: r.error });
+          focusFirstError(ref.current, r.fieldErrors);
+        }
       });
     }}>
       {children({ ...state, pending })}

@@ -8,7 +8,7 @@ export const metadata = { title: "Payrail · פורטל ספקים · Supplier p
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const { sup, org, locale, actor } = await portalCtx();
   const [changes, missingReceipts, docs, sigs, docReqs, pendingBank] = await Promise.all([
-    db.paymentRequest.count({ where: { supplierId: sup.id, status: "changes" } }),
+    db.paymentRequest.count({ where: { supplierId: sup.id, status: "changes", source: "portal" } }), // staff-entered requests go back to staff
     db.payment.count({ where: { request: { supplierId: sup.id }, status: "paid", receiptStatus: "missing" } }),
     db.document.findMany({ where: { supplierId: sup.id, required: true, type: { notIn: CERT_EXCLUDE } }, select: { status: true, validUntil: true } }),
     db.signature.count({ where: { signerRole: "supplier", status: "pending", contract: { supplierId: sup.id, status: "pending_supplier" } } }),

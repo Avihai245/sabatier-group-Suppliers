@@ -4,6 +4,7 @@ import "server-only";
 import { db, j } from "../db";
 import { notify } from "../notify";
 import { sendMail, appUrl, btn, esc } from "../mail";
+import { mailRequestUpdate, requestUpdateText, requestLink } from "../supplierMail";
 import { token } from "../auth";
 import type { Ctx } from "../auth";
 import { ROLE_DEFAULTS, restrictActions, type Role } from "../perms";
@@ -229,11 +230,21 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   return "approved";
 }
 
-/** Message to the supplier: email + portal thread. */
+/** Message to the supplier: email + portal thread, in the supplier's words (Hebrew + English), linking to the request. */
 export async function tellSupplier(requestId: string, subject: string, body: string) {
   const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId }, include: { supplier: true } });
+  const kind = /אושרה|approved/i.test(subject) ? "approved" : /תיקון|change|fix/i.test(subject) ? "changes" : /נדחתה|reject/i.test(subject) ? "rejected" : null;
+  // a staff-entered request returned for changes goes back to the staff member who entered it, not to the supplier
+  if (kind === "changes" && r.source !== "portal") return;
+  if (kind) {
+    const comment = kind === "approved" ? "" : body.replace(/^\s*(נימוק|הערת החברה|reason|comment)\s*:\s*/i, "");
+    const t = requestUpdateText(kind, r, comment);
+    await db.message.create({ data: { organizationId: r.organizationId, entityType: "request", entityId: r.id, channel: "supplier", authorName: "מערכת · System", text: `${t.body.he}\n${t.body.en}` } });
+    await mailRequestUpdate(r.id, kind, comment);
+    return;
+  }
   await db.message.create({ data: { organizationId: r.organizationId, entityType: "request", entityId: r.id, channel: "supplier", authorName: "מערכת · System", text: `${subject}. ${body}` } });
-  if (r.supplier.email) await sendMail(r.organizationId, r.supplier.email, subject, `<p>${body}</p>${btn(appUrl("/portal"), "לפורטל הספקים · Supplier portal")}`, "supplier");
+  if (r.supplier.email) await sendMail(r.organizationId, r.supplier.email, subject, `<p>${esc(body)}</p>${btn(requestLink(r.id), "לצפייה בפורטל · View in the portal")}`, "supplier");
 }
 
 /** Budget usage is consumed on submission and released if the request is rejected / returned / cancelled (credit notes never consume). */
