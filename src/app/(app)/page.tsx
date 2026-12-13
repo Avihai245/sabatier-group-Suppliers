@@ -5,15 +5,15 @@ import Link from "next/link";
 import { requireUser, canView, canEdit, can, sees, type Ctx } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { firstScreen } from "@/components/shell/resolve";
-import { db, j } from "@/lib/db";
+import { db } from "@/lib/db";
 import { getI18n } from "@/i18n";
 import { money, monthLabel, ym, addMonths, ago, date, daysBetween } from "@/lib/format";
 import { plural } from "@/lib/plural";
 import { Card, Kpi, Pill, StatusPill, Empty, Avatar, PageHeader, ButtonLink } from "@/components/ui";
 import { WelcomeCard } from "@/components/shell/WelcomeCard";
 import { Bars, Share } from "@/components/charts";
-import { REQUEST_STATUS, SEVERITY, DOC_TYPES, catLabel, label, pair } from "@/lib/status";
-import type { Flag } from "@/lib/engine/validation";
+import { REQUEST_STATUS, SEVERITY, DOC_TYPES, EXCEPTION_TYPES, catLabel, label, pair } from "@/lib/status";
+import { parseFlags, validateMany, liveFlags } from "@/lib/engine/validation";
 import { auditLabel } from "@/lib/auditLabels";
 import { currentSigner } from "@/lib/contracts";
 import { clientFinancials } from "@/lib/clients";
@@ -81,7 +81,7 @@ export default async function Dashboard() {
     reviewer ? db.document.findMany({ where: { organizationId: O, status: "pending", supplierId: { not: null }, type: { in: [...CERT_TYPES] } }, include: { supplier: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" }, take: 30 }) : Promise.resolve([]),
     docGaps ? missingDocs(O) : Promise.resolve([]),
     assignsCampaigns ? db.campaign.count({ where: { organizationId: O, clientId: null } }) : Promise.resolve(0),
-    payments ? db.paymentRequest.findMany({ where: { ...reqScope(ctx), status: { in: OPEN } }, select: { total: true, currency: true, status: true, dueDate: true } }) : Promise.resolve([]),
+    payments ? db.paymentRequest.findMany({ where: { ...reqScope(ctx), status: { in: OPEN } }, select: { total: true, currency: true, status: true, dueDate: true, kind: true } }) : Promise.resolve([]),
     // only what the charts need, from the earliest month any of them shows (9-month trend, year to date, 90 days)
     payments ? db.paymentRequest.findMany({ where: { ...reqScope(ctx), status: "paid", paidAt: { gte: new Date(Math.min(new Date(now.getFullYear(), 0, 1).getTime(), new Date(now.getFullYear(), now.getMonth() - 8, 1).getTime())) } }, select: { paidAt: true, total: true, currency: true, supplier: { select: { category: true } } } }) : Promise.resolve([]),
     finance ? db.paymentRequest.findMany({ where: { ...reqScope(ctx), status: { in: DUE }, dueDate: { lte: in14 } }, include: { supplier: true }, orderBy: { dueDate: "asc" } }) : Promise.resolve([]),
@@ -119,6 +119,12 @@ export default async function Dashboard() {
   const overdue = openReqs.filter((r) => DUE.includes(r.status) && r.dueDate && r.dueDate < now);
   const myStepsTotal = mySteps.reduce((s, x) => s + ils(x.request), 0);
   const nReq = (n: number) => L(...plural(n, "דרישה אחת", "{n} דרישות", "1 request", "{n} requests"));
+  // the rows shown under "awaiting your approval" carry the same live checks as /approvals (not the flags frozen at submission)
+  const topReqs = mySteps.slice(0, 5).map((s) => s.request);
+  const [live, topEx] = await Promise.all([
+    validateMany(topReqs),
+    topReqs.length ? db.exception.findMany({ where: { organizationId: O, status: "open", OR: [{ requestId: { in: topReqs.map((r) => r.id) } }, { supplierId: { in: topReqs.map((r) => r.supplierId) }, requestId: null }] }, select: { type: true, number: true, requestId: true, supplierId: true } }) : Promise.resolve([]),
+  ]);
 
   type Tile = { key: string; label: string; value: React.ReactNode; sub?: string; tone?: "bad" | "warn" | "ok"; href?: string };
   const T = {
@@ -143,45 +149,64 @@ export default async function Dashboard() {
   const paymentsBelow = ctx.role === "vendor" || ctx.role === "legal"; // their own work comes first, payment figures below
 
   // ── "ממתין לך": every row opens its action ──
-  type Row = { key: string; href: string; title: React.ReactNode; meta: React.ReactNode; side?: React.ReactNode; action: string; late?: boolean; avatar?: string };
+  type Row = { key: string; href: string; title: React.ReactNode; meta: React.ReactNode; side?: React.ReactNode; action: string; avatar?: string };
   type Section = { key: string; title: string; total: number; all?: { href: string; label: string }; rows: Row[] };
   const sections: Section[] = [];
   if (mySteps.length) sections.push({
     key: "approvals", title: L("דרישות ממתינות לאישורך", "Requests awaiting your approval"), total: mySteps.length, all: { href: "/approvals", label: L("לכל התור", "Full queue") },
     rows: mySteps.slice(0, 5).map((s) => {
       const r = s.request;
-      const flags = j<Flag[]>(r.flags, []);
+      const checks = liveFlags(parseFlags(r.flags), live.get(r.id) ?? []);
+      // as on /approvals: blocking checks, then open exceptions on the request or its supplier, then warnings
+      const exs = topEx.filter((e) => e.requestId === r.id || (!e.requestId && e.supplierId === r.supplierId))
+        .map((e) => ({ severity: "block" as const, he: `חריגה פתוחה: ${pair(EXCEPTION_TYPES, e.type, "he")} · ${e.number}`, en: `Open exception: ${pair(EXCEPTION_TYPES, e.type, "en")} · ${e.number}` }));
+      const flags = [...checks.filter((x) => x.severity === "block"), ...exs, ...checks.filter((x) => x.severity !== "block")];
       const late = !!(s.slaDueAt && s.slaDueAt < now);
+      const f = flags[0];
       return {
-        key: s.id, href: `/payments/${r.id}`, avatar: r.supplier.name, action: L("לאישור", "Review"), late,
-        title: <span className="flex min-w-0 items-center gap-2"><span className="truncate font-medium">{r.supplier.name}</span>{flags[0] && <Pill tone={flags[0].severity === "block" ? "bad" : "warn"}>{locale === "en" ? flags[0].en : flags[0].he}</Pill>}</span>,
+        key: s.id, href: `/payments/${r.id}`, avatar: r.supplier.name, action: L("לאישור", "Review"),
+        title: (
+          <span className="flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
+            <bdi className="max-w-full truncate font-medium">{r.supplier.name}</bdi>
+            {f && <span className={`pill ${f.severity === "block" ? "pill-bad" : "pill-warn"} min-w-0 max-w-full`} title={flags.length > 1 ? flags.map((x) => (locale === "en" ? x.en : x.he)).join(" · ") : undefined}><i className={`dot ${f.severity === "block" ? "dot-cross" : "dot-hollow"}`} /><span className="truncate">{locale === "en" ? f.en : f.he}</span>{flags.length > 1 && <span className="num shrink-0 opacity-70">+{flags.length - 1}</span>}</span>}
+          </span>
+        ),
         meta: <><span className="ltr">{r.number}</span> · {L("חשבונית", "Invoice")} <span className="ltr">{r.invoiceNumber}</span> · {ago(r.submittedAt, locale)}{late && s.slaDueAt && <span className="text-bad-ink"> · {L(...plural(Math.max(1, daysBetween(s.slaDueAt, now)), "באיחור של יום מיעד האישור", "באיחור של {n} ימים מיעד האישור", "1 day past the approval target", "{n} days past the approval target"))}</span>}</>,
         side: <span className="num font-medium">{money(r.total, r.currency)}</span>,
       };
     }),
   });
+  // finance: what is approved and waiting to be paid, one row into the payment desk
+  const payable = can(ctx, "pay") && finance ? ready.filter((r) => r.kind === "invoice") : [];
+  if (payable.length) sections.push({
+    key: "pay", title: L("תשלומים לביצוע", "Payments to make"), total: payable.length,
+    rows: [{ key: "ready", href: "/finance", action: L("לביצוע", "Pay"),
+      title: <span className="font-medium">{L("מוכן לתשלום", "Ready to pay")}</span>,
+      meta: nReq(payable.length),
+      side: <span className="num font-medium">{money(sum(payable))}</span> }],
+  });
   if (exSorted.length) sections.push({
     key: "exceptions", title: L("חריגות להחלטתך", "Exceptions for you to decide"), total: exSorted.length, all: { href: "/exceptions", label: L("למרכז החריגות", "Exception center") },
     rows: exSorted.slice(0, 4).map((e) => ({
       key: e.id, href: `/exceptions/${e.id}`, action: e.type === "bank_change" ? L("לאימות", "Verify") : L("להחלטה", "Decide"),
-      title: <span className="flex min-w-0 items-center gap-2"><span className={`dot shrink-0 ${e.severity === "high" ? "dot-cross text-bad" : e.severity === "medium" ? "dot-hollow text-warn" : "dot-hollow text-ink-3"}`} /><span className="truncate">{e.title}</span></span>,
-      meta: <>{label(SEVERITY, e.severity, locale)}{e.supplier ? ` · ${e.supplier.name}` : ""} · {ago(e.createdAt, locale)}</>,
+      title: <span className="flex min-w-0 items-center gap-2"><span className={`dot shrink-0 ${e.severity === "high" ? "dot-cross text-bad" : e.severity === "medium" ? "dot-hollow text-warn" : "dot-hollow text-ink-3"}`} /><span className="truncate">{locale === "en" ? <>{pair(EXCEPTION_TYPES, e.type, "en")}{e.supplier && <> · <bdi>{e.supplier.name}</bdi></>}</> : e.title}</span></span>,
+      meta: <>{label(SEVERITY, e.severity, locale)}{e.supplier ? <> · <bdi>{e.supplier.name}</bdi></> : ""} · {ago(e.createdAt, locale)}</>,
       side: e.amount != null ? <span className="num text-ink-2">{money(e.amount, e.currency)}</span> : undefined,
     })),
   });
   if (myContracts.length) sections.push({
     key: "contracts", title: L("חוזים ממתינים לחתימתך", "Contracts awaiting your signature"), total: myContracts.length, all: { href: "/contracts", label: L("לכל החוזים", "All contracts") },
     rows: myContracts.slice(0, 4).map((c) => ({
-      key: c.id, href: `/contracts/${c.id}`, avatar: c.supplier, action: L("לחתימה", "Sign"), late: c.days > 7,
-      title: <span className="truncate font-medium">{c.supplier} · {c.title}</span>,
-      meta: <><span className="ltr">{c.number}</span> · {c.days === 0 ? L("ממתין מהיום", "waiting since today") : L(...plural(c.days, "ממתין יום אחד", "ממתין {n} ימים", "waiting 1 day", "waiting {n} days"))}</>,
+      key: c.id, href: `/contracts/${c.id}`, avatar: c.supplier, action: L("לחתימה", "Sign"),
+      title: <span className="block truncate font-medium"><bdi>{c.supplier}</bdi> · {c.title}</span>,
+      meta: <><span className="ltr">{c.number}</span> · <span className={c.days > 7 ? "text-bad-ink" : ""}>{c.days === 0 ? L("ממתין מהיום", "waiting since today") : L(...plural(c.days, "ממתין יום אחד", "ממתין {n} ימים", "waiting 1 day", "waiting {n} days"))}</span></>,
     })),
   });
   if (reviewSorted.length) sections.push({
     key: "suppliers", title: L("ספקים ממתינים לאישור הקליטה", "Suppliers awaiting onboarding approval"), total: reviewSorted.length, all: { href: "/suppliers", label: L("לכל הספקים", "All suppliers") },
     rows: reviewSorted.slice(0, 4).map((s) => ({
       key: s.id, href: `/suppliers/${s.id}`, avatar: s.name, action: L("לבדיקה ואישור", "Review"),
-      title: <span className="truncate font-medium">{s.name}</span>,
+      title: <bdi className="block truncate font-medium">{s.name}</bdi>,
       meta: <><span className="ltr">{s.number}</span> · {L("סיים את הקליטה", "finished onboarding")} {ago(s.updatedAt, locale)}{s.ownerId === ctx.user.id ? ` · ${L("באחריותך", "yours")}` : ""}</>,
     })),
   });
@@ -189,7 +214,7 @@ export default async function Dashboard() {
     key: "docs", title: L("מסמכים ממתינים לבדיקה", "Documents awaiting review"), total: pendingDocs.length,
     rows: pendingDocs.slice(0, 4).map((d) => ({
       key: d.id, href: `/suppliers/${d.supplier!.id}?tab=documents`, avatar: d.supplier!.name, action: L("לבדיקה", "Review"),
-      title: <span className="truncate font-medium">{d.supplier!.name}</span>,
+      title: <bdi className="block truncate font-medium">{d.supplier!.name}</bdi>,
       meta: <>{pair(DOC_TYPES, d.type, locale)} · {L("הועלה", "uploaded")} {ago(d.createdAt, locale)}</>,
     })),
   });
@@ -197,7 +222,7 @@ export default async function Dashboard() {
     key: "gaps", title: L("ספקים עם מסמכי חובה חסרים", "Suppliers missing required documents"), total: gaps.length, all: { href: "/documents?view=missing", label: L("לכל החוסרים", "All gaps") },
     rows: gaps.slice(0, 4).map((s) => ({
       key: s.id, href: `/suppliers/${s.id}?tab=documents`, avatar: s.name, action: L("לבקשת מסמך", "Request"),
-      title: <span className="truncate font-medium">{s.name}</span>,
+      title: <bdi className="block truncate font-medium">{s.name}</bdi>,
       meta: <>{L("חסר", "Missing")}: {s.missing.map((t) => pair(DOC_TYPES, t, locale)).join(", ")}</>,
     })),
   });
@@ -248,14 +273,17 @@ export default async function Dashboard() {
                 {sec.all && sec.total > sec.rows.length && <Link href={sec.all.href} className="text-[12.5px] text-accent hover:underline">{sec.all.label}</Link>}
               </div>
               {sec.rows.map((r, i) => (
-                <Link key={r.key} href={r.href} className="group flex items-center gap-3 px-5 py-2.5 hover:bg-fill/60">
+                // phone: name (and its warning under it) on top, amount and the action button on a line of their own
+                <Link key={r.key} href={r.href} className="group flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2.5 hover:bg-fill/60 sm:flex-nowrap">
                   {r.avatar ? <span aria-hidden><Avatar name={r.avatar} tone={i} /></span> : null}
                   <div className="min-w-0 flex-1">
                     <div className="min-w-0 text-[13.5px]">{r.title}</div>
-                    <div className="truncate text-[12.5px] text-ink-3">{r.meta}</div>
+                    <div className="line-clamp-2 text-[12.5px] text-ink-3 sm:line-clamp-none sm:truncate">{r.meta}</div>
                   </div>
-                  {r.side && <div className="hidden shrink-0 sm:block">{r.side}</div>}
-                  <span className={`btn btn-sm shrink-0 ${r.late ? "btn-danger" : ""}`}>{r.action}</span>
+                  <div className={`flex w-full items-center gap-3 sm:w-auto sm:shrink-0 ${r.avatar ? "ps-11 sm:ps-0" : ""}`}>
+                    {r.side && <div className="min-w-0">{r.side}</div>}
+                    <span className="btn btn-sm ms-auto shrink-0 sm:ms-0">{r.action}</span>
+                  </div>
                 </Link>
               ))}
             </section>

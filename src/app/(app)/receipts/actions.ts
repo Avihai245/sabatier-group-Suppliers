@@ -4,6 +4,7 @@ import { requireAction } from "@/lib/auth";
 import { getI18n } from "@/i18n";
 import { run, str, numv, dateOrNull, type ActionResult } from "@/lib/action";
 import { audit } from "@/lib/audit";
+import { plural } from "@/lib/plural";
 import { saveUpload, fileFrom } from "@/lib/files";
 import { bi } from "@/lib/payops";
 import { sendReceiptReminder, recordReceipt } from "@/lib/receipts";
@@ -36,7 +37,7 @@ export async function reminderRoundAction(_?: ActionResult, __?: FormData): Prom
     for (const p of due) { const r = await sendReceiptReminder(p.id); if (r.sent) sent++; if (r.escalated) esc++; }
     await audit(ctx, { action: "receipt.round", entityType: "Payment", after: { due: due.length, sent, escalated: esc } });
     if (!due.length) return { ok: true, message: L("אין תזכורות שהגיע מועדן", "No reminders are due") };
-    return { ok: true, message: L(`סבב תזכורות הורץ · ${sent} ספקים קיבלו מייל עם קישור אישי להעלאה`, `Reminder round done · ${sent} suppliers emailed a personal upload link`) + (esc ? L(` · ${esc} הוסלמו`, ` · ${esc} escalated`) : "") };
+    return { ok: true, message: L(...plural(sent, "סבב תזכורות הורץ · ספק אחד קיבל מייל עם קישור אישי להעלאה", "סבב תזכורות הורץ · {n} ספקים קיבלו מייל עם קישור אישי להעלאה", "Reminder round done · 1 supplier emailed a personal upload link", "Reminder round done · {n} suppliers emailed a personal upload link")) + (esc ? ` · ${L(...plural(esc, "אחד הוסלם", "{n} הוסלמו", "1 escalated", "{n} escalated"))}` : "") };
   });
 }
 

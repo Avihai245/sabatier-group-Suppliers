@@ -23,6 +23,11 @@ function opens(ctx: Ctx, href: string) {
   return s ? canView(ctx, s) : false;
 }
 
+/** "[Ctrl K]" → a key cap, always left-to-right inside the Hebrew sentence. */
+function withKeys(text: string) {
+  return text.split(/\[([^\]]+)\]/).map((part, i) => (i % 2 ? <kbd key={i} dir="ltr" className="mx-0.5 inline-block rounded border border-line-2 bg-fill px-1.5 py-px font-sans text-[12px] leading-[1.5] text-ink-2">{part}</kbd> : part));
+}
+
 export default async function HelpPage() {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
@@ -31,10 +36,10 @@ export default async function HelpPage() {
   const List = ({ items, linked }: { items: HelpBullet[]; linked: boolean }) => (
     <ul className="space-y-2.5">
       {items.map((b, i) => (
-        <li key={i} className="flex gap-2.5 text-[14px] leading-relaxed">
+        <li key={i} className={`flex gap-2.5 text-[14px] leading-relaxed ${b.keyboard ? "pointer-coarse:hidden" : ""}`}>
           <span aria-hidden className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" />
           <span className="min-w-0">
-            {L(b.he, b.en)}
+            {withKeys(L(b.he, b.en))}
             {linked && b.href && opens(ctx, b.href) && <> <Link href={b.href} className="whitespace-nowrap text-accent hover:underline">{L("למסך ←", "Open →")}</Link></>}
           </span>
         </li>

@@ -48,7 +48,7 @@ export function CancelButton({ contractId }: { contractId: string }) {
           {(s) => (
             <div className="space-y-4">
               <input type="hidden" name="contractId" value={contractId} />
-              <p className="text-[13px] text-ink-2">{L("הקישורים לחתימה יבוטלו והחוזה יסומן ״נדחה לחתימה״. הנימוק נשמר ב־Audit Log.", "Signing links stop working and the contract is marked declined. The reason is kept in the audit log.")}</p>
+              <p className="text-[13px] text-ink-2">{L("הקישורים לחתימה יבוטלו והחוזה יסומן ״נדחה לחתימה״. הנימוק נשמר ביומן הביקורת.", "Signing links stop working and the contract is marked declined. The reason is kept in the audit log.")}</p>
               <label className="block"><span className="lbl">{L("נימוק (חובה)", "Reason (required)")}</span><textarea name="reason" className="txt" rows={3} required minLength={3} />{s.fieldErrors?.reason && <div className="err">{s.fieldErrors.reason}</div>}</label>
               <div className="flex justify-end gap-2 border-t border-line pt-3">
                 <button type="button" className="btn btn-ghost" onClick={close}>{L("חזרה", "Back")}</button>

@@ -161,7 +161,8 @@ export async function validateMany(reqs: LiveReq[]): Promise<Map<string, Flag[]>
   const [org, sups, sameInv, sameFile, hist, sameMonth] = await Promise.all([
     db.organization.findUniqueOrThrow({ where: { id: orgId } }),
     db.supplier.findMany({ where: { id: { in: supIds } }, include: SUP_INCLUDE }),
-    db.paymentRequest.findMany({ where: { ...base, OR: reqs.map((r) => ({ supplierId: r.supplierId, invoiceNumber: r.invoiceNumber.trim() })) }, select: { id: true, number: true, supplierId: true, invoiceNumber: true } }),
+    // flat IN lists (a superset, matched per request below): an OR per request would nest past SQLite's expression depth on long lists
+    db.paymentRequest.findMany({ where: { ...base, supplierId: { in: supIds }, invoiceNumber: { in: [...new Set(reqs.map((r) => r.invoiceNumber.trim()))] } }, select: { id: true, number: true, supplierId: true, invoiceNumber: true } }),
     hashes.length ? db.paymentRequest.findMany({ where: { organizationId: orgId, fileHash: { in: hashes }, status: { notIn: EXCLUDED } }, orderBy: { createdAt: "asc" }, select: { id: true, number: true, fileHash: true } }) : Promise.resolve([]),
     db.paymentRequest.findMany({ where: { ...base, supplierId: { in: supIds }, createdAt: { gte: sixMonthsAgo() } }, select: { id: true, supplierId: true, total: true } }),
     db.paymentRequest.findMany({ where: { ...base, supplierId: { in: supIds }, billingMonth: { in: months } }, select: { id: true, number: true, supplierId: true, total: true, billingMonth: true, invoiceNumber: true } }),
@@ -200,6 +201,16 @@ export async function submissionBlockers(orgId: string, supplierIds: string[]): 
     out.set(s.id, f);
   }
   return out;
+}
+
+/**
+ * What a list shows for an open request: the live re-check, plus any blocking flag recorded on the request itself that
+ * the re-check does not produce (e.g. pulled from a batch). Stored warnings ("23% above the average" at submission) are
+ * not repeated: the live check says whether they still hold. Blocks first.
+ */
+export function liveFlags(stored: Flag[], current: Flag[]): Flag[] {
+  const all = [...current, ...stored.filter((f) => f.severity === "block" && !current.some((x) => x.code === f.code))];
+  return [...all.filter((f) => f.severity === "block"), ...all.filter((f) => f.severity !== "block")];
 }
 
 export const hasBlock = (flags: Flag[]) => flags.some((f) => f.severity === "block");

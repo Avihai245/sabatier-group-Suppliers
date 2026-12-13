@@ -47,6 +47,8 @@ export async function settleNotifications(ctx: Ctx) {
       const r = idOf(link, "payments");
       if (r) {
         // only notifications about the user's own step on the request: done once decided (by them or the chain moving on)
+        // "returned to you for changes": done once the request left "changes" (resubmitted, cancelled…)
+        if (/הוחזרה אליך לתיקון/.test(n.title)) { const st = status.get(r); if (st && st !== "changes") stale.push(n.id); continue; }
         const own = steps.filter((s) => s.requestId === r);
         if (mine.has(r)) continue;
         // "awaiting your approval" for a request where this user holds no step (chain rebuilt, delegated): nothing to do

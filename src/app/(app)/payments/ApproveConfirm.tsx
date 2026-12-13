@@ -8,6 +8,18 @@ import { bulkApproveAction, decideAction } from "./actions";
 export type Warn = { text: string; block?: boolean; href?: string };
 
 const ils = (n: number) => "₪" + Math.round(n).toLocaleString("en-US");
+const SYM: Record<string, string> = { ILS: "₪", USD: "$", EUR: "€" };
+
+/** The sum as the requests are written: "₪12,400", "$8,600 (≈₪31,562)", or "₪5,000 + $8,600 (≈₪36,562)" when mixed. */
+function sumLabel(items: { amountIls: number; total?: number; currency?: string }[]) {
+  const byCur = new Map<string, number>();
+  for (const x of items) { const c = x.currency ?? "ILS"; byCur.set(c, (byCur.get(c) ?? 0) + (x.currency ? x.total ?? 0 : x.amountIls)); }
+  const ilsTotal = items.reduce((a, x) => a + x.amountIls, 0);
+  if (byCur.size <= 1 && (byCur.has("ILS") || !byCur.size)) return ils(ilsTotal);
+  const parts = [...byCur.entries()].sort(([a], [b]) => (a === "ILS" ? -1 : b === "ILS" ? 1 : a.localeCompare(b)))
+    .map(([c, v]) => (SYM[c] ?? `${c} `) + Math.round(v).toLocaleString("en-US"));
+  return `${parts.join(" + ")} (≈${ils(ilsTotal)})`;
+}
 
 function WarnList({ items }: { items: Warn[] }) {
   return (
@@ -53,14 +65,15 @@ export function ApproveButton({ id, number, warnings, disabled, size, className,
 }
 
 /** Bulk approve — always confirmed: "Approve N requests · ₪X? (K with warnings)". */
-export function BulkApproveButton({ items, onDone, size = "sm" }: { items: { id: string; number: string; amountIls: number; warnings: Warn[] }[]; onDone?: () => void; size?: "sm" | "lg" }) {
+export function BulkApproveButton({ items, onDone, size = "sm" }: { items: { id: string; number: string; amountIls: number; total?: number; currency?: string; warnings: Warn[] }[]; onDone?: () => void; size?: "sm" | "lg" }) {
   const { L } = useI18n();
   const n = items.length;
-  const sum = items.reduce((a, x) => a + x.amountIls, 0);
+  // an LTR island keeps "$8,600 (≈₪31,562)" in order inside the Hebrew sentence
+  const sum = <bdi dir="ltr" className="num">{sumLabel(items)}</bdi>;
   const warned = items.filter((x) => x.warnings.length);
   const k = warned.length;
   const label = n === 1 ? L("אישור דרישה אחת", "Approve 1 request") : L(`אישור ${n} דרישות`, `Approve ${n} requests`);
-  const question = n === 1 ? L(`לאשר דרישה אחת · ${ils(sum)}?`, `Approve 1 request · ${ils(sum)}?`) : L(`לאשר ${n} דרישות · ${ils(sum)}?`, `Approve ${n} requests · ${ils(sum)}?`);
+  const question = <>{n === 1 ? L("לאשר דרישה אחת · ", "Approve 1 request · ") : L(`לאשר ${n} דרישות · `, `Approve ${n} requests · `)}{sum}?</>;
   return (
     <ModalButton label={label} title={question} variant="ok" size={size} disabled={!n}>
       {(close) => (

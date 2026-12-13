@@ -7,7 +7,7 @@ import { ReasonDecision } from "../payments/[id]/RequestClient";
 import { ApproveButton, BulkApproveButton, type Warn } from "../payments/ApproveConfirm";
 
 export type QItem = {
-  id: string; number: string; supplier: string; invoice: string; dept: string; desc: string; month: string; amount: string; amountIls: number; stage: string; waiting: string; due: string;
+  id: string; number: string; supplier: string; invoice: string; dept: string; desc: string; month: string; amount: string; amountIls: number; total: number; currency: string; stage: string; waiting: string; due: string;
   sla: string; late: boolean; flags: { text: string; block: boolean }[]; exceptions: { id: string; text: string }[]; blocked: boolean; overLimit: boolean; delegate: string | null;
   /** who gets the request back when returned for changes: the staff member who entered it (internal), else null = supplier */
   returnTo: string | null;
@@ -25,7 +25,7 @@ export function ApprovalQueue({ items }: { items: QItem[] }) {
   const approvable = items.filter((i) => selectable(i) && warningsOf(i).length === 0).map((i) => i.id);
   const s = useSelection(approvable);
   const flaggedN = items.filter((i) => selectable(i) && warningsOf(i).length > 0).length;
-  const chosen = items.filter((i) => s.sel.includes(i.id)).map((i) => ({ id: i.id, number: i.number, amountIls: i.amountIls, warnings: warningsOf(i) }));
+  const chosen = items.filter((i) => s.sel.includes(i.id)).map((i) => ({ id: i.id, number: i.number, amountIls: i.amountIls, total: i.total, currency: i.currency, warnings: warningsOf(i) }));
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">

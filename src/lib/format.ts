@@ -84,5 +84,6 @@ export function initials(name: string) {
 }
 
 export function termsLabel(days: number, l: Locale) {
+  if (!days) return l === "en" ? "Immediate" : "מיידי";
   return l === "en" ? `Net ${days}` : `שוטף+${days}`;
 }

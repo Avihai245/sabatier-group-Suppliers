@@ -10,6 +10,7 @@ import { tellSupplier, tellReturned, releaseBudget } from "@/lib/engine/approval
 import { parseFlags } from "@/lib/engine/validation";
 import { SUPPLIER_TRANSITIONS } from "@/lib/status";
 import { bi, canMove, approvalStageStatus, removeFromBatch } from "@/lib/payops";
+import { closeSettledExceptions } from "@/lib/engine/exceptions";
 
 async function act(fn: (L: (he: string, en: string) => string) => Promise<ActionResult | void>): Promise<ActionResult> {
   const { L, locale } = await getI18n();
@@ -78,6 +79,8 @@ export async function decideExceptionAction(_: ActionResult, fd: FormData): Prom
       msg = L(`${r.number} בוטלה · החריגה נסגרה`, `${r.number} cancelled · exception closed`);
     }
     await close(ex.id, ctx.user.id, decision, note);
+    // other overdue / approval-deadline exceptions of a request that is now cancelled close with it
+    if (r && after.to === "cancelled") await closeSettledExceptions(ctx.org.id, [r.id]);
     await audit(ctx, { action: "exception.closed", entityType: "Exception", entityId: ex.id, entityLabel: ex.number, before: { status: "open" }, after: { decision, note, ...after } });
     if (r && after.to) await audit(ctx, { action: decision === "cancel_request" ? "request.cancelled" : decision === "return_to_supplier" ? "request.changes" : "exception.decided", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { status: r.status }, after: { status: after.to, exception: ex.number, note } });
     return { ok: true, message: msg };

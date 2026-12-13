@@ -4,6 +4,7 @@ import { requireAction, can, type Ctx } from "@/lib/auth";
 import { getI18n } from "@/i18n";
 import { run, str, numv, bool, dateOrNull, type ActionResult, userError } from "@/lib/action";
 import { audit } from "@/lib/audit";
+import { plural } from "@/lib/plural";
 import { nextNumber } from "@/lib/numbering";
 import { fileFrom } from "@/lib/files";
 import { paymentBlockers } from "@/lib/engine/validation";
@@ -55,7 +56,7 @@ export async function markPaidAction(_: ActionResult, fd: FormData): Promise<Act
       }
     }
     if (!done.length) return { ok: false, error: failed.join(" · ") };
-    return { ok: true, message: L(`${done.length} סומנו כשולמו`, `${done.length} marked paid`) + partial + (failed.length ? L(` · ${failed.length} לא סומנו: ${failed.join(" · ")}`, ` · ${failed.length} not marked: ${failed.join(" · ")}`) : "") };
+    return { ok: true, message: L(...plural(done.length, "תשלום אחד סומן כשולם", "{n} תשלומים סומנו כשולמו", "1 payment marked paid", "{n} payments marked paid")) + partial + (failed.length ? ` · ${L(...plural(failed.length, "אחד לא סומן", "{n} לא סומנו", "1 not marked", "{n} not marked"))}: ${failed.join(" · ")}` : "") };
   });
 }
 

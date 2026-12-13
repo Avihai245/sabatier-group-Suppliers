@@ -36,7 +36,7 @@ export default async function ExceptionsPage({ searchParams }: { searchParams: P
     bank_change: L("אימות שינוי בנק", "Verify bank change"), amount_gap: L("בדיקת פער", "Review gap"), overdue: L("קביעת תשלום", "Schedule payment"), sla: L("הסלמה", "Escalate"),
     budget: L("החלטת תקציב", "Budget decision"), client_loss: L("בדיקת רווחיות", "Review margin"), charge_failed: L("טיפול בחיוב", "Handle charge"), other: L("טיפול", "Handle"),
   };
-  const decisionLabel: Record<string, string> = { approve_exception: L("אושר חריג", "Approved as exception"), return_to_supplier: L("הוחזר לתיקון", "Returned for changes"), cancel_request: L("הדרישה בוטלה", "Request cancelled"), verified: L("אומת", "Verified"), rejected: L("נדחה", "Rejected"), resolved: L("טופל", "Resolved") };
+  const decisionLabel: Record<string, string> = { approve_exception: L("אושר חריג", "Approved as exception"), return_to_supplier: L("הוחזר לתיקון", "Returned for changes"), cancel_request: L("הדרישה בוטלה", "Request cancelled"), verified: L("אומת", "Verified"), rejected: L("נדחה", "Rejected"), resolved: L("טופל", "Resolved"), auto_closed: L("נסגרה אוטומטית", "Closed automatically") };
   // read-only roles look; only users who may act on exceptions get the action wording
   const mayAct = canEdit(ctx, "exceptions");
   // English mode: the stored title is Hebrew, so show the type and the entity it concerns

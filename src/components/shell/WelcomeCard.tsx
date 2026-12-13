@@ -19,10 +19,14 @@ export function WelcomeCard({ userKey, role }: { userKey: string; role: string }
   useEffect(() => { try { setShow(!localStorage.getItem(key)); } catch { /* storage blocked: skip the card */ } }, [key]);
   if (!show) return null;
   const close = () => { try { localStorage.setItem(key, new Date().toISOString()); } catch { /* ignore */ } setShow(false); };
-  const steps: [string, string][] = [
+  const steps: ([string, string] | React.ReactNode)[] = [
     FIRST[role] ?? ["מה שמחכה להחלטה שלך מופיע ראשון ב״ממתין לך״ — כל שורה פותחת את הפעולה.", "Whatever needs your decision comes first in “Waiting for you”: each row opens the action."],
     ["התפריט מסודר לפי העבודה שלך; מסכים שאתם רק צופים בהם נמצאים תחת ״עוד״.", "The menu follows your work; screens you can only view sit under “More”."],
-    ["בכל רגע: Ctrl K לחיפוש, והסימן ״?״ למעלה למדריך קצר לתפקיד שלך.", "Any time: Ctrl K to search, and the “?” at the top for a short guide to your role."],
+    // the shortcut only where there is a keyboard; on a touch screen the step names the guide alone
+    <>
+      <span className="pointer-coarse:hidden">{L("בכל רגע: ", "Any time: ")}<kbd dir="ltr" className="mx-0.5 inline-block rounded border border-line-2 bg-fill px-1.5 py-px font-sans text-[12px] leading-[1.5] text-ink-2">Ctrl K</kbd>{L(" לחיפוש, והסימן ״?״ למעלה למדריך קצר לתפקיד שלך.", " to search, and the “?” at the top for a short guide to your role.")}</span>
+      <span className="hidden pointer-coarse:inline">{L("בכל רגע: הסימן ״?״ למעלה פותח מדריך קצר לתפקיד שלך.", "Any time: the “?” at the top opens a short guide to your role.")}</span>
+    </>,
   ];
   return (
     <section aria-labelledby="welcome-title" className="card card-pad fade-in relative border-[color-mix(in_srgb,var(--accent)_35%,transparent)]">
@@ -32,7 +36,7 @@ export function WelcomeCard({ userKey, role }: { userKey: string; role: string }
         {steps.map((s, i) => (
           <li key={i} className="flex gap-3 text-[13.5px] leading-relaxed text-ink-2">
             <span aria-hidden className="num grid h-6 w-6 shrink-0 place-items-center rounded-full bg-accent-100 text-[12px] font-semibold text-accent-ink">{i + 1}</span>
-            <span>{L(...s)}</span>
+            <span>{Array.isArray(s) ? L(...(s as [string, string])) : s}</span>
           </li>
         ))}
       </ol>

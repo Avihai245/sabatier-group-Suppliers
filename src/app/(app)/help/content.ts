@@ -1,7 +1,8 @@
 // "What you do here on a normal day", per role (Hebrew + English). Each bullet may point at the screen it is about.
 import type { Role } from "@/lib/perms";
 
-export type HelpBullet = { he: string; en: string; href?: string };
+/** Text in [brackets] is a keyboard shortcut (shown as a key); a keyboard-only bullet is hidden on touch screens. */
+export type HelpBullet = { he: string; en: string; href?: string; keyboard?: boolean };
 export const HELP: Record<Role, HelpBullet[]> = {
   admin: [
     { he: "בודקים ב״ממתין לך״ בלוח הבקרה מה מחכה להחלטה שלך — אישורים, חריגות, חתימות.", en: "Check “Waiting for you” on the dashboard: approvals, exceptions and signatures that need you.", href: "/" },
@@ -66,7 +67,7 @@ export const HELP: Record<Role, HelpBullet[]> = {
 
 /** Shared tips for everyone. */
 export const TIPS: HelpBullet[] = [
-  { he: "חיפוש מהיר: Ctrl K, ובמק ⌘K. מחפשים ספק, דרישה, מספר חשבונית, לקוח או חוזה.", en: "Quick search: Ctrl K, or ⌘K on a Mac. Find a supplier, request, invoice number, client or contract." },
+  { he: "חיפוש מהיר: [Ctrl K], ובמק [⌘K]. מחפשים ספק, דרישה, מספר חשבונית, לקוח או חוזה.", en: "Quick search: [Ctrl K], or [⌘K] on a Mac. Find a supplier, request, invoice number, client or contract.", keyboard: true },
   { he: "הפעמון למעלה מראה התראות שלא טופלו; התראה על משימה שכבר בוצעה מסומנת כנקראה אוטומטית.", en: "The bell shows notifications you haven't handled; one about a task already done is marked read automatically.", href: "/notifications" },
   { he: "מסכים שאתם רק צופים בהם נמצאים בתפריט תחת ״עוד״.", en: "Screens you can only view sit under “More” in the menu." },
   { he: "החלפת שפה ומצב תצוגה (בהיר / כהה) — בכפתורים בפס העליון.", en: "Language and display mode (light / dark): the buttons in the top bar." },

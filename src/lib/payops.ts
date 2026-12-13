@@ -13,6 +13,8 @@ import { REQUEST_TRANSITIONS } from "./status";
 import { assertSeparation, tellSupplier, releaseBudget } from "./engine/approval";
 import { paymentBlockers, parseFlags, type Flag } from "./engine/validation";
 import { openException } from "./engine/requests";
+import { closeSettledExceptions } from "./engine/exceptions";
+import { money } from "./format";
 
 /** Engine errors are written "עברית · English" — show the half that matches the UI language. */
 export function bi(msg: string, locale: "he" | "en") {
@@ -145,10 +147,12 @@ export async function markPaidCore(ctx: Ctx, requestId: string, i: PayInput) {
   }
   // Follow-up work after the payment is recorded. It is retried, and a failure here never reports the payment itself
   // as failed (it is already in the ledger); the receipt requirement is also re-created by the daily receipts job.
+  // an overdue / approval-deadline exception on a request that is now paid has nothing left to decide
+  if (full) await afterwards("exceptions", () => closeSettledExceptions(ctx.org.id, [r.id]));
   await afterwards("receipt request", () => requireReceipt(pay.id, ctx));
   if (i.notifySupplier) {
     await afterwards("supplier notice", () => tellSupplier(r.id, full ? `דרישה ${r.number} שולמה` : `תשלום חלקי עבור ${r.number}`,
-      `${i.amount.toLocaleString("en-US")} ${r.currency} · אסמכתא ${i.reference}${full ? "" : ` · יתרה ${(remaining - i.amount).toLocaleString("en-US")} ${r.currency}`}`));
+      `${money(i.amount, r.currency, { decimals: i.amount % 1 !== 0 })} · אסמכתא ${i.reference}${full ? "" : ` · יתרה ${money(remaining - i.amount, r.currency, { decimals: (remaining - i.amount) % 1 !== 0 })}`}`));
   }
   await afterwards("webhook", () => emitWebhook(ctx.org.id, "payment.paid", { requestId: r.id, number: r.number, payment: pay.number, amount: i.amount, currency: r.currency, rate, reference: i.reference, paidAt: i.date.toISOString(), full, supplier: r.supplier.number }));
   return { payment: pay, full, remaining: Math.max(0, remaining - i.amount) };

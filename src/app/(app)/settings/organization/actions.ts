@@ -106,6 +106,6 @@ export async function setMfaRequiredAction(_: ActionResult, fd: FormData): Promi
     if (on && !ctx.user.mfaEnabled) return { ok: false, error: L("הפעילו קודם אימות דו־שלבי לחשבון שלכם (הפרופיל שלי) — אחרת תינעלו מחוץ למערכת", "Enable two-factor on your own account first (My profile) — otherwise you'd be locked out") };
     await db.organization.update({ where: { id: ctx.org.id }, data: { mfaRequired: on } });
     await audit(ctx, { action: "org.mfa_required", entityType: "Organization", entityId: ctx.org.id, entityLabel: ctx.org.name, before: { mfaRequired: ctx.org.mfaRequired }, after: { mfaRequired: on } });
-    return { ok: true, message: on ? L("אימות דו־שלבי חובה לתפקידים עם הרשאת תשלום / אימות בנק ולמנהלי מערכת", "MFA is now required for pay / bank-verify roles and admins") : L("חובת MFA בוטלה", "MFA requirement turned off") };
+    return { ok: true, message: on ? L("אימות דו־שלבי חובה לתפקידים עם הרשאת תשלום / אימות בנק ולמנהלי מערכת", "Two-step verification is now required for pay / bank-verify roles and admins") : L("חובת אימות דו־שלבי בוטלה", "Two-step verification is no longer required") };
   });
 }

@@ -3,11 +3,12 @@ import { notFound } from "next/navigation";
 import { requireUser, canView, canEdit, can, sees, recentlyAuthed } from "@/lib/auth";
 import { db, j } from "@/lib/db";
 import { getI18n } from "@/i18n";
-import { money, ago, dateTime, date, monthLabel } from "@/lib/format";
+import { money, ago, dateTime, date, monthLabel, daysBetween } from "@/lib/format";
 import { PageHeader, Card, StatusPill, Pill, KV, Notice, ButtonLink, Denied } from "@/components/ui";
 import { EXCEPTION_TYPES, SEVERITY, REQUEST_STATUS, SUPPLIER_STATUS, DOC_STATUS, DOC_TYPES, pair } from "@/lib/status";
 import { maskAccount, canMove } from "@/lib/payops";
 import { parseFlags } from "@/lib/engine/validation";
+import { autoCloseNote, TIMING_TYPES } from "@/lib/engine/exceptions";
 import { ActionButton } from "@/components/ui/client";
 import { ExceptionDecision, BankDecision, ReauthForm } from "../ExceptionsClient";
 import { requestTaxDocAction } from "../../payments/actions";
@@ -31,7 +32,7 @@ export default async function ExceptionPage({ params }: { params: Promise<{ id: 
   const editable = canEdit(ctx, "exceptions") && ex.status === "open";
   const s = ex.supplier;
   const isBank = ex.type === "bank_change" && !!ex.bankAccountId;
-  const decisionLabel: Record<string, string> = { approve_exception: L("אושר חריג", "Approved as exception"), return_to_supplier: L("הוחזר לתיקון", "Returned for changes"), cancel_request: L("הדרישה בוטלה", "Request cancelled"), verified: L("החשבון אומת", "Account verified"), rejected: L("השינוי נדחה", "Change rejected"), resolved: L("טופל", "Resolved") };
+  const decisionLabel: Record<string, string> = { approve_exception: L("אושר חריג", "Approved as exception"), return_to_supplier: L("הוחזר לתיקון", "Returned for changes"), cancel_request: L("הדרישה בוטלה", "Request cancelled"), verified: L("החשבון אומת", "Account verified"), rejected: L("השינוי נדחה", "Change rejected"), resolved: L("טופל", "Resolved"), auto_closed: L("נסגרה אוטומטית", "Closed automatically") };
 
   // the stored title is Hebrew; English mode shows the type and the entity it concerns
   const title = locale === "en" ? [pair(EXCEPTION_TYPES, ex.type, "en"), s?.name ?? client?.name].filter(Boolean).join(" · ") : ex.title;
@@ -42,7 +43,7 @@ export default async function ExceptionPage({ params }: { params: Promise<{ id: 
       subtitle={<>{L("זוהה", "Detected")} {dateTime(ex.createdAt)} · {L("פתוח", "open")} {ago(ex.createdAt, locale)} · {L("אחראי", "owner")} {uname(ex.ownerId)}{ex.amount != null && <> · {L("חשיפה", "exposure")} <span className="num">{money(ex.amount, ex.currency)}</span></>}</>} />
   );
   const closedCard = ex.status === "closed" && (
-    <Notice tone="ok" title={`${decisionLabel[ex.decision ?? ""] ?? ex.decision} · ${uname(ex.closedById)} · ${dateTime(ex.closedAt)}`}>{ex.decisionNote}</Notice>
+    <Notice tone="ok" title={`${decisionLabel[ex.decision ?? ""] ?? ex.decision} · ${ex.decision === "auto_closed" ? L("מערכת", "System") : uname(ex.closedById)} · ${dateTime(ex.closedAt)}`}>{ex.decision === "auto_closed" ? autoCloseNote(ex.decisionNote, locale) : ex.decisionNote}</Notice>
   );
   const links = (
     <Card title={L("ישויות מקושרות", "Linked records")}>
@@ -76,15 +77,30 @@ export default async function ExceptionPage({ params }: { params: Promise<{ id: 
     const authed = recentlyAuthed(ctx);
     const holderMismatch = nb && !nb.holderName.replace(/[״"׳'\s]|בע.?מ|ltd|inc/gi, "").includes(s.name.replace(/[״"׳'\s]|בע.?מ|ltd|inc/gi, "").slice(0, 6));
     const method = nb?.verifyMethod ? j<{ docOk?: boolean; phoneOk?: boolean; contact?: string }>(nb.verifyMethod, {}) : null;
+    // fields of the new account that differ from the current one are marked on the new side
+    const norm = (x: string | null | undefined) => (x ?? "").replace(/[\s\-./]/g, "").toLowerCase();
+    const differs = (b: NonNullable<typeof nb>, k: "bank" | "branch" | "account" | "swift" | "holder") => {
+      if (!cur || b.id === cur.id) return false;
+      if (k === "bank") return norm(b.bankCode || b.bankName) !== norm(cur.bankCode || cur.bankName);
+      if (k === "branch") return norm(b.branch) !== norm(cur.branch);
+      if (k === "account") return norm(b.iban || b.accountNumber) !== norm(cur.iban || cur.accountNumber);
+      if (k === "swift") return norm(b.swift) !== norm(cur.swift);
+      const holder = (x: string) => norm(x.replace(/[״"׳']|בע.?מ|ltd|inc/gi, ""));
+      return holder(b.holderName) !== holder(cur.holderName);
+    };
+    const anyDiff = !!nb && (["bank", "branch", "account", "swift", "holder"] as const).some((k) => differs(nb, k));
+    const Mark = ({ on, children }: { on: boolean; children: React.ReactNode }) => (on
+      ? <mark className="rounded bg-warn-bg px-1 text-warn-ink">{children}<span className="sr-only"> · {L("שונה מהחשבון הנוכחי", "differs from the current account")}</span></mark>
+      : <>{children}</>);
     const Side = ({ b, title, tone }: { b: NonNullable<typeof nb>; title: string; tone: "cur" | "new" }) => (
       <div className={`rounded-xl border p-4 ${tone === "new" ? "border-accent-200 bg-accent-50" : "border-line"}`}>
         <div className="kicker mb-2">{title}</div>
-        <div className="font-[family-name:var(--font-display)] text-[18px] font-medium">{b.bankName}{b.bankCode && <span className="ltr ms-1.5 text-ink-3">({b.bankCode})</span>}</div>
+        <div className="font-[family-name:var(--font-display)] text-[18px] font-medium"><Mark on={tone === "new" && differs(b, "bank")}>{b.bankName}{b.bankCode && <span className="ltr ms-1.5 text-ink-3">({b.bankCode})</span>}</Mark></div>
         <dl className="kv mt-2">
-          <div className="contents"><dt>{L("סניף", "Branch")}</dt><dd className="ltr num">{b.branch ?? "—"}</dd></div>
-          <div className="contents"><dt>{L("חשבון", "Account")}</dt><dd className="ltr num" dir="ltr">{acc(b)}</dd></div>
-          {b.swift && <div className="contents"><dt>SWIFT</dt><dd className="ltr">{b.swift}</dd></div>}
-          <div className="contents"><dt>{L("בעל החשבון", "Holder")}</dt><dd>{b.holderName}</dd></div>
+          <div className="contents"><dt>{L("סניף", "Branch")}</dt><dd className="ltr num"><Mark on={tone === "new" && differs(b, "branch")}>{b.branch ?? "—"}</Mark></dd></div>
+          <div className="contents"><dt>{L("חשבון", "Account")}</dt><dd className="ltr num" dir="ltr"><Mark on={tone === "new" && differs(b, "account")}>{acc(b)}</Mark></dd></div>
+          {(b.swift || (tone === "new" && differs(b, "swift"))) && <div className="contents"><dt>SWIFT</dt><dd className="ltr"><Mark on={tone === "new" && differs(b, "swift")}>{b.swift || "—"}</Mark></dd></div>}
+          <div className="contents"><dt>{L("בעל החשבון", "Holder")}</dt><dd><Mark on={tone === "new" && differs(b, "holder")}>{b.holderName}</Mark></dd></div>
           <div className="contents"><dt>{tone === "new" ? L("הוזן ע״י", "Entered by") : L("אומת", "Verified")}</dt><dd>{tone === "new" ? `${b.enteredByName ?? (b.enteredBy === "supplier" ? L("הספק", "Supplier") : uname(b.enteredBy))} · ${dateTime(b.createdAt)}` : b.verifiedAt ? `${b.verifiedByName ?? "—"} · ${date(b.verifiedAt)}` : "—"}</dd></div>
           {tone === "new" && <div className="contents"><dt>{L("אישור בעלות", "Ownership doc")}</dt><dd>{b.documentId ? (showBank ? <a href={`/api/files/${b.documentId}`} target="_blank" rel="noreferrer" className="text-accent">{L("פתיחת המסמך", "Open document")}</a> : L("גלוי לכספים בלבד", "Finance only")) : <span className="text-bad-ink">{L("לא הועלה", "Not uploaded")}</span>}</dd></div>}
         </dl>
@@ -102,6 +118,7 @@ export default async function ExceptionPage({ params }: { params: Promise<{ id: 
                 {cur ? <Side b={cur} title={L("חשבון נוכחי", "Current account")} tone="cur" /> : <div className="rounded-xl border border-dashed border-line p-4 text-[13px] text-ink-3">{L("אין חשבון קודם מאומת", "No previous verified account")}</div>}
                 {nb && <Side b={nb} title={L("חשבון חדש", "New account")} tone="new" />}
               </div>
+              {anyDiff && <div className="mt-2 flex items-center gap-2 text-[12.5px] text-ink-3"><mark aria-hidden className="rounded bg-warn-bg px-1 text-warn-ink">{L("מסומן", "Marked")}</mark>{L("שדות שהשתנו לעומת החשבון הנוכחי", "fields that changed from the current account")}</div>}
               {nb && holderMismatch && <div className="mt-3 notice notice-warn">{L(`שם בעל החשבון (${nb.holderName}) שונה משם הספק (${s.name}) — נדרש אישור בעלות חשבון.`, `Account holder (${nb.holderName}) differs from the supplier name (${s.name}) — ownership document required.`)}</div>}
               {nb && nb.status !== "pending" && <div className="mt-3"><Pill tone={nb.status === "active" ? "ok" : "bad"} shape={nb.status === "active" ? "solid" : "cross"}>{nb.status === "active" ? L("אומת והופעל", "Verified & active") : nb.status === "rejected" ? L("נדחה", "Rejected") : nb.status}</Pill>{method && <span className="ms-2 text-[12.5px] text-ink-3">{method.contact}</span>}</div>}
             </Card>
@@ -164,6 +181,22 @@ export default async function ExceptionPage({ params }: { params: Promise<{ id: 
     </div>
   );
 
+  // ── overdue / approval deadline: the stored text is as detected; say where the request stands now ──
+  const timing = TIMING_TYPES.includes(ex.type);
+  let nowLine = "";
+  if (timing && req) {
+    if (req.status === "paid") nowLine = L(`· שולמה${req.paidAt ? ` ב־${date(req.paidAt)}` : ""}`, `· paid${req.paidAt ? ` on ${date(req.paidAt)}` : ""}`);
+    else if (["cancelled", "rejected", "credited"].includes(req.status)) nowLine = L("· אין עוד מה להחליט בחריגה זו", "· nothing is left to decide here");
+    else if (["manager", "finance", "submitted", "review"].includes(req.status)) {
+      const st = await db.approvalStep.findFirst({ where: { requestId: req.id, decision: "pending" }, orderBy: { order: "asc" } });
+      if (st) nowLine = L(`· ממתינה ל${st.approverName ?? "—"}`, `· waiting on ${st.approverName ?? "—"}`);
+    }
+    if (ex.type === "overdue" && req.dueDate && !["paid", "cancelled", "rejected", "credited"].includes(req.status)) {
+      const late = Math.max(0, daysBetween(req.dueDate, new Date()));
+      if (late > 0) nowLine += L(` · ${late === 1 ? "יום אחד" : `${late} ימים`} אחרי מועד התשלום`, ` · ${late === 1 ? "1 day" : `${late} days`} past the due date`);
+    }
+  }
+
   // ── missing document: ask the supplier for it (the same document-request actions used elsewhere) ──
   let docAsk: React.ReactNode = null;
   let docState: { name: string; status: string; until: Date | null }[] = [];
@@ -208,7 +241,14 @@ export default async function ExceptionPage({ params }: { params: Promise<{ id: 
             </Card>
           )}
           <Card title={L("פרטי החריגה", "Details")}>
+            {timing && <div className="mb-1 text-[12.5px] text-ink-3">{L(`בעת הזיהוי · ${date(ex.createdAt)}`, `When detected · ${date(ex.createdAt)}`)}</div>}
             {(locale !== "en" || !ex.detail || !/[\u0590-\u05FF]/.test(ex.detail)) && <p className="text-[14px] leading-relaxed text-ink-2">{ex.detail ?? "—"}</p>}
+            {timing && req && (
+              <div className="mt-3 rounded-lg bg-fill px-3 py-2 text-[13px]">
+                <span className="text-ink-3">{L("עכשיו", "Now")}:</span> <StatusPill map={REQUEST_STATUS} value={req.status} locale={locale} />
+                <span className="text-ink-2"> {nowLine}</span>
+              </div>
+            )}
             {docState.length > 0 && (
               <div className="mt-3 border-t border-line pt-3 first:mt-0 first:border-t-0 first:pt-0">
                 <div className="mb-1.5 text-[12.5px] text-ink-3">{L("מצב מסמכי החובה עכשיו", "Required documents now")}</div>

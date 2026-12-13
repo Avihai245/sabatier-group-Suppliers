@@ -9,11 +9,14 @@ import { ActionButton } from "@/components/ui/client";
 import { REQUEST_STATUS, EXCEPTION_TYPES, SEVERITY, BANK_STATUS, deptLabel, label, pair } from "@/lib/status";
 import { validateRequest, paymentBlockers, parseFlags, hasBlock, type Flag } from "@/lib/engine/validation";
 import { ROLE_LABELS, type Role } from "@/lib/perms";
+import { plural } from "@/lib/plural";
 import { mayDecideStep, returnTarget } from "@/lib/engine/approval";
 import { canMove, remainingOf, maskAccount } from "@/lib/payops";
 import { ApproveForm, ReasonDecision, OverrideForm, ReasonAction, Thread, MobileDecisionBar, ResubmitInternalForm } from "./RequestClient";
 import { remindAction, cancelAction, holdAction, unholdAction, requestTaxDocAction, applyCreditAction, retryAction } from "../actions";
 import { PayButton, FailButton } from "../../finance/PayButtons";
+
+const SYSTEM_AUTHOR = "מערכת · System";
 
 const CONSUMING = ["submitted", "review", "manager", "finance", "approved", "scheduled", "paid", "hold", "exception", "failed"];
 /** Closed requests: their checks are history (as they were at submission), not a live verdict. */
@@ -97,7 +100,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
       : d > 0 ? L(`הסכום גבוה ב־${d}% מהממוצע של 6 חודשים (${money(avg6)}, ${live6.length} דרישות).`, `The amount is ${d}% above the 6-month average (${money(avg6)}, ${live6.length} requests).`)
         : L(`הסכום נמוך ב־${-d}% מהממוצע של 6 חודשים (${money(avg6)}).`, `The amount is ${-d}% below the 6-month average (${money(avg6)}).`));
   }
-  narrative.push(L(`היסטוריית אישורים: ${approvedN} דרישות אושרו${rejectedN ? `, ${rejectedN} נדחו או הוחזרו לתיקון` : " וללא דחיות"}.`, `Approval history: ${approvedN} approved${rejectedN ? `, ${rejectedN} rejected or returned` : ", none rejected"}.`));
+  narrative.push(L(`היסטוריית אישורים: ${plural(approvedN, "דרישה אחת אושרה", "{n} דרישות אושרו", "", "")[0]}${rejectedN ? `, ${rejectedN === 1 ? "אחת נדחתה או הוחזרה לתיקון" : `${rejectedN} נדחו או הוחזרו לתיקון`}` : " וללא דחיות"}.`, `Approval history: ${approvedN} approved${rejectedN ? `, ${rejectedN} rejected or returned` : ", none rejected"}.`));
   narrative.push(openEx.length ? L(`חריגות פתוחות: ${openEx.map((e) => pair(EXCEPTION_TYPES, e.type, "he")).join(", ")}.`, `Open exceptions: ${openEx.map((e) => pair(EXCEPTION_TYPES, e.type, "en")).join(", ")}.`) : L("אין חריגות פתוחות לספק או לדרישה.", "No open exceptions for the supplier or this request."));
   narrative.push(pendingBank ? L("שינוי חשבון בנק ממתין לאימות — התשלום חסום עד להשלמת האימות.", "A bank account change awaits verification — payment is blocked until verified.")
     : activeBank ? L(`חשבון הבנק מאומת${activeBank.verifiedAt ? ` מאז ${date(activeBank.verifiedAt)}` : ""}.`, `Bank account verified${activeBank.verifiedAt ? ` since ${date(activeBank.verifiedAt)}` : ""}.`)
@@ -146,6 +149,9 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const remaining = remainingOf(r);
   const invoiceDoc = docs.find((d) => d.type === "invoice");
   const otherDocs = docs.filter((d) => d.id !== invoiceDoc?.id);
+  // system messages are stored with a two-language author and plain currency codes; show them in the reader's terms
+  const sysAuthor = (a: string) => (a === SYSTEM_AUTHOR ? L("מערכת", "System") : a);
+  const sysText = (a: string, t: string) => (a === SYSTEM_AUTHOR ? t.replace(/(-?\d[\d,]*(?:\.\d+)?) (ILS|USD|EUR)\b/g, (_, n: string, c: string) => `${({ ILS: "₪", USD: "$", EUR: "€" } as Record<string, string>)[c]}${n}`) : t);
   const userRole = (uid: string | null) => { const u = users.find((x) => x.id === uid); return u ? (locale === "en" ? ROLE_LABELS[u.role as Role]?.[1] : ROLE_LABELS[u.role as Role]?.[0]) ?? u.role : ""; };
   const stepTitle: Record<string, string> = { manager: L("אישור מנהל מחלקה", "Department manager approval"), finance: L("אישור כספים", "Finance approval"), cfo: L("אישור סמנכ״ל כספים", "CFO approval"), ceo: L("אישור מנכ״ל", "CEO approval"), legal: L("אישור יועץ משפטי", "Legal approval") };
   const decisionLabel: Record<string, [string, string]> = { pending: ["ממתין", "Pending"], approved: ["אישר/ה", "Approved"], rejected: ["דחה/תה", "Rejected"], changes: ["ביקש/ה תיקון", "Requested changes"], skipped: ["דולג", "Skipped"], cancelled: ["בוטל", "Cancelled"] };
@@ -245,7 +251,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
 
           </>)}
           <Card title={L("תקשורת", "Communication")}>
-            <Thread id={r.id} supplierName={s.name} canWrite={mayNudge} messages={messages.map((m) => ({ id: m.id, channel: m.channel, who: m.authorName, initials: initials(m.authorName), role: m.fromSupplier ? L("ספק", "Supplier") : userRole(m.authorUserId), when: ago(m.createdAt, locale), text: m.text, fromSupplier: m.fromSupplier }))} />
+            <Thread id={r.id} supplierName={s.name} canWrite={mayNudge} messages={messages.map((m) => ({ id: m.id, channel: m.channel, who: sysAuthor(m.authorName), initials: initials(sysAuthor(m.authorName)), role: m.fromSupplier ? L("ספק", "Supplier") : m.authorName === SYSTEM_AUTHOR ? L("הודעה אוטומטית", "Automatic message") : userRole(m.authorUserId), when: ago(m.createdAt, locale), text: sysText(m.authorName, m.text), fromSupplier: m.fromSupplier }))} />
           </Card>
         </div>
 

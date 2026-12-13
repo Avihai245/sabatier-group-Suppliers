@@ -4,7 +4,7 @@ import { getI18n } from "@/i18n";
 import { money, monthLabel, date, ago, daysBetween } from "@/lib/format";
 import { PageHeader, Card, Empty, ButtonLink, Denied } from "@/components/ui";
 import { deptLabel } from "@/lib/status";
-import { parseFlags, hasBlock, validateMany } from "@/lib/engine/validation";
+import { parseFlags, hasBlock, validateMany, liveFlags } from "@/lib/engine/validation";
 import { EXCEPTION_TYPES, pair } from "@/lib/status";
 import { ApprovalQueue, type QItem } from "./ApprovalsClient";
 
@@ -46,7 +46,7 @@ export default async function ApprovalsPage() {
     const stored = parseFlags(r.flags);
     const current = live.get(r.id) ?? [];
     // what is true now, plus any blocking flag recorded on the request itself (e.g. pulled from a batch)
-    const flags = [...current, ...stored.filter((f) => f.severity === "block" && !current.some((x) => x.code === f.code))];
+    const flags = liveFlags(stored, current);
     const ex = openEx.filter((e) => e.requestId === r.id || (!e.requestId && e.supplierId === r.supplierId));
     const ils = r.currency === "USD" ? r.total * rate : r.total;
     const overLimit = ctx.role !== "admin" && ctx.approvalLimit != null && ils > ctx.approvalLimit;
@@ -54,7 +54,7 @@ export default async function ApprovalsPage() {
     const lateDays = s.slaDueAt && s.slaDueAt < now ? Math.max(1, -daysBetween(now, s.slaDueAt)) : 0;
     return {
       id: r.id, number: r.number, supplier: r.supplier.name, invoice: r.invoiceNumber, dept: deptLabel(r.department, locale), desc: r.description ?? "", month: monthLabel(r.billingMonth, locale),
-      amount: money(r.total, r.currency), amountIls: ils, stage: kindLabel[s.kind] ?? s.kind, waiting: ago(r.submittedAt ?? r.createdAt, locale), due: date(r.dueDate),
+      amount: money(r.total, r.currency), amountIls: ils, total: r.total, currency: r.currency, stage: kindLabel[s.kind] ?? s.kind, waiting: ago(r.submittedAt ?? r.createdAt, locale), due: date(r.dueDate),
       sla: s.slaDueAt ? (lateDays ? (lateDays === 1 ? L("באיחור של יום אחד מיעד האישור", "1 day past the approval target") : L(`באיחור של ${lateDays} ימים מיעד האישור`, `${lateDays} days past the approval target`)) : L(`יעד אישור: ${date(s.slaDueAt).slice(0, 5)}`, `Approval target: ${date(s.slaDueAt).slice(0, 5)}`)) : "",
       late: lateDays > 0,
       flags: flags.map((f) => ({ text: locale === "en" ? f.en : f.he, block: f.severity === "block" })),
