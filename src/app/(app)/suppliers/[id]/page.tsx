@@ -12,13 +12,13 @@ import {
   catLabel, deptLabel, label, pair,
 } from "@/lib/status";
 import { auditLabel } from "@/lib/auditLabels";
-import { supplierHealth, HEALTH_META, findDuplicates, docState, validityText, mask, requiredDocTypes, isCertType } from "../_lib/server";
+import { supplierHealth, HEALTH_META, findDuplicates, docState, validityText, mask, requiredDocTypes, isCertType, docName, isAgreementNote, statusNoteText } from "../_lib/server";
 import { requiredTypesByEntity } from "@/lib/docscan";
 import { parseSteps, answerText, fieldLabel, stepTitle, SPECIAL_STEPS, israeliIdValid } from "../_lib/form";
 import type { OnbSignature } from "../_lib/contract";
 import { resendInvitationAction } from "../actions";
 import { toggleRequiredAction, toggleBudgetAction, budgetModeAction, recurringOpAction, deleteContactAction, portalAccessAction, remindDocRequestAction } from "./actions";
-import { CopyButton, StatusMenu, ReviewButtons, EditSupplier, ContactModal, BankChange, UploadDoc, ReviewDoc, RequestDoc, OpenBudget, RecurringModal, NoteForm } from "./ProfileClient";
+import { CopyButton, StatusMenu, ReviewGate, ReviewButtons, EditSupplier, ContactModal, BankChange, UploadDoc, ReviewDoc, RequestDoc, OpenBudget, RecurringModal, NoteForm } from "./ProfileClient";
 
 const TABS = ["overview", "payments", "receipts", "budgets", "contracts", "documents", "recurring", "activity"] as const;
 const RECEIPT: Record<string, { he: string; en: string; tone: "ok" | "warn" | "bad" | "info" | "neutral"; shape: "solid" | "hollow" | "cross" | "half" }> = {
@@ -109,7 +109,7 @@ export default async function SupplierProfile({ params, searchParams }: { params
   const onboardingOpen = inv && ["invited", "onboarding", "missing", "expired"].includes(s.status) && !["approved", "cancelled"].includes(inv.status);
 
   // ───── review panel ─────
-  let review: null | { checks: { label: string; val: string; tone: "ok" | "warn" | "bad" }[]; rows: { step: string; items: [string, string][] }[]; sig: OnbSignature | null; gaps: string[] } = null;
+  let review: null | { checks: { label: string; val: string; tone: "ok" | "warn" | "bad" }[]; rows: { step: string; items: [string, string][] }[]; sig: OnbSignature | null; gaps: string[]; agreementNote?: string } = null;
   if (s.status === "review") {
     const answers = inv ? j<Record<string, unknown>>(inv.answers, {}) : {};
     const steps = parseSteps(inv?.formSnapshot);
@@ -123,13 +123,31 @@ export default async function SupplierProfile({ params, searchParams }: { params
     const docsOk = requiredFromInv.length - reviewMissing.length;
     const idOk = !!s.legalId && (s.entityType === "foreign" || israeliIdValid(s.legalId));
     const sig = (answers._sig as OnbSignature | undefined) ?? null;
+    // the agreement row comes from the contract itself (never from the invitation's signedAt): who still has to sign
+    let agreement: null | { val: string; tone: "ok" | "warn" | "bad"; gap?: string; note?: string } = null;
+    if (inv?.contractTemplateId) {
+      const mine = s.contracts.filter((c) => c.id === sig?.contractId || c.templateId === inv.contractTemplateId);
+      const ct = mine.find((c) => c.status !== "declined") ?? mine[0];
+      const notSigned = (why: string, whyEn: string) => L(`ההסכם טרם נחתם · ${why}`, `The agreement is not signed yet · ${whyEn}`);
+      if (!ct) agreement = sig
+        ? { val: L(`הספק חתם בשאלון (${sig.name}) · החוזה ייווצר באישור ויחכה לחתימת החברה`, `Signed by the supplier in the form (${sig.name}) · the contract is created on approval and awaits the company's signature`), tone: "warn", note: L("ההסכם טרם נחתם על ידי החברה", "The company has not signed the agreement yet") }
+        : { val: L("טרם נחתם על ידי הספק", "Not signed by the supplier yet"), tone: "warn", gap: notSigned("הספק לא חתם", "the supplier has not signed") };
+      else if (ct.status === "pending_supplier" || ct.status === "draft") agreement = { val: L(`טרם נחתם · ממתין לחתימת הספק · ${ct.number}`, `Not signed yet · awaiting the supplier's signature · ${ct.number}`), tone: "warn", gap: notSigned("ממתין לחתימת הספק", "awaiting the supplier's signature") };
+      else if (ct.status === "pending_company") {
+        const who = [...ct.signatures].sort((a, b) => a.order - b.order).find((x) => x.status !== "signed");
+        agreement = { val: L(`הספק חתם · ממתין לחתימת החברה${who ? ` (${who.name})` : ""} · ${ct.number}`, `Signed by the supplier · awaiting the company's signature${who ? ` (${who.name})` : ""} · ${ct.number}`), tone: "warn", note: L("ההסכם טרם נחתם על ידי החברה", "The company has not signed the agreement yet") };
+      }
+      else if (ct.status === "declined") agreement = { val: L(`נדחה לחתימה · ${ct.number}`, `Declined · ${ct.number}`), tone: "bad", gap: notSigned("נדחה לחתימה", "it was declined") };
+      else if (ct.status === "expired") agreement = { val: L(`פג תוקף · ${ct.number}`, `Expired · ${ct.number}`), tone: "bad", gap: notSigned("ההסכם פג", "it expired") };
+      else agreement = { val: L(`נחתם על ידי כל הצדדים · ${ct.number}`, `Signed by every party · ${ct.number}`), tone: "ok" };
+    }
     review = {
       checks: [
         { label: L("פרטי עסק", "Business details"), val: idOk ? L("הושלם · ח.פ תקין", "Complete · ID valid") : L("ח.פ חסר או לא תקין", "ID missing or invalid"), tone: idOk ? "ok" : "bad" },
         { label: L("פרטי בנק", "Bank details"), val: !pend ? L("חסר", "Missing") : holderOk ? L("ייווצר כממתין לאימות צוות הכספים", "Will be pending finance-team verification") : L("שם בעל החשבון שונה משם הספק", "Holder name differs from supplier name"), tone: !pend ? "bad" : holderOk ? "warn" : "bad" },
         { label: L("מסמכים", "Documents"), val: `${docsOk}/${requiredFromInv.length}`, tone: reviewMissing.length ? "warn" : "ok" },
         { label: L("כפילות", "Duplicates"), val: dups.length ? dups.map((d) => d.number).join(", ") : L("לא נמצאה", "None found"), tone: dups.length ? "bad" : "ok" },
-        ...(inv?.contractTemplateId ? [{ label: L("הסכם", "Agreement"), val: sig ? (sig.applied ? L(`נחתם ע״י ${sig.name}`, `Signed by ${sig.name}`) : L(`נחתם ע״י ${sig.name} · ממתין ליצירת חוזה`, `Signed by ${sig.name} · contract pending creation`)) : inv.signedAt ? L(`נחתם ${date(inv.signedAt)}`, `Signed ${date(inv.signedAt)}`) : L("לא נחתם", "Not signed"), tone: (sig || inv.signedAt ? "ok" : "warn") as "ok" | "warn" }] : []),
+        ...(agreement ? [{ label: L("הסכם", "Agreement"), val: agreement.val, tone: agreement.tone }] : []),
       ],
       rows: steps.filter((st) => !SPECIAL_STEPS.includes(st.key) && st.fields?.length).map((st) => ({ step: stepTitle(st, locale), items: (st.fields ?? []).filter((f) => a[f.key] !== undefined && a[f.key] !== "").map((f) => [fieldLabel(f, locale), f.key === "accountNumber" || f.key === "iban" ? (seesBank ? a[f.key] : mask(a[f.key])) : answerText(f, a[f.key], locale)] as [string, string]) })),
       sig,
@@ -137,8 +155,9 @@ export default async function SupplierProfile({ params, searchParams }: { params
       gaps: [
         ...reviewMissing.map((t) => L(`חסר מסמך חובה: ${pair(DOC_TYPES, t, "he")}`, `Missing required document: ${pair(DOC_TYPES, t, "en")}`)),
         ...(!pend ? [L("לא הוזנו פרטי בנק — לא ניתן יהיה לשלם לספק", "No bank details — the supplier can't be paid")] : []),
-        ...(inv?.contractTemplateId && !sig && !inv.signedAt ? [L("ההסכם לא נחתם על ידי הספק", "The agreement was not signed by the supplier")] : []),
+        ...(agreement?.gap ? [agreement.gap] : []),
       ],
+      agreementNote: agreement?.note,
     };
   }
 
@@ -150,7 +169,6 @@ export default async function SupplierProfile({ params, searchParams }: { params
     ? L(`ממתין לחתימת הספק · ${curSig.name}`, `Waiting for the supplier's signature · ${curSig.name}`)
     : curSig.userId === ctx.user.id ? L("ממתין לחתימתך", "Waiting for your signature")
     : L(`ממתין לחתימת החברה · ${curSig.name}`, `Waiting for the company's signature · ${curSig.name}`);
-  const AUTO_NOTES = ["אושר · ממתין לחתימת החברה על ההסכם", "Approved · awaiting company signature on the agreement"];
 
   // budgets
   const orgBudgetOn = ctx.org.budgetControl;
@@ -207,9 +225,10 @@ export default async function SupplierProfile({ params, searchParams }: { params
           {s.status === "signature" && <div className="mt-0.5 opacity-90">{L("הספק אושר; הוא יהפוך לפעיל כשכל הצדדים יחתמו.", "The supplier is approved; it becomes active once every party has signed.")}</div>}
         </Notice>
       )}
-      {s.statusNote && !["active"].includes(s.status) && !(pendingContract && AUTO_NOTES.includes(s.statusNote)) && <Notice tone={["blocked", "archived"].includes(s.status) ? "bad" : "info"} title={label(SUPPLIER_STATUS, s.status, locale)}>{s.statusNote}</Notice>}
+      {s.statusNote && !["active"].includes(s.status) && !(pendingContract && isAgreementNote(s.statusNote)) && <Notice tone={["blocked", "archived"].includes(s.status) ? "bad" : "info"} title={label(SUPPLIER_STATUS, s.status, locale)}>{statusNoteText(s.statusNote, locale)}</Notice>}
 
       {review && (
+        <ReviewGate>
         <Card title={L("הספק השלים את שאלון הקליטה וממתין לאישורך", "The supplier completed onboarding and awaits your review")} subtitle={L("עד לאישור אין לספק גישה לפורטל והוא לא יכול להגיש דרישות תשלום.", "Until approved the supplier has no portal access and cannot submit payment requests.")}>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
             <div className="space-y-4">
@@ -255,9 +274,10 @@ export default async function SupplierProfile({ params, searchParams }: { params
             </div>
           </div>
           <div className="mt-4 border-t border-line pt-4">
-            {["admin", "vendor"].includes(ctx.role) ? <ReviewButtons id={s.id} gaps={review.gaps} supplierName={s.name} /> : <div className="text-[13px] text-ink-3">{L("אישור ספקים זמין למנהל מערכת ולמנהל ספקים.", "Supplier approval is available to admins and vendor managers.")}</div>}
+            {["admin", "vendor"].includes(ctx.role) ? <ReviewButtons id={s.id} gaps={review.gaps} agreementNote={review.agreementNote} supplierName={s.name} /> : <div className="text-[13px] text-ink-3">{L("אישור ספקים זמין למנהל מערכת ולמנהל ספקים.", "Supplier approval is available to admins and vendor managers.")}</div>}
           </div>
         </Card>
+        </ReviewGate>
       )}
 
       {health.level !== "ok" && s.status !== "review" && (
@@ -351,7 +371,7 @@ export default async function SupplierProfile({ params, searchParams }: { params
                     const stt = docState(d);
                     return (
                       <li key={d.id} className="flex items-center gap-3 px-5 py-2.5">
-                        <div className="min-w-0 flex-1"><a href={`/api/files/${d.id}`} target="_blank" rel="noreferrer" className="block truncate text-[13.5px] hover:text-accent">{d.name}</a><div className="text-[12px] text-ink-3">{validityText(d, locale)}</div></div>
+                        <div className="min-w-0 flex-1"><a href={`/api/files/${d.id}`} target="_blank" rel="noreferrer" className="block truncate text-[13.5px] hover:text-accent">{docName(d, locale)}</a><div className="text-[12px] text-ink-3">{validityText(d, locale)}</div></div>
                         <StatusPill map={DOC_STATUS} value={stt} locale={locale} />
                       </li>
                     );
@@ -515,7 +535,7 @@ export default async function SupplierProfile({ params, searchParams }: { params
                 })}
                 {certDocs.map((d) => (
                   <tr key={d.id}>
-                    <td><a href={`/api/files/${d.id}`} target="_blank" rel="noreferrer" className="font-medium hover:text-accent">{d.name}</a><div className="text-[12px] text-ink-3">{d.name === pair(DOC_TYPES, d.type, locale) ? <span className="ltr">{d.code}</span> : <>{pair(DOC_TYPES, d.type, locale)} · <span className="ltr">{d.code}</span></>}</div></td>
+                    <td><a href={`/api/files/${d.id}`} target="_blank" rel="noreferrer" className="font-medium hover:text-accent">{docName(d, locale)}</a><div className="text-[12px] text-ink-3">{docName(d, locale) === pair(DOC_TYPES, d.type, locale) ? <span className="ltr">{d.code}</span> : <>{pair(DOC_TYPES, d.type, locale)} · <span className="ltr">{d.code}</span></>}</div></td>
                     <td><span className="num">v{d.version}</span></td>
                     <td className="text-[12.5px] text-ink-2">{validityText(d, locale)}</td>
                     <td><StatusPill map={DOC_STATUS} value={docState(d)} locale={locale} /></td>
@@ -523,8 +543,8 @@ export default async function SupplierProfile({ params, searchParams }: { params
                     <td className="text-[12.5px] text-ink-3">{date(d.createdAt)}{d.uploadedBy ? ` · ${d.uploadedBy}` : ""}</td>
                     <td className="text-end whitespace-nowrap">
                       {edit && d.status === "pending" && s.status !== "review" && s.status !== "missing" && <ReviewDoc id={s.id} docId={d.id} />}
-                      {edit && <ActionButton action={toggleRequiredAction} fields={{ id: s.id, docId: d.id }} size="sm" variant="ghost" confirm={d.required ? L(`להפוך את ״${d.name}״ למסמך רשות? פקיעתו לא תחסום תשלום.`, `Make “${d.name}” optional? Its expiry will no longer block payment.`) : undefined}>{d.required ? L("סימון כרשות", "Mark optional") : L("סימון כחובה", "Mark required")}</ActionButton>}
-                      {edit && <UploadDoc id={s.id} types={supDocTypeOpts} replace={{ id: d.id, name: d.name, validUntil: d.validUntil ? d.validUntil.toISOString().slice(0, 10) : "" }} label={L("גרסה חדשה", "New version")} variant="ghost" />}
+                      {edit && <ActionButton action={toggleRequiredAction} fields={{ id: s.id, docId: d.id }} size="sm" variant="ghost" confirm={d.required ? L(`להפוך את ״${d.name}״ למסמך רשות? פקיעתו לא תחסום תשלום.`, `Make “${docName(d, "en")}” optional? Its expiry will no longer block payment.`) : undefined}>{d.required ? L("סימון כרשות", "Mark optional") : L("סימון כחובה", "Mark required")}</ActionButton>}
+                      {edit && <UploadDoc id={s.id} types={supDocTypeOpts} replace={{ id: d.id, name: docName(d, locale), validUntil: d.validUntil ? d.validUntil.toISOString().slice(0, 10) : "" }} label={L("גרסה חדשה", "New version")} variant="ghost" />}
                     </td>
                   </tr>
                 ))}

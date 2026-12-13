@@ -14,7 +14,11 @@ type Tpl = { id: string; label: string; title: string; months: number; signers: 
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-export function NewContractButton({ suppliers, templates, legal, defaultSupplier, defaultTemplate, variant = "primary" }: { suppliers: Sup[]; templates: Tpl[]; legal: Person | null; defaultSupplier?: string; defaultTemplate?: string; variant?: "primary" | "secondary" }) {
+export function NewContractButton({ suppliers, templates, legal, defaultSupplier, defaultTemplate, uploadStep, variant = "primary" }: {
+  suppliers: Sup[]; templates: Tpl[]; legal: Person | null; defaultSupplier?: string; defaultTemplate?: string; variant?: "primary" | "secondary";
+  /** Opened as the last step of "upload a PDF and send" (the PDF is uploaded and its fields placed): confirm & send only. */
+  uploadStep?: boolean;
+}) {
   const { L } = useI18n();
   // opened directly (e.g. "send contract" next to a supplier that has none, or "send from this template") when a default is passed
   const [open, setOpen] = useState(!!defaultSupplier || !!defaultTemplate);
@@ -23,23 +27,26 @@ export function NewContractButton({ suppliers, templates, legal, defaultSupplier
     <>
       <button type="button" className={`btn${variant === "primary" ? " btn-primary" : ""}`} onClick={() => setOpen(true)}>{L("חוזה חדש", "New contract")}</button>
       <Modal open={open} onClose={close} title={L("חוזה חדש לחתימה", "New contract for signature")} wide>
-        <NewContractForm suppliers={suppliers} templates={templates} legal={legal} defaultSupplier={defaultSupplier} defaultTemplate={defaultTemplate} onDone={close} />
+        <NewContractForm suppliers={suppliers} templates={templates} legal={legal} defaultSupplier={defaultSupplier} defaultTemplate={defaultTemplate} uploadStep={uploadStep && !!defaultTemplate} onDone={close} />
       </Modal>
     </>
   );
 }
 
-function NewContractForm({ suppliers, templates, legal, defaultSupplier, defaultTemplate, onDone }: { suppliers: Sup[]; templates: Tpl[]; legal: Person | null; defaultSupplier?: string; defaultTemplate?: string; onDone: () => void }) {
+function NewContractForm({ suppliers, templates, legal, defaultSupplier, defaultTemplate, uploadStep, onDone }: { suppliers: Sup[]; templates: Tpl[]; legal: Person | null; defaultSupplier?: string; defaultTemplate?: string; uploadStep?: boolean; onDone: () => void }) {
   const { L } = useI18n();
   // "upload a PDF" comes first: most contracts start from a document the company already has
   const [mode, setMode] = useState<"upload" | "template">(defaultTemplate && templates.length ? "template" : "upload");
   const [supId, setSupId] = useState(defaultSupplier ?? "");
   return (
     <div className="space-y-4">
-      <div className="seg flex-wrap" role="group" aria-label={L("איך יוצרים את החוזה", "How to create the contract")}>
-        <button type="button" aria-pressed={mode === "upload"} onClick={() => setMode("upload")}>{L("העלאת PDF", "Upload a PDF")}</button>
-        <button type="button" aria-pressed={mode === "template"} disabled={!templates.length} onClick={() => setMode("template")}>{L("מתבנית", "From a template")}</button>
-      </div>
+      {/* the last step of "upload a PDF": the document is already chosen, so there is nothing to switch */}
+      {!uploadStep && (
+        <div className="seg flex-wrap" role="group" aria-label={L("איך יוצרים את החוזה", "How to create the contract")}>
+          <button type="button" aria-pressed={mode === "upload"} onClick={() => setMode("upload")}>{L("העלאת PDF", "Upload a PDF")}</button>
+          <button type="button" aria-pressed={mode === "template"} disabled={!templates.length} onClick={() => setMode("template")}>{L("מתבנית", "From a template")}</button>
+        </div>
+      )}
       <label className="block">
         <span className="lbl">{L("ספק", "Supplier")}</span>
         <select name="supplierId" form={mode === "upload" ? "nc-upload" : "nc-template"} className="sel" value={supId} onChange={(e) => setSupId(e.target.value)} required>
@@ -49,7 +56,7 @@ function NewContractForm({ suppliers, templates, legal, defaultSupplier, default
       </label>
       {mode === "upload"
         ? <UploadForm sup={suppliers.find((s) => s.id === supId)} onDone={onDone} />
-        : <TemplateForm sup={suppliers.find((s) => s.id === supId)} templates={templates} legal={legal} defaultTemplate={defaultTemplate} onDone={onDone} />}
+        : <TemplateForm sup={suppliers.find((s) => s.id === supId)} templates={templates} legal={legal} defaultTemplate={defaultTemplate} uploadStep={uploadStep} onDone={onDone} />}
     </div>
   );
 }
@@ -61,7 +68,8 @@ function UploadForm({ sup, onDone }: { sup?: Sup; onDone: () => void }) {
   const [title, setTitle] = useState("");
   const noEmail = !!sup && !sup.to.email && signers.some((s) => s.role === "supplier");
   return (
-    <ActionForm action={startUploadContract} id="nc-upload" reset={false}>
+    // no success toast: the next screen opens with its own "fields placed" banner (a toast would cover it)
+    <ActionForm action={startUploadContract} id="nc-upload" reset={false} successToast={false}>
       {(s) => (
         <div className="space-y-4" data-testid="upload-contract">
           {s.fieldErrors?.supplierId && <div className="err">{s.fieldErrors.supplierId}</div>}
@@ -92,7 +100,7 @@ function UploadForm({ sup, onDone }: { sup?: Sup; onDone: () => void }) {
   );
 }
 
-function TemplateForm({ sup, templates, legal, defaultTemplate, onDone }: { sup?: Sup; templates: Tpl[]; legal: Person | null; defaultTemplate?: string; onDone: () => void }) {
+function TemplateForm({ sup, templates, legal, defaultTemplate, uploadStep, onDone }: { sup?: Sup; templates: Tpl[]; legal: Person | null; defaultTemplate?: string; uploadStep?: boolean; onDone: () => void }) {
   const { L, locale } = useI18n();
   const first = templates.find((t) => t.id === defaultTemplate) ?? templates.find((t) => !t.oneOff) ?? templates[0];
   const [tplId, setTplId] = useState(first?.id ?? "");
@@ -106,7 +114,7 @@ function TemplateForm({ sup, templates, legal, defaultTemplate, onDone }: { sup?
   const order = (tpl?.roles ?? []).map((r) => ({ role: r, p: r === "supplier" ? sup?.to ?? null : r === "company" ? sup?.company ?? null : legal }));
   const firstTo = order[0];
   const noEmail = !!firstTo && firstTo.role === "supplier" && !!sup && !sup.to.email;
-  const fixed = tpl?.oneOff; // a PDF uploaded for this contract: the template is not a choice
+  const fixed = !!tpl && (tpl.oneOff || uploadStep); // a PDF uploaded for this contract: the template is not a choice
   return (
     <ActionForm action={createContract} id="nc-template">
       {(s) => (
@@ -173,7 +181,8 @@ function TemplateForm({ sup, templates, legal, defaultTemplate, onDone }: { sup?
             </div>
           )}
           {noEmail && <div className="notice notice-warn">{L("לספק שנבחר אין כתובת אימייל — עדכנו אותה בכרטיס הספק לפני השליחה.", "The selected supplier has no email address — add one on the supplier page before sending.")}</div>}
-          <div className="flex justify-end gap-2 border-t border-line pt-3">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+            {uploadStep && <span className="me-auto text-[12.5px] text-ink-3" data-testid="upload-step">{L("שלב 3 מתוך 3 · אישור ושליחה", "Step 3 of 3 · confirm & send")}</span>}
             <button type="button" className="btn btn-ghost" onClick={onDone}>{L("ביטול", "Cancel")}</button>
             <SubmitButton disabled={noEmail}>{L("יצירה ושליחה לחתימה", "Create & send for signature")}</SubmitButton>
           </div>

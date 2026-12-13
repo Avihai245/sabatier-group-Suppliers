@@ -53,6 +53,30 @@ export function fieldDisplay(f: { type: string; signer: string; label?: string }
   return l;
 }
 
+/** Placeholders a template's body text can hold. Stored as {{codes}} (what the PDF renderer fills in); in the editor
+ *  they are shown as named tokens — «שם הספק» — and converted back to codes only when the text is saved. */
+export const BODY_VARS: { key: string; he: string; en: string }[] = [
+  { key: "supplier", he: "שם הספק", en: "Supplier name" },
+  { key: "legalId", he: "ח.פ / ע.מ של הספק", en: "Supplier company ID" },
+  { key: "org", he: "שם החברה", en: "Company name" },
+  { key: "terms", he: "תנאי תשלום (ימים)", en: "Payment terms (days)" },
+  { key: "value", he: "שווי / תמורה", en: "Value" },
+  { key: "from", he: "תחילת התוקף", en: "Valid from" },
+  { key: "to", he: "סוף התוקף", en: "Valid to" },
+  { key: "number", he: "מספר החוזה", en: "Contract number" },
+];
+export const bodyToken = (v: { he: string; en: string }, locale: Locale) => `«${locale === "en" ? v.en : v.he}»`;
+/** Stored text → editor text: {{supplier}} → «שם הספק». Unknown codes are left as written. */
+export const bodyToTokens = (body: string, locale: Locale) =>
+  body.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => { const v = BODY_VARS.find((x) => x.key === k); return v ? bodyToken(v, locale) : m; });
+/** Editor text → stored text: «שם הספק» / «Supplier name» → {{supplier}}. Other «quoted» text is left as written. */
+export const bodyToCodes = (text: string) =>
+  text.replace(/«([^«»\n]{1,40})»/g, (m, name: string) => {
+    const n = name.trim().toLowerCase();
+    const v = BODY_VARS.find((x) => x.he === name.trim() || x.en.toLowerCase() === n);
+    return v ? `{{${v.key}}}` : m;
+  });
+
 /** One-off templates hold the PDF of a contract sent with "upload a PDF and send"; they are hidden from template lists. */
 export const ONE_OFF_NOTE = "__one_off__";
 export const isOneOff = (t: { note: string | null }) => t.note === ONE_OFF_NOTE;

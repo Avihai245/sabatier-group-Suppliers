@@ -15,7 +15,7 @@ import { createContractFromTemplate, prefillFields } from "@/lib/contracts";
 import { getI18n } from "@/i18n";
 import { SUPPLIER_TRANSITIONS, SUPPLIER_STATUS, CATEGORIES, DEPARTMENTS, DOC_TYPES, ENTITY_TYPES, label } from "@/lib/status";
 import { emailValid, phoneValid, israeliIdValid, bankCodeOf, bankNameOf } from "../_lib/form";
-import { findDuplicates, dupMessage, createDocRequest, docState } from "../_lib/server";
+import { findDuplicates, dupMessage, createDocRequest, docState, APPROVAL_NOTES } from "../_lib/server";
 import { finishSupplierContract, bankFromAnswers, sendPortalAccessMail } from "../_lib/contract";
 
 type LFn = (he: string, en: string) => string;
@@ -75,10 +75,14 @@ export async function reviewDecisionAction(_: ActionResult, fd: FormData): Promi
         const r = await finishSupplierContract(inv.id);
         if (r === "failed") contractNote = L(" · יצירת ההסכם החתום נכשלה ותנוסה שוב", " · signed agreement creation failed and will be retried");
       }
-      const contracts = await db.contract.findMany({ where: { supplierId: s.id } });
-      const pendingSig = contracts.some((c) => ["pending_supplier", "pending_company"].includes(c.status));
-      const to = pendingSig ? "signature" : "active";
-      await db.supplier.update({ where: { id: s.id }, data: { status: to, portalEnabled: true, since: s.since ?? new Date(), statusNote: reason || (pendingSig ? L("אושר · ממתין לחתימת החברה על ההסכם", "Approved · awaiting company signature on the agreement") : null), lockedReason: null } });
+      // which side still has to sign decides the stored note and the welcome e-mail (the onboarding agreement first)
+      const contracts = await db.contract.findMany({ where: { supplierId: s.id }, include: { signatures: true }, orderBy: { createdAt: "desc" } });
+      const isPending = (c: { status: string }) => ["pending_supplier", "pending_company"].includes(c.status);
+      const pendingC = contracts.find((c) => isPending(c) && !!inv?.contractTemplateId && c.templateId === inv.contractTemplateId) ?? contracts.find(isPending);
+      const side = pendingC ? (pendingC.status === "pending_supplier" ? "supplier" : "company") : null;
+      const supSigner = side === "supplier" ? [...pendingC!.signatures].sort((a, b) => a.order - b.order).find((x) => x.status !== "signed" && x.signerRole === "supplier") : undefined;
+      const to = side ? "signature" : "active";
+      await db.supplier.update({ where: { id: s.id }, data: { status: to, portalEnabled: true, since: s.since ?? new Date(), statusNote: reason || (side ? APPROVAL_NOTES[side][0] : null), lockedReason: null } });
       // documents uploaded during onboarding become valid/expiring per their date
       for (const d of s.documents.filter((d) => d.status === "pending")) await db.document.update({ where: { id: d.id }, data: { status: docState({ validUntil: d.validUntil, status: "valid" }) } });
       // bank from answers: only ever pending — verification belongs to finance (dual control)
@@ -89,12 +93,20 @@ export async function reviewDecisionAction(_: ActionResult, fd: FormData): Promi
       if (inv) await db.invitation.update({ where: { id: inv.id }, data: { status: "approved" } });
       if (s.email) {
         const link = appUrl("/portal/login");
+        const agreementHe = side === "supplier" ? " נותרה חתימתכם על ההסכם — אפשר לחתום כבר עכשיו בכפתור ״חתימה על ההסכם״. הגשת דרישות תשלום תיפתח כשכל הצדדים יחתמו."
+          : side === "company" ? " נותרה חתימת החברה על ההסכם — נעדכן אתכם כשהחשבון יהיה פעיל. הגשת דרישות תשלום תיפתח לאחר החתימה." : "";
+        const agreementEn = side === "supplier" ? " Your signature on the agreement is still needed — you can sign now with the “Sign the agreement” button. Submitting payment requests opens once every party has signed."
+          : side === "company" ? " The company still has to sign the agreement — we will let you know when your account is active. Submitting payment requests opens after that signature." : "";
+        const portalHe = side ? "בפורטל תראו את הפרויקטים, הסכומים והתשלומים שלכם." : "בפורטל תראו את הפרויקטים, הסכומים והתשלומים שלכם ותוכלו להגיש דרישות תשלום.";
+        const portalEn = side ? "In the portal you can see projects, amounts and payments." : "In the portal you can see projects, amounts and payments and submit payment requests.";
         await sendMail(ctx.org.id, s.email, `ברוכים הבאים ל־${ctx.org.name} · Welcome to ${ctx.org.nameEn || ctx.org.name}`,
-          `<p>שלום ${s.name},</p><p>החשבון שלכם אושר. מספר הספק: <b>${s.number}</b>.${pendingSig ? " נותרה חתימת החברה על ההסכם." : ""} בפורטל תראו את הפרויקטים, הסכומים והתשלומים שלכם ותוכלו להגיש דרישות תשלום.</p><p>Your supplier account was approved. Supplier number <b>${s.number}</b>. In the portal you can see projects, amounts and payments and submit payment requests.</p>${btn(link, "כניסה לפורטל · Open portal")}`, "supplier_welcome");
+          `<p>שלום ${esc(s.name)},</p><p>החשבון שלכם אושר. מספר הספק: <b>${s.number}</b>.${agreementHe} ${portalHe}</p><p>Your supplier account was approved. Supplier number <b>${s.number}</b>.${agreementEn} ${portalEn}</p>${supSigner ? btn(appUrl("/sign/" + supSigner.token), "חתימה על ההסכם · Sign the agreement") : ""}${btn(link, "כניסה לפורטל · Open portal")}`, "supplier_welcome");
       }
       await audit(ctx, { action: "supplier.approved", entityType: "Supplier", entityId: s.id, entityLabel: s.number, before: { status: "review" }, after: { status: to, portal: true, reason } });
       if (s.ownerId && s.ownerId !== ctx.user.id) await notify([s.ownerId], { kind: "system", title: `הספק ${s.name} אושר`, titleEn: `Supplier ${s.name} approved`, body: `${s.number} · ${label(SUPPLIER_STATUS, to, "he")}`, bodyEn: `${s.number} · ${label(SUPPLIER_STATUS, to, "en")}`, link: `/suppliers/${s.id}` });
-      return { ok: true, message: (to === "active" ? L(`${s.number} אושר · מייל ברוכים הבאים נשלח`, `${s.number} approved · welcome email sent`) : L(`${s.number} אושר · ממתין לחתימה על ההסכם`, `${s.number} approved · awaiting contract signature`)) + contractNote };
+      return { ok: true, message: (side === "supplier" ? L(`${s.number} אושר · ממתין לחתימת הספק על ההסכם`, `${s.number} approved · awaiting the supplier's signature on the agreement`)
+        : side === "company" ? L(`${s.number} אושר · ממתין לחתימת החברה על ההסכם`, `${s.number} approved · awaiting the company's signature on the agreement`)
+        : L(`${s.number} אושר · מייל ברוכים הבאים נשלח`, `${s.number} approved · welcome email sent`)) + contractNote };
     }
 
     if (decision === "changes") {

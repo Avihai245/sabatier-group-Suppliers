@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { ActionForm, SubmitButton, FileDrop } from "@/components/ui/client";
 import { useI18n } from "@/i18n/client";
 import type { ActionResult } from "@/lib/action";
+import { BODY_VARS, bodyToken, bodyToTokens, bodyToCodes } from "../shared";
 
 type Role = "supplier" | "company" | "third";
 type Signer = { role: Role; label: string };
@@ -17,18 +18,6 @@ export const SAMPLE_BODY = `הסכם מסגרת לשירותים
 3. הספק מתחייב להמציא חשבונית מס / קבלה לכל תשלום ולשמור על תוקף אישורי המס והביטוח.
 4. סודיות: הספק ישמור בסודיות כל מידע שיגיע אליו במסגרת ההתקשרות.
 5. תוקף ההסכם: מ־{{from}} ועד {{to}}. כל צד רשאי לסיים בהודעה של 30 יום.`;
-
-/** Placeholders the body text can hold, with the plain-language name shown on the chips. */
-const VARS: { key: string; he: string; en: string }[] = [
-  { key: "supplier", he: "שם הספק", en: "Supplier name" },
-  { key: "legalId", he: "ח.פ / ע.מ של הספק", en: "Supplier company ID" },
-  { key: "org", he: "שם החברה", en: "Company name" },
-  { key: "terms", he: "תנאי תשלום (ימים)", en: "Payment terms (days)" },
-  { key: "value", he: "שווי / תמורה", en: "Value" },
-  { key: "from", he: "תחילת התוקף", en: "Valid from" },
-  { key: "to", he: "סוף התוקף", en: "Valid to" },
-  { key: "number", he: "מספר החוזה", en: "Contract number" },
-];
 
 export function SignersEditor({ value, onChange, error }: { value: Signer[]; onChange: (s: Signer[]) => void; error?: string }) {
   const { L, locale } = useI18n();
@@ -75,14 +64,18 @@ export function TemplateForm({ action, initial, isNew, hasBasePdf, onDone }: {
   const [mode, setMode] = useState<"body" | "pdf">(isNew || hasBasePdf ? "pdf" : "body");
   const [signers, setSigners] = useState<Signer[]>(initial?.signers ?? defaultSigners(locale));
   const body = useRef<HTMLTextAreaElement>(null);
-  const insertVar = (key: string) => {
+  // the editor shows variables as named tokens («שם הספק»); the form submits them as {{codes}}
+  const [text, setText] = useState(() => bodyToTokens(initial?.body ?? SAMPLE_BODY, locale));
+  const insertVar = (v: (typeof BODY_VARS)[number]) => {
     const t = body.current;
     if (!t) return;
     t.focus();
-    t.setRangeText(`{{${key}}}`, t.selectionStart, t.selectionEnd, "end");
+    t.setRangeText(bodyToken(v, locale), t.selectionStart, t.selectionEnd, "end");
+    setText(t.value);
   };
   return (
-    <ActionForm action={action} onDone={onDone}>
+    // a new template continues to the field editor, whose "fields placed" banner says what happened — no toast over it
+    <ActionForm action={action} onDone={onDone} successToast={!isNew}>
       {(s) => (
         <div className="space-y-5">
           {initial && <input type="hidden" name="id" value={initial.id} />}
@@ -109,12 +102,13 @@ export function TemplateForm({ action, initial, isNew, hasBasePdf, onDone }: {
           ) : (
             <div>
               <label htmlFor="tpl-body" className="lbl">{L("נוסח ההסכם", "Agreement text")}</label>
-              <textarea id="tpl-body" ref={body} name="body" className="txt font-[inherit]" rows={14} defaultValue={initial?.body ?? SAMPLE_BODY} />
+              <textarea id="tpl-body" ref={body} className="txt font-[inherit]" rows={14} value={text} onChange={(e) => setText(e.target.value)} />
+              <input type="hidden" name="body" value={bodyToCodes(text)} />
               {s.fieldErrors?.body && <div className="err">{s.fieldErrors.body}</div>}
               <div className="mt-2" data-testid="body-vars">
-                <div className="hint mb-1.5">{L("השורה הראשונה היא הכותרת. לחיצה על שדה מוסיפה אותו במקום הסמן — הוא יתמלא אוטומטית בכל חוזה:", "The first line is the title. Click a field to insert it at the cursor — it is filled in automatically on every contract:")}</div>
+                <div className="hint mb-1.5">{L("השורה הראשונה היא הכותרת. לחיצה על שדה מוסיפה אותו במקום הסמן; שדה בין «…» מתמלא אוטומטית בכל חוזה:", "The first line is the title. Click a field to insert it at the cursor; a field in «…» is filled in automatically on every contract:")}</div>
                 <div className="flex flex-wrap gap-1.5">
-                  {VARS.map((v) => <button key={v.key} type="button" className="chip" onClick={() => insertVar(v.key)} title={`{{${v.key}}}`}>+ {locale === "en" ? v.en : v.he}</button>)}
+                  {BODY_VARS.map((v) => <button key={v.key} type="button" className="chip" onClick={() => insertVar(v)}>+ {locale === "en" ? v.en : v.he}</button>)}
                 </div>
               </div>
             </div>
