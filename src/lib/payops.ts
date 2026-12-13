@@ -198,7 +198,7 @@ export async function pullPendingBankFromBatches(orgId: string, supplierId?: str
   for (const r of reqs) {
     const b = await db.paymentBatch.findUnique({ where: { id: r.batchId! } });
     if (!b || !["draft", "exported"].includes(b.status)) continue;
-    if (!(await removeFromBatch(r.id, { code: "bank_pending", severity: "warn", he: `הוצאה מהמרוכז ${b.number}: שינוי חשבון בנק ממתין לאימות`, en: `Removed from batch ${b.number}: bank change pending verification` }))) continue;
+    if (!(await removeFromBatch(r.id, { code: "bank_pending", severity: "warn", he: `הוצאה מהאצווה ${b.number}: שינוי חשבון בנק ממתין לאימות`, en: `Removed from batch ${b.number}: bank change pending verification` }))) continue;
     await audit(null, { orgId, actorName: "system", action: "batch.removed", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, after: { batch: b.number, reason: "bank_pending" }, source: "system" });
     out.push(r.number);
   }

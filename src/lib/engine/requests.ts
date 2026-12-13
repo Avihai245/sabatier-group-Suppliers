@@ -73,7 +73,10 @@ export async function submitPaymentRequest(i: RequestInput, ctx: Ctx | null): Pr
   // a credit note gives money back: budget control does not apply to it
   if (i.kind === "credit") flags = flags.filter((f) => !f.code.startsWith("budget"));
   if (hasBlock(flags)) {
-    const dupFile = flags.find((f) => f.code === "duplicate_file");
+    // A supplier re-sending a file already submitted is a work item; one open exception per original request (= per
+    // file: the check always points at the earliest request with that file). An internal user who retries a file
+    // gets the block next to the field and no exception.
+    const dupFile = i.source === "portal" ? flags.find((f) => f.code === "duplicate_file") : undefined;
     if (dupFile) await openException({ orgId: i.orgId, type: "duplicate_file", severity: "high", title: `ניסיון הגשה חוזרת של קובץ · ${sup.name}`, titleEn: `Repeat file submission attempt · ${sup.name}`, detail: dupFile.he, detailEn: dupFile.en, supplierId: sup.id, requestId: dupFile.ref, amount: total, currency });
     return { ok: false, flags };
   }

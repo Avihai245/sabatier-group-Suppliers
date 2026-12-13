@@ -6,15 +6,15 @@ import { money, date, dateTime } from "@/lib/format";
 import { PageHeader, Card, Pill, Denied, Empty, Notice } from "@/components/ui";
 import { ActionButton } from "@/components/ui/client";
 import { maskAccount, isoMasked, pullPendingBankFromBatches } from "@/lib/payops";
-import { loadBatchFull } from "../data";
+import { loadBatchFull, bankLines } from "../data";
 import { masavConfigured } from "@/lib/bankfiles";
-import { BatchSettings, BatchPayButton } from "./BatchClient";
+import { BatchSettings, BatchPayButton, ExportFileLink, FilePreviewButton, type PreviewRow } from "./BatchClient";
 import { removeFromBatchAction, cancelBatchAction } from "../actions";
 
 export default async function BatchPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
-  if (!canView(ctx, "finance")) return <Denied screen={L("מרוכז תשלומים", "Payment batch")} locale={locale} />;
+  if (!canView(ctx, "finance")) return <Denied screen={L("אצוות תשלום", "Payment batch")} locale={locale} />;
   const { id } = await params;
   const pulled = await pullPendingBankFromBatches(ctx.org.id);
   const full = await loadBatchFull(ctx, id);
@@ -39,38 +39,54 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
   const mineApproved = planned.filter((p) => p.request.steps.some((s) => s.decidedById === ctx.user.id && s.decision === "approved"));
   const checks = [
     { ok: notVerified.length === 0, label: L("כל החשבונות מאומתים", "All accounts verified"), note: notVerified.map((p) => p.request.number).join(", ") },
-    { ok: dups.length === 0, label: L("אין חשבוניות כפולות במרוכז", "No duplicate invoices in the batch"), note: dups.map((p) => p.request.number).join(", ") },
+    { ok: dups.length === 0, label: L("אין חשבוניות כפולות באצווה", "No duplicate invoices in the batch"), note: dups.map((p) => p.request.number).join(", ") },
     { ok: notFinance.length === 0, label: L("כל הדרישות אושרו כספית", "All requests finance-approved"), note: notFinance.map((p) => p.request.number).join(", ") },
     { ok: whMissing.length === 0, label: L(`ניכוי במקור חושב ל־${whSuppliers.size} ספקים`, `Withholding computed for ${whSuppliers.size} suppliers`), note: whMissing.map((p) => p.request.number).join(", ") },
   ];
   const allOk = checks.every((c) => c.ok);
-  const statusMeta: Record<string, [string, string, "info" | "ok" | "neutral" | "warn"]> = { draft: ["טיוטה", "Draft", "neutral"], exported: ["קובץ יוצא", "File exported", "info"], paid: ["שולם", "Paid", "ok"], cancelled: ["בוטל", "Cancelled", "neutral"] };
+  const statusMeta: Record<string, [string, string, "info" | "ok" | "neutral" | "warn"]> = { draft: ["טיוטה", "Draft", "neutral"], exported: ["קובץ יוצא", "File exported", "info"], paid: ["שולמה", "Paid", "ok"], cancelled: ["בוטלה", "Cancelled", "neutral"] };
   const sm = statusMeta[b.status] ?? [b.status, b.status, "neutral"];
   const showBank = sees(ctx, "bank");
+  const open = ["draft", "exported"].includes(b.status);
+  const mayExport = open && can(ctx, "batch");
+  // readable preview of each bank file: payee, bank, branch, account, amount
+  const preview = (cur: "ILS" | "USD"): PreviewRow[] => bankLines(full, cur).map((l) => ({
+    payee: l.holder || l.supplierName, bank: [l.bankName, l.bankCode && `(${l.bankCode})`, l.swift].filter(Boolean).join(" "), branch: l.branch ?? "—",
+    account: showBank ? l.iban || l.account : maskAccount(l.iban || l.account), amount: money(l.amount, l.currency, { decimals: true }),
+  }));
+  const ilsRows = mayExport && ils > 0 ? preview("ILS") : [];
+  const usdRows = mayExport && usd > 0 ? preview("USD") : [];
 
   return (
     <div className="space-y-5">
-      <PageHeader back={{ href: "/finance/batches", label: L("מרוכזי תשלומים", "Payment batches") }}
+      <PageHeader back={{ href: "/finance/batches", label: L("אצוות תשלום", "Payment batches") }}
         kicker={<span className="flex items-center gap-2"><span className="ltr">{b.number}</span><Pill tone={sm[2]} shape={b.status === "paid" ? "solid" : "hollow"}>{L(sm[0], sm[1])}</Pill></span>}
         title={b.name}
         subtitle={<><span className="num">{live.length}</span> {L("העברות", "transfers")} · <span className="num">{money(ils)}</span>{usd > 0 && <> · <span className="num">{money(usd, "USD")}</span></>} · {L("ביצוע", "execution")} <span className="num">{date(b.executeDate)}</span>{b.exportedAt && <> · {L("יוצא", "exported")} {dateTime(b.exportedAt)}</>}{b.paidAt && <> · {L("שולם", "paid")} {date(b.paidAt)}</>}</>}
         actions={<>
-          {["draft", "exported"].includes(b.status) && can(ctx, "batch") && ils > 0 && <a className="btn" href={`/finance/batches/${b.id}/file?type=masav`}>{L("ייצוא קובץ מס״ב", "Export MASAV file")}</a>}
-          {["draft", "exported"].includes(b.status) && can(ctx, "batch") && usd > 0 && <a className="btn" href={`/finance/batches/${b.id}/file?type=swift`}>{L("ייצוא SWIFT MT103", "Export SWIFT MT103")}</a>}
+          {mayExport && ils > 0 && <ExportFileLink href={`/finance/batches/${b.id}/file?type=masav`}>{L("ייצוא קובץ מס״ב", "Export MASAV file")}</ExportFileLink>}
+          {mayExport && usd > 0 && <ExportFileLink href={`/finance/batches/${b.id}/file?type=swift`}>{L("ייצוא SWIFT MT103", "Export SWIFT MT103")}</ExportFileLink>}
           {["draft", "exported"].includes(b.status) && canPay && planned.length > 0 && (mineApproved.length === planned.length
-            ? <span className="err">{L("הפרדת סמכויות: אישרת את כל הדרישות במרוכז", "Segregation of duties: you approved every request in this batch")}</span>
+            ? <span className="err">{L("הפרדת סמכויות: אישרת את כל הדרישות באצווה", "Segregation of duties: you approved every request in this batch")}</span>
             : <BatchPayButton id={b.id} title={b.number} sum={[ils ? money(ils) : "", usd ? money(usd, "USD") : ""].filter(Boolean).join(" · ")} count={planned.length} />)}
         </>}
       />
-      {!masavConfigured() && <Notice tone="warn" title={L("קודי מס״ב לא הוגדרו", "MASAV codes are not configured")}>{L("קובץ מס״ב ייווצר עם קוד מוסד זמני שנגזר מח.פ החברה — מתאים לבדיקת מבנה בלבד, הבנק לא יקבל אותו. יש להגדיר MASAV_INSTITUTE_CODE ו־MASAV_SENDING_INSTITUTE לפי הקודים שקיבלתם ממס״ב.", "The MASAV file will use a placeholder institute code derived from the company ID — good for a format check only, the bank will not accept it. Set MASAV_INSTITUTE_CODE and MASAV_SENDING_INSTITUTE to the codes MASAV assigned you.")}</Notice>}
-      {pulled.length > 0 && <Notice tone="warn" title={L("דרישות הוצאו ממרוכזים", "Requests removed from batches")}>{L(`שינוי חשבון בנק ממתין לאימות: ${pulled.join(", ")} הוצאו וסומנו בדגל.`, `Bank change pending verification: ${pulled.join(", ")} were removed and flagged.`)}</Notice>}
-      {mineApproved.length > 0 && mineApproved.length < planned.length && ["draft", "exported"].includes(b.status) && <Notice tone="warn">{L(`הפרדת סמכויות: ${mineApproved.map((p) => p.request.number).join(", ")} אושרו על ידך ולא יסומנו כשולמו בסימון המרוכז.`, `Segregation of duties: ${mineApproved.map((p) => p.request.number).join(", ")} were approved by you and won't be marked paid.`)}</Notice>}
+      {!masavConfigured() && open && ils > 0 && (ctx.realRole === "admin"
+        ? <Notice tone="warn" title={L("קודי מס״ב לא הוגדרו", "MASAV codes are not configured")}>{L("קובץ מס״ב ייווצר עם קוד מוסד זמני שנגזר מח.פ החברה — מתאים לבדיקת מבנה בלבד, הבנק לא יקבל אותו. יש להגדיר MASAV_INSTITUTE_CODE ו־MASAV_SENDING_INSTITUTE לפי הקודים שקיבלתם ממס״ב.", "The MASAV file will use a placeholder institute code derived from the company ID — good for a format check only, the bank will not accept it. Set MASAV_INSTITUTE_CODE and MASAV_SENDING_INSTITUTE to the codes MASAV assigned you.")}</Notice>
+        : <Notice tone="warn">{L("קובץ לבדיקה בלבד — הבנק לא יקבל אותו. פנו למנהל המערכת.", "Test file only — the bank will not accept it. Contact your system administrator.")}</Notice>)}
+      {b.status === "exported" && (
+        <Notice tone="info" title={L("הקובץ יוצא · השלב הבא", "File exported · next step")}>
+          {L("העלו את הקובץ באתר הבנק ואשרו את ההעברה שם. לאחר שהבנק ביצע אותה, לחצו כאן על ״סימון האצווה כשולמה״ והזינו את אסמכתת הבנק — הספקים יקבלו הודעת תשלום.", "Upload the file on your bank's website and approve the transfer there. Once the bank has executed it, click \"Mark batch paid\" here and enter the bank reference — suppliers get a payment notice.")}
+        </Notice>
+      )}
+      {pulled.length > 0 && <Notice tone="warn" title={L("דרישות הוצאו מאצוות תשלום", "Requests removed from batches")}>{L(`שינוי חשבון בנק ממתין לאימות: ${pulled.join(", ")} הוצאו וסומנו בדגל.`, `Bank change pending verification: ${pulled.join(", ")} were removed and flagged.`)}</Notice>}
+      {mineApproved.length > 0 && mineApproved.length < planned.length && ["draft", "exported"].includes(b.status) && <Notice tone="warn">{L(`הפרדת סמכויות: ${mineApproved.map((p) => p.request.number).join(", ")} אושרו על ידך ולא יסומנו כשולמו בסימון האצווה.`, `Segregation of duties: ${mineApproved.map((p) => p.request.number).join(", ")} were approved by you and won't be marked paid.`)}</Notice>}
 
       <div className="grid gap-5 lg:grid-cols-3">
         <Card title={L("הגדרות ביצוע", "Execution settings")}>
           <BatchSettings id={b.id} name={b.name} executeDate={b.executeDate.toISOString().slice(0, 10)} sourceAccount={b.sourceAccount ?? ""} accounts={accounts.map((a) => ({ v: a.id, l: isoMasked(showBank ? a.label : a.label.replace(/\d{4,}/g, (m) => maskAccount(m))) }))} editable={editable && b.status === "draft"} />
-          {b.status === "exported" && editable && <div className="mt-2 text-[12px] text-ink-3">{L("הקובץ יוצא — הסרת דרישה תחזיר את המרוכז לטיוטה.", "File exported — removing a request returns the batch to draft.")}</div>}
-          {editable && <div className="mt-4 border-t border-line pt-3"><ActionButton action={cancelBatchAction} fields={{ id: b.id }} variant="ghost" size="sm" confirm={L("לבטל את המרוכז? כל הדרישות יחזרו ל״מוכן לתשלום״.", "Cancel this batch? All requests go back to \"Ready to pay\".")}>{L("ביטול המרוכז", "Cancel batch")}</ActionButton></div>}
+          {b.status === "exported" && editable && <div className="mt-2 text-[12px] text-ink-3">{L("הקובץ יוצא — הסרת דרישה תחזיר את האצווה לטיוטה.", "File exported — removing a request returns the batch to draft.")}</div>}
+          {editable && <div className="mt-4 border-t border-line pt-3"><ActionButton action={cancelBatchAction} fields={{ id: b.id }} variant="ghost" size="sm" confirm={L("לבטל את האצווה? כל הדרישות יחזרו ל״מוכן לתשלום״.", "Cancel this batch? All requests go back to \"Ready to pay\".")}>{L("ביטול האצווה", "Cancel batch")}</ActionButton></div>}
         </Card>
         <Card title={L("סיכום לביצוע", "Execution summary")}>
           <dl className="kv">
@@ -81,10 +97,12 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
             <div className="contents"><dt>{L("חשבון מקור", "Source account")}</dt><dd>{source ? isoMasked(showBank ? source.label : source.label.replace(/\d{4,}/g, (m) => maskAccount(m))) : "—"}</dd></div>
           </dl>
           <div className="mt-3 text-[12px] text-ink-3">{L("שקלים ודולרים מיוצאים לשני קבצים — מס״ב להעברות מקומיות, SWIFT MT103 לחו״ל.", "ILS and USD export to two files — MASAV for domestic transfers, SWIFT MT103 abroad.")}</div>
-          {["draft", "exported"].includes(b.status) && can(ctx, "batch") && (
-            <div className="mt-3 flex flex-wrap gap-3 text-[12.5px]">
-              {ils > 0 && <a className="text-accent" href={`/finance/batches/${b.id}/file?type=masav&preview=1`} target="_blank" rel="noreferrer">{L("תצוגה מקדימה · מס״ב", "Preview · MASAV")}</a>}
-              {usd > 0 && <a className="text-accent" href={`/finance/batches/${b.id}/file?type=swift&preview=1`} target="_blank" rel="noreferrer">{L("תצוגה מקדימה · SWIFT", "Preview · SWIFT")}</a>}
+          {(ilsRows.length > 0 || usdRows.length > 0) && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {ilsRows.length > 0 && <FilePreviewButton label={L("תצוגה מקדימה · מס״ב", "Preview · MASAV")} title={L(`מה יישלח לבנק · קובץ מס״ב · ${b.number}`, `What goes to the bank · MASAV file · ${b.number}`)} rows={ilsRows} total={money(ilsRows.length ? bankLines(full, "ILS").reduce((a, l) => a + l.amount, 0) : 0, "ILS", { decimals: true })}
+                note={L("העברות בשקלים שייכללו בקובץ, לפי פרטי הבנק המאומתים של כל ספק.", "ILS transfers in the file, using each supplier's verified bank details.")} />}
+              {usdRows.length > 0 && <FilePreviewButton label={L("תצוגה מקדימה · SWIFT", "Preview · SWIFT")} title={L(`מה יישלח לבנק · SWIFT · ${b.number}`, `What goes to the bank · SWIFT · ${b.number}`)} rows={usdRows} total={money(bankLines(full, "USD").reduce((a, l) => a + l.amount, 0), "USD", { decimals: true })}
+                note={L("העברות בדולרים (MT103) לספקים בחו״ל.", "USD transfers (MT103) to foreign suppliers.")} />}
             </div>
           )}
         </Card>
@@ -100,8 +118,8 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
         </Card>
       </div>
 
-      <Card title={L("העברות במרוכז", "Transfers in batch")} pad={false}>
-        {pays.length === 0 ? <Empty title={L("המרוכז ריק", "The batch is empty")} body={L("הוסיפו דרישות מתור ״מוכן לתשלום״ בחדר הכספים.", "Add requests from the \"Ready to pay\" queue in finance.")} /> : (
+      <Card title={L("העברות באצווה", "Transfers in batch")} pad={false}>
+        {pays.length === 0 ? <Empty title={L("האצווה ריקה", "The batch is empty")} body={L("הוסיפו דרישות מתור ״מוכן לתשלום״ במסך ביצוע תשלומים.", "Add requests from the \"Ready to pay\" queue in finance.")} /> : (
           <div className="scroll-x">
             <table className="tbl">
               <thead><tr><th>{L("דרישה", "Request")}</th><th>{L("ספק", "Supplier")}</th><th>{L("חשבונית", "Invoice")}</th><th className="text-end">{L("סכום", "Amount")}</th><th>{L("חשבון יעד", "Target account")}</th><th>{L("מועד", "Due")}</th><th>{L("מצב", "State")}</th><th /></tr></thead>
@@ -118,7 +136,7 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
                       <td className="text-[12.5px] text-ink-2">{a ? <><span>{a.bankName}</span> · <span className="ltr" dir="ltr">{a.swift ? `${a.swift} · ` : ""}{a.bankCode ?? ""}{a.branch ? `-${a.branch}` : ""}-{showBank ? a.iban || a.accountNumber : maskAccount(a.iban || a.accountNumber)}</span></> : <span className="text-bad-ink">{L("אין חשבון מאומת", "No verified account")}</span>}{pending && <div className="text-bad-ink">{L("שינוי בנק ממתין", "Bank change pending")}</div>}</td>
                       <td className="num text-ink-2">{date(p.request.dueDate)}</td>
                       <td><Pill tone={p.status === "paid" ? "ok" : p.status === "failed" ? "bad" : "info"} shape={p.status === "paid" ? "solid" : p.status === "failed" ? "cross" : "half"}>{p.status === "paid" ? L("שולם", "Paid") : p.status === "failed" ? L("נכשל", "Failed") : L("מתוכנן", "Planned")}</Pill>{p.reference && <div className="text-[11.5px] text-ink-3 ltr">{p.reference}</div>}</td>
-                      <td className="text-end">{editable && p.status === "planned" && <ActionButton action={removeFromBatchAction} fields={{ id: b.id, requestId: p.requestId }} size="sm" variant="ghost">{L("הוצאה מהמרוכז", "Remove")}</ActionButton>}</td>
+                      <td className="text-end">{editable && p.status === "planned" && <ActionButton action={removeFromBatchAction} fields={{ id: b.id, requestId: p.requestId }} size="sm" variant="ghost">{L("הוצאה מהאצווה", "Remove")}</ActionButton>}</td>
                     </tr>
                   );
                 })}

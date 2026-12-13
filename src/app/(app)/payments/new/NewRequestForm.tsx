@@ -4,10 +4,11 @@ import { useI18n } from "@/i18n/client";
 import { ActionForm, SubmitButton, FileDrop } from "@/components/ui/client";
 import { newRequestAction } from "../actions";
 
-type Sup = { id: string; name: string; number: string; status: string; statusLabel: string; currency: string; entityType: string; department: string; budgetOn: boolean; budgets: { id: string; label: string; rest: number }[] };
+type Sup = { id: string; name: string; number: string; status: string; statusLabel: string; currency: string; entityType: string; department: string; budgetOn: boolean; budgets: { id: string; label: string; rest: number }[]; blockers: { text: string; block: boolean }[]; short: string };
 type Opt = { v: string; l: string };
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+const symOf = (c: string) => (c === "USD" ? "$" : "₪");
 
 export function NewRequestForm({ suppliers, preselect, kind, vatRate, lockedMonth, months, depts }: { suppliers: Sup[]; preselect: string; kind: "invoice" | "credit"; vatRate: number; lockedMonth: string | null; months: Opt[]; depts: Opt[] }) {
   const { L } = useI18n();
@@ -39,10 +40,17 @@ export function NewRequestForm({ suppliers, preselect, kind, vatRate, lockedMont
                 <span className="lbl">{L("ספק", "Supplier")} *</span>
                 <select name="supplierId" className="sel" value={supId} aria-invalid={!!fe.supplierId} onChange={(e) => { setSupId(e.target.value); const s = suppliers.find((x) => x.id === e.target.value); if (s) setCur(s.currency); setBudgetId(""); }} required>
                   <option value="">{L("בחירת ספק…", "Choose a supplier…")}</option>
-                  {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.number}{s.status !== "active" ? ` · ${s.statusLabel}` : ""}</option>)}
+                  {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.number}{s.short ? ` · ${s.short}` : ""}</option>)}
                 </select>
-                {fe.supplierId ? <Err k="supplierId" /> : sup && sup.status !== "active" ? <div className="err">{L(`הספק בסטטוס ״${sup.statusLabel}״ — ההגשה תיחסם`, `Supplier is "${sup.statusLabel}" — submission will be blocked`)}</div> : null}
+                <Err k="supplierId" />
               </label>
+
+              {sup && sup.blockers.length > 0 && (
+                <div className={`notice ${sup.blockers.some((x) => x.block) ? "notice-bad" : "notice-warn"}`} role="status">
+                  <div className="font-medium">{sup.blockers.some((x) => x.block) ? L("ההגשה לספק הזה תיחסם כרגע:", "A submission for this supplier is blocked right now:") : L("שימו לב לפני ההגשה:", "Note before submitting:")}</div>
+                  <ul className="mt-1 list-disc space-y-0.5 ps-5 text-[13px]">{sup.blockers.map((x, i) => <li key={i}>{x.text}{!x.block && <span className="text-ink-3"> · {L("לא חוסם הגשה", "doesn't block submission")}</span>}</li>)}</ul>
+                </div>
+              )}
 
               {kind === "credit" && <div className="notice notice-info">{L("חשבונית זיכוי: לאחר אישור ניתן לקזז אותה מול דרישה פתוחה של אותו ספק.", "Credit note: once approved it can be offset against an open request of the same supplier.")}</div>}
 
@@ -51,7 +59,7 @@ export function NewRequestForm({ suppliers, preselect, kind, vatRate, lockedMont
                   <span className="lbl">{L("פרויקט ותקציב", "Project budget")}{kind === "credit" ? "" : " *"}</span>
                   <select name="budgetId" className="sel" value={budgetId} onChange={(e) => setBudgetId(e.target.value)} aria-invalid={!!fe.budgetId}>
                     <option value="">{budget.length ? L("בחירת תקציב…", "Choose a budget…") : L("אין תקציב פתוח לספק", "No open budget for this supplier")}</option>
-                    {budget.map((x) => <option key={x.id} value={x.id}>{x.label} · {L("יתרה", "remaining")} {fmt(x.rest)}</option>)}
+                    {budget.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
                   </select>
                   {fe.budgetId ? <Err k="budgetId" /> : <div className="hint">{L("בקרת תקציב פעילה: ההגשה רק מול תקציב פתוח ועד היתרה.", "Budget control is on: submit only against an open budget, up to its remaining balance.")}</div>}
                 </label>
@@ -68,10 +76,10 @@ export function NewRequestForm({ suppliers, preselect, kind, vatRate, lockedMont
                   <Err k="billingMonth" />
                 </label>
                 <label className="block"><span className="lbl">{L("מטבע", "Currency")}</span>
-                  <select name="currency" className="sel" value={cur} onChange={(e) => setCur(e.target.value)}><option value="ILS">ILS ₪</option><option value="USD">USD $</option></select>
+                  <select name="currency" className="sel" value={cur} onChange={(e) => setCur(e.target.value)}><option value="ILS">{L("שקל ₪", "ILS ₪")}</option><option value="USD">{L("דולר $", "USD $")}</option></select>
                 </label>
                 <label className="block"><span className="lbl">{L("סכום לפני מע״מ", "Amount before VAT")} *</span><input name="amountBeforeVat" inputMode="decimal" className="inp num ltr" value={before} onChange={(e) => setBefore(e.target.value)} required aria-invalid={!!fe.amountBeforeVat} />
-                  {fe.amountBeforeVat ? <Err k="amountBeforeVat" /> : chosen && b > chosen.rest ? <div className="err">{L(`הסכום עובר את יתרת התקציב (${fmt(chosen.rest)})`, `Amount exceeds the remaining budget (${fmt(chosen.rest)})`)}</div> : null}
+                  {fe.amountBeforeVat ? <Err k="amountBeforeVat" /> : chosen && b > chosen.rest ? <div className="err">{L(`הסכום עובר את יתרת התקציב (₪${fmt(chosen.rest)})`, `Amount exceeds the remaining budget (₪${fmt(chosen.rest)})`)}</div> : null}
                 </label>
                 <label className="block"><span className="lbl">{L("מע״מ", "VAT")}{noVat ? ` · ${L("פטור", "exempt")}` : ` · ${vatRate}%`}</span>
                   <input name="vatAmount" inputMode="decimal" className="inp num ltr" value={vatTouched ? vat : String(autoVat)} onChange={(e) => { setVatTouched(true); setVat(e.target.value); }} aria-invalid={!!fe.vatAmount} />
@@ -80,7 +88,7 @@ export function NewRequestForm({ suppliers, preselect, kind, vatRate, lockedMont
                 <label className="block"><span className="lbl">{L("מחלקה", "Department")}</span>
                   <select name="department" className="sel" key={supId} defaultValue={sup?.department ?? ""}><option value="">{L("לפי הספק", "From supplier")}</option>{depts.map((d) => <option key={d.v} value={d.v}>{d.l}</option>)}</select>
                 </label>
-                <div><span className="lbl">{L("סה״כ", "Total")}</span><div className="inp num ltr flex items-center bg-fill">{fmt(total)} {cur}</div><input type="hidden" name="total" value={total} /></div>
+                <div><span className="lbl">{L("סה״כ", "Total")}</span><div className="inp num ltr flex items-center bg-fill">{symOf(cur)}{fmt(total)}</div><input type="hidden" name="total" value={total} /></div>
               </div>
               <label className="block"><span className="lbl">{L("תיאור", "Description")}</span><textarea name="description" className="txt" rows={2} /></label>
             </div>

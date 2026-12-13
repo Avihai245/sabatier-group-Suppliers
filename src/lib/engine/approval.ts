@@ -134,7 +134,7 @@ async function notifyStep(requestId: string) {
   if (approver && s.emailToken) {
     // approve-from-email (spec §9: one-time link)
     await sendMail(r.organizationId, approver.email, `אישור מהיר · ${r.number}`,
-      `<p>${esc(r.supplier.name)} · ${esc(r.invoiceNumber)} · ${r.total.toLocaleString("en-US")} ${r.currency}</p>${btn(appUrl(`/approve/${s.emailToken}`), "צפייה ואישור · Review & approve")}`, "approval-link");
+      `<p>${esc(r.supplier.name)} · ${esc(r.invoiceNumber)} · ${r.currency === "USD" ? "$" : "₪"}${r.total.toLocaleString("en-US")}</p>${btn(appUrl(`/approve/${s.emailToken}`), "צפייה ואישור · Review & approve")}`, "approval-link");
   }
 }
 
@@ -204,7 +204,7 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
     await db.approvalStep.updateMany({ where: { requestId, decision: { in: ["pending", "approved"] } }, data: { decision: "cancelled" } });
     await db.paymentRequest.update({ where: { id: requestId }, data: { status: "changes" } });
     await notify(given.map((g) => g.decidedById), { kind: "approval", title: `${r.number} הוחזרה לתיקון — האישור שלך בוטל`, titleEn: `${r.number} was returned for correction: your approval was cancelled`, body: comment, link: `/payments/${r.id}` });
-    await tellSupplier(r.id, `נדרש תיקון בדרישה ${r.number}`, `הערת החברה: ${comment}`);
+    await tellReturned(r.id, comment);
     await releaseBudget(r.id);
     return "changes";
   }
@@ -227,6 +227,29 @@ export async function decide(ctx: Ctx | null, requestId: string, decision: Decis
   const fin = await db.user.findMany({ where: { organizationId: r.organizationId, role: { in: ["finteam"] }, status: "active" } });
   await notify(fin.map((u) => u.id), { kind: "approval", title: `${r.number} מוכנה לתשלום`, titleEn: `${r.number} is ready for payment`, body: r.supplier.name, link: `/finance` });
   return "approved";
+}
+
+/** Who fixes a request returned for changes: the staff member who entered it internally, else the supplier. */
+export async function returnTarget(r: { source: string; createdById: string | null }) {
+  if (r.source !== "internal" || !r.createdById) return null;
+  const u = await db.user.findUnique({ where: { id: r.createdById } });
+  return u && u.status === "active" ? u : null;
+}
+
+/**
+ * Returned for changes: a request entered internally goes back to the person who entered it (in-app + e-mail, per
+ * their notification settings) — the supplier never sent it and has nothing to fix; a portal request goes to the supplier.
+ */
+export async function tellReturned(requestId: string, comment: string): Promise<{ to: "creator" | "supplier"; name: string }> {
+  const r = await db.paymentRequest.findUniqueOrThrow({ where: { id: requestId }, include: { supplier: true } });
+  const creator = await returnTarget(r);
+  if (creator) {
+    await notify([creator.id], { kind: "approval", title: `${r.number} הוחזרה אליך לתיקון · ${r.supplier.name}`, titleEn: `${r.number} was returned to you for changes · ${r.supplier.name}`, body: `${comment}\nיש לערוך ולהגיש מחדש במסך הדרישה.`, bodyEn: `${comment}\nEdit and resubmit it on the request screen.`, link: `/payments/${r.id}` });
+    await db.message.create({ data: { organizationId: r.organizationId, entityType: "request", entityId: r.id, channel: "internal", authorName: "מערכת · System", text: `הוחזרה לתיקון אל ${creator.name}: ${comment}` } });
+    return { to: "creator", name: creator.name };
+  }
+  await tellSupplier(r.id, `נדרש תיקון בדרישה ${r.number}`, `הערת החברה: ${comment}`);
+  return { to: "supplier", name: r.supplier.name };
 }
 
 /** Message to the supplier: email + portal thread. */

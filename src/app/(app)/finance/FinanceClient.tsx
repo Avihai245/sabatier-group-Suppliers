@@ -39,21 +39,21 @@ export function FinanceTable({ rows, queue, canPay, canBatch }: { rows: FRow[]; 
         <div className="flex flex-wrap items-center gap-3 border-b border-line bg-accent-50 px-4 py-2.5 text-[13px]">
           <span className="font-medium"><span className="num">{s.sel.length}</span> {L("תשלומים", "payments")} · <span className="num">{selSum}</span></span>
           {canBatch && (
-            <ModalButton label={L("יצירת מרוכז תשלומים", "Create payment batch")} title={L("מרוכז תשלומים חדש", "New payment batch")} size="sm" variant="primary">
+            <ModalButton label={L("יצירת אצוות תשלום", "Create payment batch")} title={L("אצוות תשלום חדשה", "New payment batch")} size="sm" variant="primary">
               {(close) => (
                 <ActionForm action={createBatchAction} onDone={() => { close(); s.clear(); }} className="space-y-3">
                   <input type="hidden" name="ids" value={s.sel.join(",")} />
-                  <p className="text-[13px] text-ink-2">{L(`${s.sel.length} תשלומים · ${selSum}. המרוכז נוצר כטיוטה — אפשר לערוך, לבדוק ולייצא קובץ בנק לפני הביצוע.`, `${s.sel.length} payments · ${selSum}. The batch starts as a draft — edit, check and export the bank file before execution.`)}</p>
-                  <label className="block"><span className="lbl">{L("שם המרוכז", "Batch name")}</span><input name="name" className="inp" placeholder={L("תשלומי ספקים · ", "Supplier payments · ") + new Date(Date.now() + 86400000).toLocaleDateString("en-GB")} /></label>
+                  <p className="text-[13px] text-ink-2">{L(`${s.sel.length} תשלומים · ${selSum}. האצווה נוצרת כטיוטה — אפשר לערוך, לבדוק ולייצא קובץ בנק לפני הביצוע.`, `${s.sel.length} payments · ${selSum}. The batch starts as a draft — edit, check and export the bank file before execution.`)}</p>
+                  <label className="block"><span className="lbl">{L("שם האצווה", "Batch name")}</span><input name="name" className="inp" placeholder={L("תשלומי ספקים · ", "Supplier payments · ") + new Date(Date.now() + 86400000).toLocaleDateString("en-GB")} /></label>
                   <label className="block"><span className="lbl">{L("תאריך ביצוע", "Execution date")}</span><input type="date" name="executeDate" className="inp ltr" defaultValue={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} /></label>
-                  <div className="flex justify-end gap-2"><button type="button" className="btn" onClick={close}>{L("ביטול", "Cancel")}</button><SubmitButton>{L("יצירת מרוכז", "Create batch")}</SubmitButton></div>
+                  <div className="flex justify-end gap-2"><button type="button" className="btn" onClick={close}>{L("חזרה", "Back")}</button><SubmitButton>{L("יצירת אצווה", "Create batch")}</SubmitButton></div>
                 </ActionForm>
               )}
             </ModalButton>
           )}
           {canPay && <PayButton ids={s.sel} title={L(`${s.sel.length} תשלומים`, `${s.sel.length} payments`)} supplier={[...new Set(sel.map((r) => r.supplier))].slice(0, 3).join(", ")} sum={selSum} disabled={anyMine} onDone={s.clear} />}
           {anyMine && <span className="err !mt-0">{L("הפרדת סמכויות: הבחירה כוללת דרישה שאישרת", "Segregation of duties: selection includes a request you approved")}</span>}
-          <button type="button" className="btn btn-ghost btn-sm ms-auto" onClick={s.clear}>{L("ביטול", "Cancel")}</button>
+          <button type="button" className="btn btn-ghost btn-sm ms-auto" onClick={s.clear}>{L("ניקוי הבחירה", "Clear selection")}</button>
         </div>
       )}
       <div className="scroll-x">
@@ -73,7 +73,7 @@ export function FinanceTable({ rows, queue, canPay, canBatch }: { rows: FRow[]; 
                 <td className="whitespace-nowrap"><span className="ltr num">{r.invoice}</span></td>
                 <td className="num text-end whitespace-nowrap">{r.amount}</td>
                 <td className="num text-end whitespace-nowrap font-medium">{r.remainingLabel}{r.partial && <div className="text-[11.5px] font-normal text-warn-ink">{L("יתרה אחרי תשלום חלקי", "balance after partial")}</div>}{r.wh !== "—" && <div className="text-[11.5px] font-normal text-ink-3">{L("ניכוי", "withholding")} <span className="num">{r.wh}</span></div>}</td>
-                <td className="whitespace-nowrap text-[12.5px] text-ink-2"><span className="ltr" dir="ltr">{r.bank}</span></td>
+                <td className="whitespace-nowrap text-[12.5px] text-ink-2">{r.bank}</td>
                 <td className={clsx("num whitespace-nowrap", r.overdue ? "text-bad-ink" : "text-ink-2")}>{r.due}</td>
                 <td className="max-w-[220px]">
                   <span className={`pill pill-${r.tone}`}><i className={`dot dot-${r.shape}`} />{r.statusLabel}</span>
