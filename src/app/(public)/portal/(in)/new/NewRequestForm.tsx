@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
-import { useRef, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import clsx from "clsx";
 import { Sparkles, CheckCircle2 } from "lucide-react";
-import { FileDrop, useToast } from "@/components/ui/client";
+import { FileDrop, useToast, useToastDismiss } from "@/components/ui/client";
 import { useI18n } from "@/i18n/client";
 import type { ActionResult } from "@/lib/action";
 import { extractDraftInvoice, submitPortalRequest, type DraftInvoice } from "../actions";
@@ -24,6 +24,8 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 export function NewRequestForm({ supplier, vatRate, lockedMonth, lockedLabel, currentMonth, budgetRequired, ownerName, budgets }: Props) {
   const { L, locale } = useI18n();
   const toast = useToast();
+  const dismiss = useToastDismiss();
+  const source = useId(); // a new submit attempt clears this form's earlier error toasts
   const [draft, setDraft] = useState<DraftInvoice | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState<string | null>(null);
@@ -90,12 +92,13 @@ export function NewRequestForm({ supplier, vatRate, lockedMonth, lockedLabel, cu
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     fd.delete("upload");
+    dismiss(source);
     start(async () => {
       const r = await submitPortalRequest({ ok: true }, fd).catch((err) => ({ ok: false, error: String(err) }) as ActionResult);
       setState(r);
       if (r.ok && r.data) { setDone(r.data as typeof done & object); window.scrollTo({ top: 0, behavior: "smooth" }); }
       else if (!r.ok) {
-        toast({ tone: "bad", title: L("הדרישה לא הוגשה", "Request not submitted"), body: errorReason(r.fieldErrors, r.error) });
+        toast({ tone: "bad", title: L("הדרישה לא הוגשה", "Request not submitted"), body: errorReason(r.fieldErrors, r.error), source });
         focusFirstError(formRef.current, r.fieldErrors);
       }
     });

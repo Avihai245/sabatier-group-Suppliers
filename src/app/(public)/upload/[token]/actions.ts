@@ -8,9 +8,30 @@ import { nextNumber } from "@/lib/numbering";
 import { notify } from "@/lib/notify";
 import { recordReceipt } from "@/lib/receipts";
 import { limitHit } from "@/lib/portal";
+import { extractInvoice } from "@/lib/extract";
 import { resolveUpload } from "./lib";
 
 const OK_TYPES = ["application/pdf", "image/jpeg", "image/jpg", "image/png"];
+
+export type UploadGuess = { read: boolean; docNo?: string; docDate?: string; amount?: number };
+
+/** Read the receipt the supplier is about to send (nothing is stored) to prefill number, date and amount — as in the
+ *  portal. Only for a link that is still open; reads per link are rate-limited; only the three fields come back. */
+export async function readUploadFile(fd: FormData): Promise<ActionResult<UploadGuess>> {
+  const { L } = await getI18n();
+  return run<UploadGuess>(async () => {
+    const tk = str(fd, "token");
+    const lim = limitHit(`upload-read:${tk.slice(0, 64)}`, 30, 60 * 60000);
+    if (!lim.ok) return { ok: true, data: { read: false } };
+    const u = await resolveUpload(tk);
+    if (!u || !u.open) return { ok: false, error: L("הקישור אינו תקף עוד", "This link is no longer valid") };
+    const file = fileFrom(fd, "file");
+    if (!file || file.size > 10 * 1024 * 1024 || !OK_TYPES.includes(file.type)) return { ok: true, data: { read: false } };
+    const x = await extractInvoice(Buffer.from(await file.arrayBuffer()), file.type);
+    const read = !!(x.invoiceNumber || x.invoiceDate || x.total);
+    return { ok: true, data: { read, docNo: x.invoiceNumber, docDate: x.invoiceDate, amount: x.total } };
+  });
+}
 
 export async function supplierUploadAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
   const { L } = await getI18n();

@@ -88,7 +88,7 @@ function ResendButton({ email, sentAt, onResent }: { email: string; sentAt: numb
   const [busy, setBusy] = useState(false);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const left = Math.max(0, RESEND_AFTER - Math.floor((now - sentAt) / 1000));
-  const mmss = `0:${String(left).padStart(2, "0")}`;
+  const mmss = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; // 1:00, 0:59 … 0:01
   return (
     <button type="button" className="min-h-11 px-1 text-accent hover:underline disabled:text-ink-3 disabled:no-underline" disabled={left > 0 || busy} aria-live="polite"
       onClick={async () => {

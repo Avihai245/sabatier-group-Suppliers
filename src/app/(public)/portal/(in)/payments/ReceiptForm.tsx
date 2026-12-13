@@ -4,6 +4,7 @@ import { Sparkles } from "lucide-react";
 import { ModalButton, FileDrop } from "@/components/ui/client";
 import { useI18n } from "@/i18n/client";
 import { PForm, PSubmit } from "../../_components/PForm";
+import { AmountGap } from "../../_components/AmountGap";
 import { uploadPaymentReceipt, readReceiptFile } from "../actions";
 
 /** Receipt upload for one payment. The amount defaults to the invoice's gross share (withholding included). */
@@ -67,6 +68,7 @@ function ReceiptForm({ paymentId, gross, currency, invoiceNumber, close }: { pay
             <label className="block"><span className="lbl">{L("תאריך", "Date")}<Tag k="docDate" /></span><input name="docDate" type="date" className="inp ltr h-11" value={v.docDate} onChange={(e) => set("docDate", e.target.value)} />{s.fieldErrors?.docDate && <div className="err">{s.fieldErrors.docDate}</div>}</label>
             <label className="block"><span className="lbl">{L("סכום", "Amount")} ({currency === "ILS" ? "₪" : currency === "USD" ? "$" : currency})<Tag k="amount" /></span><input name="amount" inputMode="decimal" className="inp ltr num h-11" value={v.amount} onChange={(e) => set("amount", e.target.value)} />{s.fieldErrors?.amount && <div className="err">{s.fieldErrors.amount}</div>}</label>
           </div>
+          {!s.fieldErrors?.amount && <AmountGap amount={v.amount} gross={gross} currency={currency} invoiceNumber={invoiceNumber} />}
           {!s.ok && s.error && <div className="notice notice-bad">{s.error}</div>}
           <div className="sticky bottom-0 -mx-5 -mb-4 flex justify-end gap-2 border-t border-line bg-raised px-5 py-3">
             <button type="button" className="btn min-h-11 sm:min-h-0" onClick={close}>{L("חזרה", "Back")}</button>

@@ -236,7 +236,9 @@ export async function uploadPaymentReceipt(_: ActionResult, fd: FormData): Promi
     await db.payment.update({ where: { id: p.id }, data: { receiptStatus: "received", receiptDocNo: docNo, receiptDate: docDate, receiptAmount: r2(amount), receiptDocId: doc.id } });
     await db.documentRequest.updateMany({ where: { supplierId: sup.id, status: "pending", paymentId: p.id }, data: { status: "fulfilled", documentId: doc.id } });
     await audit(null, { orgId: sup.organizationId, actorName: actor, action: "document.uploaded", entityType: "Payment", entityId: p.id, entityLabel: p.number, after: { type, docNo, amount: r2(amount), doc: doc.code }, source: "portal" });
-    const gap = Math.abs(r2(amount) - p.amount) > 1;
+    // anything from the amount transferred up to the invoice's gross share (tax withheld included) is fine — as on the upload link
+    const gross = p.request.netAmount > 0 && p.request.total > 0 ? (p.amount * p.request.total) / p.request.netAmount : p.amount;
+    const gap = r2(amount) < p.amount - 1 || r2(amount) > Math.max(p.amount, gross) + 1;
     await notify([sup.ownerId], { kind: "doc", title: `התקבלה ${DOC_TYPES[type]?.[0] ?? "קבלה"} · ${sup.name}`, titleEn: `${DOC_TYPES[type]?.[1] ?? "Receipt"} received · ${sup.name}`, body: `${p.number} · ${docNo}${gap ? ` · הסכום (${amount}) שונה מהתשלום (${p.amount})` : ""}`, bodyEn: `${p.number} · ${docNo}${gap ? ` · the amount (${amount}) differs from the payment (${p.amount})` : ""}`, link: `/suppliers/${sup.id}` });
     revalidatePath("/portal", "layout");
     return { ok: true, message: `${L("המסמך התקבל", "Document received")} · ${docNo}` };

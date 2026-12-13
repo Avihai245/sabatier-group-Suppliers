@@ -123,7 +123,8 @@ export function docState(d: { status: string; validUntil: Date | null }) {
 
 /**
  * Requests of this supplier under an open duplicate suspicion → the invoice number they resemble (another request of
- * the same supplier), so the portal can ask "if it's separate, write to us".
+ * the same supplier), so the portal can ask "if it's separate, write to us". The flag's ref names the other request;
+ * a flag without one falls back to the request the exception matched on (same supplier, billing month and total).
  */
 export async function duplicateHints(supplierId: string, requests: { id: string; flags: string }[]) {
   const out = new Map<string, string>();
@@ -131,14 +132,27 @@ export async function duplicateHints(supplierId: string, requests: { id: string;
   const open = await db.exception.findMany({ where: { supplierId, status: "open", type: "duplicate_invoice", requestId: { in: requests.map((r) => r.id) } }, select: { requestId: true } });
   if (!open.length) return out;
   const refOf = new Map<string, string>();
+  const noRef: string[] = [];
   for (const e of open) {
     const r = requests.find((x) => x.id === e.requestId);
+    if (!r) continue;
     let flags: { code?: string; ref?: string }[] = [];
-    try { flags = JSON.parse(r?.flags || "[]"); } catch { /* ignore */ }
-    const ref = flags.find((f) => f.code === "twin" || f.code === "duplicate_invoice")?.ref;
-    if (r && ref) refOf.set(r.id, ref);
+    try { flags = JSON.parse(r.flags || "[]"); } catch { /* ignore */ }
+    const ref = flags.find((f) => (f.code === "twin" || f.code === "duplicate_invoice") && f.ref)?.ref;
+    if (ref) refOf.set(r.id, ref); else noRef.push(r.id);
   }
   const twins = refOf.size ? await db.paymentRequest.findMany({ where: { supplierId, id: { in: [...refOf.values()] } }, select: { id: true, invoiceNumber: true } }) : [];
-  for (const [rid, ref] of refOf) { const t = twins.find((x) => x.id === ref); if (t) out.set(rid, t.invoiceNumber); }
+  for (const [rid, ref] of refOf) { const t = twins.find((x) => x.id === ref); if (t) out.set(rid, t.invoiceNumber); else noRef.push(rid); }
+  if (noRef.length) {
+    const mine = await db.paymentRequest.findMany({ where: { supplierId, id: { in: noRef } }, select: { id: true, billingMonth: true, total: true, currency: true, invoiceNumber: true, createdAt: true } });
+    for (const r of mine) {
+      // the earliest other live request of this supplier with the same billing month, currency and total (the twin rule)
+      const t = await db.paymentRequest.findFirst({
+        where: { supplierId, id: { not: r.id }, billingMonth: r.billingMonth, currency: r.currency, total: { gte: r.total - 0.005, lte: r.total + 0.005 }, invoiceNumber: { not: r.invoiceNumber }, status: { notIn: ["cancelled", "draft", "credited"] } },
+        orderBy: { createdAt: "asc" }, select: { invoiceNumber: true },
+      });
+      if (t) out.set(r.id, t.invoiceNumber);
+    }
+  }
   return out;
 }
