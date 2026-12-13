@@ -122,6 +122,6 @@ export async function createBatchAction(_: ActionResult, fd: FormData): Promise<
     }
     ok.length = 0; ok.push(...added);
     await audit(ctx, { action: "batch.created", entityType: "PaymentBatch", entityId: batch.id, entityLabel: number, after: { name, requests: ok.map((r) => r.number), skipped } });
-    return { ok: true, message: L(`${number} נוצר עם ${ok.length} תשלומים`, `${number} created with ${ok.length} payments`) + (skipped.length ? L(` · דולגו: ${skipped.join(", ")}`, ` · skipped: ${skipped.join(", ")}`) : ""), redirect: `/finance/batches/${batch.id}` };
+    return { ok: true, message: L(`אצווה ${number} נוצרה עם ${ok.length === 1 ? "תשלום אחד" : `${ok.length} תשלומים`}`, `${number} created with ${ok.length} payments`) + (skipped.length ? L(` · דולגו: ${skipped.join(", ")}`, ` · skipped: ${skipped.join(", ")}`) : ""), redirect: `/finance/batches/${batch.id}` };
   });
 }

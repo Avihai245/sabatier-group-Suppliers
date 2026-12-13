@@ -21,14 +21,15 @@ export function ExFilters({ values, types, sevs, owners }: { values: Record<stri
     <div className="flex flex-wrap gap-2">
       <S k="type" opts={types} all={L("כל הסוגים", "All types")} />
       <S k="sev" opts={sevs} all={L("כל החומרות", "All severities")} />
-      <S k="owner" opts={owners} all={L("כל המטפלים", "All owners")} />
+      <S k="owner" opts={owners} all={L("כל האחראים", "All owners")} />
     </div>
   );
 }
 
+/** Nothing is pre-selected: the decision is a deliberate choice, and the submit stays disabled until one is made. */
 export function ExceptionDecision({ id, options }: { id: string; options: { v: string; l: string; hint: string }[] }) {
   const { L } = useI18n();
-  const [d, setD] = useState(options[0]?.v ?? "resolved");
+  const [d, setD] = useState("");
   return (
     <ActionForm action={decideExceptionAction} className="space-y-3">
       {(st) => (
@@ -43,8 +44,10 @@ export function ExceptionDecision({ id, options }: { id: string; options: { v: s
             ))}
           </div>
           <label className="block"><span className="lbl">{L("נימוק — חובה לכל החלטה", "Reason — required for every decision")}</span><textarea name="note" className="txt" rows={3} aria-invalid={!!st.fieldErrors?.note} />{st.fieldErrors?.note && <div className="err">{st.fieldErrors.note}</div>}</label>
-          <SubmitButton className="w-full">{L("תיעוד ההחלטה וסגירה", "Record decision & close")}</SubmitButton>
-          <div className="text-[12px] text-ink-3">{L("ההחלטה, הנימוק, השעה וזהות המחליט נשמרים ב־Audit Log ואינם ניתנים לשינוי.", "The decision, reason, time and decider are stored in the audit log and cannot be changed.")}</div>
+          {st.fieldErrors?.decision && <div className="err">{st.fieldErrors.decision}</div>}
+          <SubmitButton className="w-full" disabled={!d}>{L("תיעוד ההחלטה וסגירה", "Record decision & close")}</SubmitButton>
+          {!d && <div className="text-center text-[12px] text-ink-3">{L("יש לבחור החלטה", "Choose a decision")}</div>}
+          <div className="text-[12px] text-ink-3">{L("ההחלטה, הנימוק, השעה וזהות המחליט נשמרים ביומן הביקורת ואינם ניתנים לשינוי.", "The decision, reason, time and decider are stored in the audit log and cannot be changed.")}</div>
         </>
       )}
     </ActionForm>
@@ -101,7 +104,7 @@ export function BankDecision({ id, contacts, blockedReason }: { id: string; cont
             </div>
             <input type="hidden" name="decision" value={d} />
             <label className="block"><span className="lbl">{L("נימוק — חובה לכל החלטה", "Reason — required for every decision")}</span><textarea name="note" className="txt" rows={2} aria-invalid={!!fe.note} />{fe.note && <div className="err">{fe.note}</div>}</label>
-            {d === "rejected" && <div className="notice notice-bad">{L("דחייה תחסום את הספק (״חשד להתחזות״), תוציא את תשלומיו ממרוכזים ותתריע למנהלי המערכת.", "Rejecting blocks the supplier (\"suspected impersonation\"), pulls its payments from batches and alerts the admins.")}</div>}
+            {d === "rejected" && <div className="notice notice-bad">{L("דחייה תחסום את הספק (״חשד להתחזות״), תוציא את תשלומיו מאצוות התשלום ותתריע למנהלי המערכת.", "Rejecting blocks the supplier (\"suspected impersonation\"), pulls its payments from batches and alerts the admins.")}</div>}
             <SubmitButton variant={d === "verified" ? "ok" : "danger"} className="w-full" disabled={!!blockedReason}>{d === "verified" ? L("אימות החשבון", "Verify account") : L("דחיית השינוי", "Reject change")}</SubmitButton>
             {blockedReason && <div className="err">{blockedReason}</div>}
             {!st.ok && st.error && !st.fieldErrors && <div className="err">{st.error}</div>}

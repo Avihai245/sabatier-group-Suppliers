@@ -5,9 +5,13 @@ import { db, j } from "@/lib/db";
 import { getI18n } from "@/i18n";
 import { money, ago, dateTime, date, monthLabel } from "@/lib/format";
 import { PageHeader, Card, StatusPill, Pill, KV, Notice, ButtonLink, Denied } from "@/components/ui";
-import { EXCEPTION_TYPES, SEVERITY, REQUEST_STATUS, SUPPLIER_STATUS, pair } from "@/lib/status";
+import { EXCEPTION_TYPES, SEVERITY, REQUEST_STATUS, SUPPLIER_STATUS, DOC_STATUS, DOC_TYPES, pair } from "@/lib/status";
 import { maskAccount, canMove } from "@/lib/payops";
+import { parseFlags } from "@/lib/engine/validation";
+import { ActionButton } from "@/components/ui/client";
 import { ExceptionDecision, BankDecision, ReauthForm } from "../ExceptionsClient";
+import { requestTaxDocAction } from "../../payments/actions";
+import { requestDocAction } from "../../suppliers/[id]/actions";
 
 export default async function ExceptionPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireUser();
@@ -27,13 +31,15 @@ export default async function ExceptionPage({ params }: { params: Promise<{ id: 
   const editable = canEdit(ctx, "exceptions") && ex.status === "open";
   const s = ex.supplier;
   const isBank = ex.type === "bank_change" && !!ex.bankAccountId;
-  const decisionLabel: Record<string, string> = { approve_exception: L("אושר חריג", "Approved as exception"), return_to_supplier: L("הוחזר לספק", "Returned to supplier"), cancel_request: L("הדרישה בוטלה", "Request cancelled"), verified: L("החשבון אומת", "Account verified"), rejected: L("השינוי נדחה", "Change rejected"), resolved: L("טופל", "Resolved") };
+  const decisionLabel: Record<string, string> = { approve_exception: L("אושר חריג", "Approved as exception"), return_to_supplier: L("הוחזר לתיקון", "Returned for changes"), cancel_request: L("הדרישה בוטלה", "Request cancelled"), verified: L("החשבון אומת", "Account verified"), rejected: L("השינוי נדחה", "Change rejected"), resolved: L("טופל", "Resolved") };
 
+  // the stored title is Hebrew; English mode shows the type and the entity it concerns
+  const title = locale === "en" ? [pair(EXCEPTION_TYPES, ex.type, "en"), s?.name ?? client?.name].filter(Boolean).join(" · ") : ex.title;
   const header = (
-    <PageHeader back={{ href: "/exceptions", label: L("מרכז חריגות", "Exception center") }}
+    <PageHeader back={{ href: "/exceptions", label: L("חריגות", "Exceptions") }}
       kicker={<span className="flex flex-wrap items-center gap-2"><span className="ltr">{ex.number}</span><StatusPill map={SEVERITY} value={ex.severity} locale={locale} /><Pill tone="neutral">{pair(EXCEPTION_TYPES, ex.type, locale)}</Pill>{ex.status === "closed" && <Pill tone="ok" shape="solid">{L("סגורה", "Closed")}</Pill>}</span>}
-      title={ex.title}
-      subtitle={<>{L("זוהה", "Detected")} {dateTime(ex.createdAt)} · {L("פתוח", "open")} {ago(ex.createdAt, locale)} · {L("מטפל", "owner")} {uname(ex.ownerId)}{ex.amount != null && <> · {L("חשיפה", "exposure")} <span className="num">{money(ex.amount, ex.currency)}</span></>}</>} />
+      title={title}
+      subtitle={<>{L("זוהה", "Detected")} {dateTime(ex.createdAt)} · {L("פתוח", "open")} {ago(ex.createdAt, locale)} · {L("אחראי", "owner")} {uname(ex.ownerId)}{ex.amount != null && <> · {L("חשיפה", "exposure")} <span className="num">{money(ex.amount, ex.currency)}</span></>}</>} />
   );
   const closedCard = ex.status === "closed" && (
     <Notice tone="ok" title={`${decisionLabel[ex.decision ?? ""] ?? ex.decision} · ${uname(ex.closedById)} · ${dateTime(ex.closedAt)}`}>{ex.decisionNote}</Notice>
@@ -88,7 +94,7 @@ export default async function ExceptionPage({ params }: { params: Promise<{ id: 
       <div className="space-y-5">
         {header}
         {closedCard}
-        {!showBank && <Notice tone="info">{L("פרטי בנק מלאים גלויים ל־Finance בלבד.", "Full bank details are visible to finance only.")}</Notice>}
+        {!showBank && <Notice tone="info">{L("פרטי בנק מלאים גלויים לצוות הכספים בלבד.", "Full bank details are visible to finance only.")}</Notice>}
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(340px,1fr)]">
           <div className="min-w-0 space-y-5">
             <Card title={L("השוואת חשבונות", "Account comparison")} subtitle={ex.detail ?? undefined}>
@@ -116,13 +122,65 @@ export default async function ExceptionPage({ params }: { params: Promise<{ id: 
     );
   }
 
+  // who fixes a returned request: an internally entered one goes back to the person who entered it
+  const internal = req?.source === "internal" && !!req.createdById;
   const options: { v: string; l: string; hint: string }[] = [];
   if (req) {
     options.push({ v: "approve_exception", l: L("אישור חריג", "Approve as exception"), hint: req.status === "exception" ? L("הדרישה חוזרת לשלב האישור שבו נעצרה", "The request returns to the approval stage where it stopped") : L("החריגה מתועדת והדרישה ממשיכה כרגיל", "The exception is documented and the request continues") });
-    if (canMove(req.status, "changes")) options.push({ v: "return_to_supplier", l: L("החזרה לספק", "Return to supplier"), hint: L("הדרישה עוברת ל״הוחזר לתיקון״, האישורים מתבטלים והספק מקבל הודעה", "Request moves to \"changes requested\", approvals are cancelled and the supplier notified") });
+    if (canMove(req.status, "changes")) options.push({ v: "return_to_supplier", l: L("החזרה לתיקון", "Return for changes"), hint: internal ? L(`הדרישה עוברת ל״הוחזר לתיקון״, האישורים מתבטלים ו${uname(req.createdById)}, שהזין/ה אותה, מקבל/ת הודעה`, `Request moves to "returned for changes", approvals are cancelled and ${uname(req.createdById)}, who entered it, is notified`) : L("הדרישה עוברת ל״הוחזר לתיקון״, האישורים מתבטלים והספק מקבל הודעה", "Request moves to \"returned for changes\", approvals are cancelled and the supplier notified") });
     if (canMove(req.status, "cancelled")) options.push({ v: "cancel_request", l: L("ביטול הדרישה", "Cancel the request"), hint: L("הדרישה מבוטלת, התקציב משתחרר והספק מקבל הודעה", "The request is cancelled, budget released and the supplier notified") });
   } else if (s?.email) options.push({ v: "return_to_supplier", l: L("פנייה לספק", "Ask the supplier"), hint: L("הודעה במייל ובפורטל עם הנימוק", "Email and portal message with the reason") });
   options.push({ v: "resolved", l: L("טופל — סגירה", "Resolved — close"), hint: L("הבעיה טופלה מחוץ למערכת או אינה רלוונטית עוד", "Handled outside the system or no longer relevant") });
+  // a suspected duplicate is most often cancelled: that option comes first
+  const isDup = ["duplicate_invoice", "duplicate_file"].includes(ex.type);
+  if (isDup) options.sort((a, b) => (a.v === "cancel_request" ? -1 : b.v === "cancel_request" ? 1 : 0));
+
+  // ── duplicate: the two requests side by side, looked up as they are now ──
+  type Side = { id: string; number: string; invoiceNumber: string; total: number; currency: string; billingMonth: string; status: string; createdAt: Date };
+  let other: Side | null = null;
+  const fileOf = new Map<string, string>();
+  if (isDup && req) {
+    const ref = parseFlags(req.flags).find((f) => ["twin", "duplicate_invoice", "duplicate_file"].includes(f.code) && f.ref)?.ref;
+    other = ref ? await db.paymentRequest.findFirst({ where: { id: ref, organizationId: O } }) : null;
+    other ??= await db.paymentRequest.findFirst({
+      where: { organizationId: O, supplierId: req.supplierId, id: { not: req.id }, status: { notIn: ["cancelled", "rejected", "draft"] }, OR: [{ total: req.total, billingMonth: req.billingMonth }, { invoiceNumber: req.invoiceNumber }, ...(req.fileHash ? [{ fileHash: req.fileHash }] : [])] },
+      orderBy: { createdAt: "asc" },
+    });
+    const files = await db.document.findMany({ where: { organizationId: O, type: "invoice", paymentRequestId: { in: [req.id, other?.id ?? ""] } }, orderBy: { createdAt: "desc" }, select: { id: true, paymentRequestId: true } });
+    for (const f of files) if (!fileOf.has(f.paymentRequestId!)) fileOf.set(f.paymentRequestId!, f.id);
+  }
+  const DupSide = ({ r, title: t, accent }: { r: Side; title: string; accent?: boolean }) => (
+    <div className={`min-w-0 rounded-xl border p-4 ${accent ? "border-accent-200 bg-accent-50" : "border-line"}`}>
+      <div className="kicker mb-2">{t}</div>
+      <Link href={`/payments/${r.id}`} className="ltr font-medium hover:text-accent">{r.number}</Link>
+      <dl className="kv mt-2">
+        <div className="contents"><dt>{L("חשבונית", "Invoice")}</dt><dd className="ltr">{r.invoiceNumber}</dd></div>
+        <div className="contents"><dt>{L("סכום", "Amount")}</dt><dd className="num">{money(r.total, r.currency)}</dd></div>
+        <div className="contents"><dt>{L("חודש", "Month")}</dt><dd>{monthLabel(r.billingMonth, locale)}</dd></div>
+        <div className="contents"><dt>{L("סטטוס", "Status")}</dt><dd><StatusPill map={REQUEST_STATUS} value={r.status} locale={locale} /></dd></div>
+        <div className="contents"><dt>{L("הוגשה", "Submitted")}</dt><dd className="num">{date(r.createdAt)}</dd></div>
+        <div className="contents"><dt>{L("קובץ", "File")}</dt><dd>{fileOf.get(r.id) ? <a href={`/api/files/${fileOf.get(r.id)}`} target="_blank" rel="noreferrer" className="text-accent">{L("פתיחת החשבונית", "Open invoice")}</a> : "—"}</dd></div>
+      </dl>
+    </div>
+  );
+
+  // ── missing document: ask the supplier for it (the same document-request actions used elsewhere) ──
+  let docAsk: React.ReactNode = null;
+  let docState: { name: string; status: string; until: Date | null }[] = [];
+  if (ex.type === "missing_doc" && s && ex.status === "open") {
+    const receipt = /קבלה|receipt/i.test(ex.title) && !!req;
+    const docs = await db.document.findMany({ where: { supplierId: s.id, required: true }, orderBy: { createdAt: "desc" } });
+    docState = docs.map((d) => ({ name: d.name, status: d.validUntil && d.validUntil < new Date() ? "expired" : d.status, until: d.validUntil }));
+    const now = new Date();
+    const lapsed = docs.find((d) => d.status === "expired" || (d.validUntil && d.validUntil < now));
+    const need = s.entityType === "foreign" ? "w8" : "books";
+    const type = lapsed?.type ?? (docs.some((d) => d.type === need) ? null : need);
+    const label2 = L("בקשת מסמך מהספק", "Request the document from the supplier");
+    if (receipt && req && (canEdit(ctx, "payments") || canEdit(ctx, "finance") || canEdit(ctx, "receipts")))
+      docAsk = <ActionButton action={requestTaxDocAction} fields={{ id: req.id }} variant="primary">{label2}</ActionButton>;
+    else if (!receipt && type && (canEdit(ctx, "suppliers") || canEdit(ctx, "receipts")))
+      docAsk = <ActionButton action={requestDocAction} fields={{ id: s.id, type, note: ex.number }} variant="primary">{label2} · {pair(DOC_TYPES, type, locale)}</ActionButton>;
+  }
 
   return (
     <div className="space-y-5">
@@ -130,10 +188,36 @@ export default async function ExceptionPage({ params }: { params: Promise<{ id: 
       {closedCard}
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(340px,1fr)]">
         <div className="min-w-0 space-y-5">
+          {isDup && req && (
+            <Card title={L("השוואת הדרישות", "Compare the requests")} subtitle={L("הנתונים כפי שהם עכשיו", "As they are now")}>
+              <div className="grid gap-3 md:grid-cols-2">
+                <DupSide r={req} title={ex.type === "duplicate_file" ? L("הדרישה המקורית", "Original request") : L("הדרישה שסומנה", "Flagged request")} accent={ex.type !== "duplicate_file"} />
+                {other ? <DupSide r={other} title={ex.type === "duplicate_file" ? L("דרישה נוספת עם אותו קובץ", "Another request with the same file") : L("הדרישה הדומה", "Similar request")} accent={ex.type === "duplicate_file"} />
+                  : ex.type === "duplicate_file" ? (
+                    <div className="min-w-0 rounded-xl border border-accent-200 bg-accent-50 p-4 text-[13px]">
+                      <div className="kicker mb-2">{L("ניסיון ההגשה החוזרת", "Repeat submission attempt")}</div>
+                      <dl className="kv">
+                        <div className="contents"><dt>{L("מתי", "When")}</dt><dd className="num">{dateTime(ex.createdAt)}</dd></div>
+                        <div className="contents"><dt>{L("סכום", "Amount")}</dt><dd className="num">{ex.amount != null ? money(ex.amount, ex.currency) : "—"}</dd></div>
+                        <div className="contents"><dt>{L("קובץ", "File")}</dt><dd>{L("זהה לקובץ של", "Identical to the file of")} <span className="ltr">{req.number}</span></dd></div>
+                        <div className="contents"><dt>{L("תוצאה", "Result")}</dt><dd>{L("ההגשה נחסמה — לא נוצרה דרישה", "Blocked — no request was created")}</dd></div>
+                      </dl>
+                    </div>
+                  ) : <div className="rounded-xl border border-dashed border-line p-4 text-[13px] text-ink-3">{L("לא נמצאה כרגע דרישה דומה פתוחה — ייתכן שבוטלה.", "No similar open request found now — it may have been cancelled.")}</div>}
+              </div>
+            </Card>
+          )}
           <Card title={L("פרטי החריגה", "Details")}>
-            <p className="text-[14px] leading-relaxed text-ink-2">{ex.detail ?? "—"}</p>
+            {(locale !== "en" || !ex.detail || !/[\u0590-\u05FF]/.test(ex.detail)) && <p className="text-[14px] leading-relaxed text-ink-2">{ex.detail ?? "—"}</p>}
+            {docState.length > 0 && (
+              <div className="mt-3 border-t border-line pt-3 first:mt-0 first:border-t-0 first:pt-0">
+                <div className="mb-1.5 text-[12.5px] text-ink-3">{L("מצב מסמכי החובה עכשיו", "Required documents now")}</div>
+                <ul className="space-y-1 text-[13px]">{docState.map((d, i) => <li key={i} className="flex flex-wrap items-center gap-2">{d.name}<StatusPill map={DOC_STATUS} value={d.status} locale={locale} />{d.until && <span className="num text-ink-3">{date(d.until)}</span>}</li>)}</ul>
+              </div>
+            )}
+            {docAsk && <div className="mt-3">{docAsk}</div>}
             {req && (
-              <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4 text-[13px] sm:grid-cols-4">
+              <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4 text-[13px] first:mt-0 first:border-t-0 first:pt-0 sm:grid-cols-4">
                 <div><div className="text-ink-3">{L("חשבונית", "Invoice")}</div><div className="ltr mt-0.5">{req.invoiceNumber}</div></div>
                 <div><div className="text-ink-3">{L("חודש", "Month")}</div><div className="mt-0.5">{monthLabel(req.billingMonth, locale)}</div></div>
                 <div><div className="text-ink-3">{L("סכום", "Amount")}</div><div className="num mt-0.5">{money(req.total, req.currency)}</div></div>

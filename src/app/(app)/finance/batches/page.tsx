@@ -8,20 +8,20 @@ import { PageHeader, Card, Pill, Empty, ButtonLink, Denied } from "@/components/
 export default async function BatchesPage() {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
-  if (!canView(ctx, "finance")) return <Denied screen={L("מרוכזי תשלומים", "Payment batches")} locale={locale} />;
+  if (!canView(ctx, "finance")) return <Denied screen={L("אצוות תשלום", "Payment batches")} locale={locale} />;
   const batches = await db.paymentBatch.findMany({ where: { organizationId: ctx.org.id }, include: { payments: { select: { amount: true, currency: true, status: true } } }, orderBy: { createdAt: "desc" } });
   const users = await db.user.findMany({ where: { organizationId: ctx.org.id }, select: { id: true, name: true } });
-  const meta: Record<string, [string, string, "info" | "ok" | "neutral"]> = { draft: ["טיוטה", "Draft", "neutral"], exported: ["קובץ יוצא", "File exported", "info"], paid: ["שולם", "Paid", "ok"], cancelled: ["בוטל", "Cancelled", "neutral"] };
+  const meta: Record<string, [string, string, "info" | "ok" | "neutral"]> = { draft: ["טיוטה", "Draft", "neutral"], exported: ["קובץ יוצא", "File exported", "info"], paid: ["שולמה", "Paid", "ok"], cancelled: ["בוטלה", "Cancelled", "neutral"] };
   return (
     <div className="space-y-5">
-      <PageHeader back={{ href: "/finance", label: L("ביצוע תשלומים", "Payment execution") }} kicker={L("חדר כספים", "Finance")} title={L("מרוכזי תשלומים", "Payment batches")}
+      <PageHeader back={{ href: "/finance", label: L("ביצוע תשלומים", "Payments desk") }} title={L("אצוות תשלום", "Payment batches")}
         subtitle={L("קבוצות תשלומים שיוצאות יחד לבנק, עם סכום כולל וקובץ מס״ב / SWIFT", "Groups of payments sent to the bank together, with totals and a MASAV / SWIFT file")}
-        actions={<ButtonLink href="/finance?q=ready" variant="primary">{L("יצירת מרוכז מתור ״מוכן לתשלום״", "Create from \"Ready to pay\"")}</ButtonLink>} />
+        actions={<ButtonLink href="/finance?q=ready" variant="primary">{L("יצירת אצווה מתור ״מוכן לתשלום״", "Create from \"Ready to pay\"")}</ButtonLink>} />
       <Card pad={false}>
-        {batches.length === 0 ? <Empty title={L("אין עוד מרוכזים", "No batches yet")} body={L("בחרו דרישות בתור ״מוכן לתשלום״ וצרו מרוכז ראשון.", "Select requests in \"Ready to pay\" and create the first batch.")} action={<ButtonLink href="/finance?q=ready">{L("לתור מוכן לתשלום", "Go to Ready to pay")}</ButtonLink>} /> : (
+        {batches.length === 0 ? <Empty title={L("אין עדיין אצוות תשלום", "No batches yet")} body={L("בחרו דרישות בתור ״מוכן לתשלום״ וצרו אצווה ראשונה.", "Select requests in \"Ready to pay\" and create the first batch.")} action={<ButtonLink href="/finance?q=ready">{L("לתור מוכן לתשלום", "Go to Ready to pay")}</ButtonLink>} /> : (
           <div className="scroll-x">
             <table className="tbl">
-              <thead><tr><th>{L("מרוכז", "Batch")}</th><th>{L("שם", "Name")}</th><th>{L("העברות", "Transfers")}</th><th className="text-end">{L("סה״כ", "Total")}</th><th>{L("ביצוע", "Execution")}</th><th>{L("נוצר ע״י", "Created by")}</th><th>{L("סטטוס", "Status")}</th></tr></thead>
+              <thead><tr><th>{L("אצווה", "Batch")}</th><th>{L("שם", "Name")}</th><th>{L("העברות", "Transfers")}</th><th className="text-end">{L("סה״כ", "Total")}</th><th>{L("ביצוע", "Execution")}</th><th>{L("נוצר ע״י", "Created by")}</th><th>{L("סטטוס", "Status")}</th></tr></thead>
               <tbody>
                 {batches.map((b) => {
                   const live = b.payments.filter((p) => p.status !== "failed");

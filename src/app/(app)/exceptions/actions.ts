@@ -6,7 +6,7 @@ import { run, str, bool, type ActionResult } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { notify } from "@/lib/notify";
 import { sendMail, appUrl, btn } from "@/lib/mail";
-import { tellSupplier, releaseBudget } from "@/lib/engine/approval";
+import { tellSupplier, tellReturned, releaseBudget } from "@/lib/engine/approval";
 import { parseFlags } from "@/lib/engine/validation";
 import { SUPPLIER_TRANSITIONS } from "@/lib/status";
 import { bi, canMove, approvalStageStatus, removeFromBatch } from "@/lib/payops";
@@ -24,7 +24,7 @@ async function close(exId: string, userId: string, decision: string, note: strin
 
 /** Documented decision on a (non-bank) exception: approve exception · return to supplier · cancel request · resolved. */
 export async function decideExceptionAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
-  return act(async (L) => {
+  return act(async (L): Promise<ActionResult> => {
     const ctx = await requireAction(null, "exceptions");
     const ex = await db.exception.findFirst({ where: { id: str(fd, "id"), organizationId: ctx.org.id }, include: { supplier: true } });
     if (!ex) throw new Error("not found");
@@ -32,7 +32,7 @@ export async function decideExceptionAction(_: ActionResult, fd: FormData): Prom
     if (ex.type === "bank_change") throw new Error(L("שינוי בנק מוחלט במסך אימות הבנק", "Bank changes are decided in the bank verification screen"));
     const decision = str(fd, "decision");
     const note = str(fd, "note");
-    if (!["approve_exception", "return_to_supplier", "cancel_request", "resolved"].includes(decision)) throw new Error("bad decision");
+    if (!["approve_exception", "return_to_supplier", "cancel_request", "resolved"].includes(decision)) return { ok: false, error: L("יש לבחור החלטה", "Choose a decision"), fieldErrors: { decision: L("יש לבחור החלטה", "Choose a decision") } };
     if (!note) return { ok: false, error: L("נימוק חובה לכל החלטה", "A reason is required for every decision"), fieldErrors: { note: L("נימוק חובה לכל החלטה", "A reason is required for every decision") } };
     const r = ex.requestId ? await db.paymentRequest.findFirst({ where: { id: ex.requestId, organizationId: ctx.org.id } }) : null;
     let msg = L("החריגה נסגרה", "Exception closed");
@@ -55,10 +55,10 @@ export async function decideExceptionAction(_: ActionResult, fd: FormData): Prom
         await db.approvalStep.updateMany({ where: { requestId: r.id, decision: { in: ["pending", "approved"] } }, data: { decision: "cancelled" } });
         await db.paymentRequest.update({ where: { id: r.id }, data: { status: "changes" } });
         await releaseBudget(r.id);
-        await notify(given.map((g) => g.decidedById), { kind: "approval", title: `${r.number} הוחזרה לספק — האישור שלך בוטל`, titleEn: `${r.number} was returned to the supplier: your approval was cancelled`, body: note, link: `/payments/${r.id}` });
-        await tellSupplier(r.id, `נדרש תיקון בדרישה ${r.number}`, `הערת החברה: ${note}`);
-        after = { request: r.number, from: r.status, to: "changes" };
-        msg = L(`${r.number} הוחזרה לספק לתיקון`, `${r.number} returned to the supplier`);
+        await notify(given.map((g) => g.decidedById), { kind: "approval", title: `${r.number} הוחזרה לתיקון — האישור שלך בוטל`, titleEn: `${r.number} was returned for changes: your approval was cancelled`, body: note, link: `/payments/${r.id}` });
+        const back = await tellReturned(r.id, note);
+        after = { request: r.number, from: r.status, to: "changes", returnedTo: back.to };
+        msg = L(`${r.number} הוחזרה לתיקון אל ${back.name}`, `${r.number} returned for changes to ${back.name}`);
       } else if (ex.supplier?.email) {
         await sendMail(ctx.org.id, ex.supplier.email, `נדרשת פעולה · ${ex.title}`, `<p>${note}</p>${btn(appUrl("/portal"), "לפורטל הספקים · Supplier portal")}`, "supplier");
         await db.message.create({ data: { organizationId: ctx.org.id, entityType: "supplier", entityId: ex.supplier.id, channel: "supplier", authorName: ctx.user.name, authorUserId: ctx.user.id, text: `${ex.title}: ${note}` } });

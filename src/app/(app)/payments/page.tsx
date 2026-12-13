@@ -5,11 +5,15 @@ import { getI18n } from "@/i18n";
 import { money, monthLabel, date, ym, addMonths } from "@/lib/format";
 import { PageHeader, Card, ButtonLink, Empty, Denied } from "@/components/ui";
 import { REQUEST_STATUS, DEPARTMENTS, deptLabel, label } from "@/lib/status";
-import { parseFlags } from "@/lib/engine/validation";
+import { parseFlags, validateMany } from "@/lib/engine/validation";
+import { EXCEPTION_TYPES, pair } from "@/lib/status";
+import { ROLE_LABELS, type Role } from "@/lib/perms";
 import { buildWhere, orderBy, waitingOnMe, viewWhere, currentApprovers, VIEWS, type ListParams } from "./query";
 import { FilterBar, RequestsTable, type Row } from "./PaymentsClient";
 
 const PAGE = 50;
+/** The views offered as chips; the other views (changes, paid, closed) stay reachable by URL and the status filter. */
+const CHIPS = ["all", "mine", "pending", "ready", "overdue", "flagged"] as const;
 
 export default async function PaymentsPage({ searchParams }: { searchParams: Promise<ListParams> }) {
   const ctx = await requireUser();
@@ -26,7 +30,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const [total, rows, viewCounts, open, suppliers, orgCount] = await Promise.all([
     db.paymentRequest.count({ where }),
     db.paymentRequest.findMany({ where, include: { supplier: true }, orderBy: orderBy(p.sort), take: n }),
-    Promise.all(VIEWS.map(async (v) => db.paymentRequest.count({ where: { AND: [{ organizationId: O }, await viewWhere(ctx, v, mine)] } }))),
+    Promise.all(CHIPS.map(async (v) => db.paymentRequest.count({ where: { AND: [{ organizationId: O }, await viewWhere(ctx, v, mine)] } }))),
     db.paymentRequest.findMany({ where: { organizationId: O, status: { in: ["submitted", "review", "manager", "finance", "approved", "scheduled"] } }, select: { status: true, total: true, currency: true, netAmount: true, paidAmount: true } }),
     db.supplier.findMany({ where: { organizationId: O, requests: { some: {} } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     db.paymentRequest.count({ where: { organizationId: O } }),
@@ -39,7 +43,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
 
   const viewLabels: Record<string, string> = {
     all: L("הכל", "All"), pending: L("ממתין לאישור", "Pending approval"), mine: L("ממתין לי", "Waiting on me"), ready: L("מוכן לתשלום", "Ready to pay"),
-    overdue: L("באיחור", "Overdue"), flagged: L("חריגות ודגלים", "Exceptions & flags"), changes: L("הוחזר לתיקון", "Changes requested"), paid: L("שולם", "Paid"), closed: L("נדחה / בוטל", "Rejected / cancelled"),
+    overdue: L("באיחור", "Overdue"), flagged: L("חריגות", "Exceptions"), changes: L("הוחזר לתיקון", "Returned for changes"), paid: L("שולם", "Paid"), closed: L("נדחה / בוטל", "Rejected / cancelled"),
   };
   const qs = (patch: Record<string, string | undefined>) => {
     const u = new URLSearchParams();
@@ -50,16 +54,33 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   };
   const exportQs = new URLSearchParams(Object.entries({ ...p, view }).filter(([k, v]) => v && k !== "n") as [string, string][]).toString();
 
+  // rows whose current step is mine get a live re-check, so a bulk approval confirms what is true now
+  const mineRows = rows.filter((r) => { const st = appr.get(r.id); return !!st && ["manager", "finance"].includes(r.status) && st.approverId === ctx.user.id; });
+  const [live, openEx] = await Promise.all([
+    validateMany(mineRows),
+    mineRows.length ? db.exception.findMany({ where: { organizationId: O, status: "open", OR: [{ requestId: { in: mineRows.map((r) => r.id) } }, { supplierId: { in: mineRows.map((r) => r.supplierId) } }] }, select: { id: true, number: true, type: true, requestId: true, supplierId: true } }) : Promise.resolve([]),
+  ]);
+  const roleName = (role: string) => { const x = ROLE_LABELS[role as Role]; return x ? (locale === "en" ? x[1] : x[0]) : role; };
+
   const data: Row[] = rows.map((r) => {
     const flags = parseFlags(r.flags);
     const s = appr.get(r.id);
-    const isMine = !!s && ["manager", "finance"].includes(r.status) && (ctx.role === "admin" || s.approverId === ctx.user.id || (!s.approverId && s.approverRole === ctx.role));
+    const inApproval = !!s && ["manager", "finance"].includes(r.status);
+    // "Me" only when the step is assigned to me by name; otherwise the real approver (or the role, when unassigned)
+    const isMine = inApproval && s!.approverId === ctx.user.id;
+    const lv = live.get(r.id);
+    const shown = lv ?? flags;
+    const warnings = isMine ? [
+      ...(lv ?? []).filter((f) => f.severity === "warn").map((f) => ({ text: locale === "en" ? f.en : f.he })),
+      ...openEx.filter((e) => e.requestId === r.id || (!e.requestId && e.supplierId === r.supplierId)).map((e) => ({ text: `${L("חריגה פתוחה", "Open exception")}: ${pair(EXCEPTION_TYPES, e.type, locale)} · ${e.number}`, block: true, href: `/exceptions/${e.id}` })),
+    ] : [];
     return {
-      id: r.id, number: r.number, supplier: r.supplier.name, invoice: r.invoiceNumber, month: monthLabel(r.billingMonth, locale), amount: money(r.total, r.currency),
-      dept: deptLabel(r.department, locale), status: r.status, statusLabel: label(REQUEST_STATUS, r.status, locale), tone: REQUEST_STATUS[r.status]?.tone ?? "neutral", shape: REQUEST_STATUS[r.status]?.shape ?? "hollow",
-      flag: flags[0] ? (locale === "en" ? flags[0].en : flags[0].he) : null, flagBlock: flags.some((f) => f.severity === "block"), flagCount: flags.length,
-      waiting: s && ["manager", "finance"].includes(r.status) ? s.approverName ?? "—" : "", due: date(r.dueDate), overdue: !!r.dueDate && r.dueDate < now && !["paid", "rejected", "cancelled", "credited"].includes(r.status),
-      mine: isMine, kind: r.kind,
+      id: r.id, number: r.number, supplier: r.supplier.name, invoice: r.invoiceNumber, sub: [deptLabel(r.department, locale), monthLabel(r.billingMonth, locale)].filter((x) => x && x !== "—").join(" · "), amount: money(r.total, r.currency),
+      amountIls: r.currency === "USD" ? r.total * rate : r.total,
+      status: r.status, statusLabel: label(REQUEST_STATUS, r.status, locale), tone: REQUEST_STATUS[r.status]?.tone ?? "neutral", shape: REQUEST_STATUS[r.status]?.shape ?? "hollow",
+      flag: shown[0] ? (locale === "en" ? shown[0].en : shown[0].he) : null, flagBlock: shown.some((f) => f.severity === "block"), flagCount: shown.length,
+      waiting: inApproval ? s!.approverName ?? roleName(s!.approverRole) : "", due: date(r.dueDate), overdue: !!r.dueDate && r.dueDate < now && !["paid", "rejected", "cancelled", "credited"].includes(r.status),
+      mine: isMine, kind: r.kind, warnings, blocked: shown.some((f) => f.severity === "block"),
     };
   });
 
@@ -76,9 +97,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker={L("דרישות תשלום", "Payment requests")}
-        title={L("כל הדרישות", "All requests")}
-        subtitle={<><span className="num">{orgCount}</span> {L("דרישות", "requests")} · <span className="num">{money(awaiting)}</span> {L("ממתין לאישור", "awaiting approval")} · <span className="num">{money(ready)}</span> {L("מוכן לתשלום", "ready to pay")}</>}
+        title={L("דרישות תשלום", "Payment requests")}
+        subtitle={<>{orgCount === 1 ? L("דרישה אחת", "1 request") : <><span className="num">{orgCount}</span> {L("דרישות", "requests")}</>} · <span className="num">{money(awaiting)}</span> {L("ממתין לאישור", "awaiting approval")} · <span className="num">{money(ready)}</span> {L("מוכן לתשלום", "ready to pay")}</>}
         actions={<>
           {can(ctx, "export") && <a className="btn" href={`/payments/export?${exportQs}`}>{L("ייצוא CSV", "Export CSV")}</a>}
           {canEdit(ctx, "payments") && <ButtonLink href="/payments/new" variant="primary">{L("דרישה בשם ספק", "Request on behalf of supplier")}</ButtonLink>}
@@ -86,11 +106,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       />
 
       <nav className="flex flex-wrap gap-2">
-        {VIEWS.map((v, i) => (
+        {CHIPS.map((v, i) => (
           <Link key={v} href={qs({ view: v })} className="chip" aria-current={v === view ? "page" : undefined} scroll={false}>
             {viewLabels[v]} <span className="n num">{viewCounts[i]}</span>
           </Link>
         ))}
+        {!(CHIPS as readonly string[]).includes(view) && <span className="chip" aria-current="page">{viewLabels[view] ?? view} <span className="n num">{total}</span></span>}
       </nav>
 
       <FilterBar

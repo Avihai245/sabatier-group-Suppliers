@@ -8,8 +8,9 @@ import { notify } from "@/lib/notify";
 import { sendMail, appUrl, btn, esc } from "@/lib/mail";
 import { fileFrom } from "@/lib/files";
 import { emitWebhook } from "@/lib/webhooks";
-import { decide, currentStep, tellSupplier, releaseBudget, type Decision } from "@/lib/engine/approval";
-import { submitPaymentRequest } from "@/lib/engine/requests";
+import { decide, currentStep, tellSupplier, releaseBudget, returnTarget, type Decision } from "@/lib/engine/approval";
+import { submitPaymentRequest, resubmitRequest } from "@/lib/engine/requests";
+import type { Flag } from "@/lib/engine/validation";
 import { bi, assertMove, removeFromBatch, remainingOf } from "@/lib/payops";
 
 /** run() + engine messages shown in the UI language. */
@@ -37,15 +38,16 @@ export async function decideAction(_: ActionResult, fd: FormData): Promise<Actio
     if (!["approved", "rejected", "changes"].includes(decision)) throw new Error("bad decision");
     if ((decision !== "approved" || override) && !comment) return { ok: false, error: L("נימוק נדרש", "A reason is required"), fieldErrors: { comment: L("נימוק נדרש", "A reason is required") } };
     const r = await loadReq(ctx.org.id, id);
-    if (override && ctx.realRole !== "admin") throw new Error(L("אישור חריג מותר ל־Admin בלבד", "Override approval is admin-only"));
+    if (override && ctx.realRole !== "admin") throw new Error(L("אישור חריג מותר למנהל המערכת בלבד", "Override approval is admin-only"));
     const res = await decide(ctx, r.id, decision, comment, { override });
     if (res === "approved") await emitWebhook(ctx.org.id, "payment_request.approved", { requestId: r.id, number: r.number, total: r.total, currency: r.currency, supplier: r.supplier.number, override });
     const next = res === "next" ? await currentStep(r.id) : null;
+    const fixer = res === "changes" ? await returnTarget(r) : null;
     const msg = {
-      approved: L(`${r.number} אושרה לתשלום · עברה לחדר הכספים`, `${r.number} approved for payment · moved to finance`),
+      approved: L(`${r.number} אושרה לתשלום · עברה לצוות הכספים`, `${r.number} approved for payment · moved to finance`),
       next: L(`${r.number} אושרה · הועברה ל${next?.approverName ?? "השלב הבא"}`, `${r.number} approved · forwarded to ${next?.approverName ?? "the next step"}`),
       rejected: L(`${r.number} נדחתה · הספק עודכן`, `${r.number} rejected · supplier notified`),
-      changes: L(`${r.number} הוחזרה לתיקון · הספק עודכן`, `${r.number} returned for changes · supplier notified`),
+      changes: fixer ? L(`${r.number} הוחזרה לתיקון אל ${fixer.name}, שהזין/ה אותה`, `${r.number} returned for changes to ${fixer.name}, who entered it`) : L(`${r.number} הוחזרה לתיקון · הספק עודכן`, `${r.number} returned for changes · supplier notified`),
     }[res];
     return { ok: true, message: msg };
   });
@@ -74,7 +76,7 @@ export async function bulkApproveAction(_: ActionResult, fd: FormData): Promise<
       }
     }
     if (!done.length) return { ok: false, error: L(`לא אושרה אף דרישה. דולגו: ${skipped.join(", ")}`, `Nothing approved. Skipped: ${skipped.join(", ")}`) };
-    return { ok: true, message: L(`${done.length} דרישות אושרו`, `${done.length} requests approved`) + (skipped.length ? L(` · ${skipped.length} דולגו: ${skipped.join(", ")}`, ` · ${skipped.length} skipped: ${skipped.join(", ")}`) : ""), data: { done, skipped } };
+    return { ok: true, message: (done.length === 1 ? L(`דרישה אחת אושרה (${done[0]})`, `1 request approved (${done[0]})`) : L(`${done.length} דרישות אושרו`, `${done.length} requests approved`)) + (skipped.length ? L(` · ${skipped.length} דולגו: ${skipped.join(", ")}`, ` · ${skipped.length} skipped: ${skipped.join(", ")}`) : ""), data: { done, skipped } };
   });
 }
 
@@ -109,9 +111,9 @@ export async function remindAction(_: ActionResult, fd: FormData): Promise<Actio
     const r = await loadReq(ctx.org.id, str(fd, "id"));
     const step = await currentStep(r.id);
     if (!step?.approverId) return { ok: false, error: L("אין מאשר משויך לשלב הנוכחי", "No approver assigned to the current step") };
-    await notify([step.approverId], { kind: "approval", title: `תזכורת: ${r.number} ממתינה לאישורך`, titleEn: `Reminder: ${r.number} awaits your approval`, body: `${r.supplier.name} · ${r.total.toLocaleString("en-US")} ${r.currency} · ${ctx.user.name}`, link: `/payments/${r.id}` });
+    await notify([step.approverId], { kind: "approval", title: `תזכורת: ${r.number} ממתינה לאישורך`, titleEn: `Reminder: ${r.number} awaits your approval`, body: `${r.supplier.name} · ${r.currency === "USD" ? "$" : "₪"}${r.total.toLocaleString("en-US")} · ${ctx.user.name}`, link: `/payments/${r.id}` });
     const u = await db.user.findUnique({ where: { id: step.approverId } });
-    if (u && step.emailToken) await sendMail(ctx.org.id, u.email, `תזכורת · ${r.number}`, `<p>${esc(r.supplier.name)} · ${esc(r.invoiceNumber)} · ${r.total.toLocaleString("en-US")} ${r.currency}</p>${btn(appUrl(`/approve/${step.emailToken}`), "צפייה ואישור · Review & approve")}`, "approval-reminder");
+    if (u && step.emailToken) await sendMail(ctx.org.id, u.email, `תזכורת · ${r.number}`, `<p>${esc(r.supplier.name)} · ${esc(r.invoiceNumber)} · ${r.currency === "USD" ? "$" : "₪"}${r.total.toLocaleString("en-US")}</p>${btn(appUrl(`/approve/${step.emailToken}`), "צפייה ואישור · Review & approve")}`, "approval-reminder");
     await audit(ctx, { action: "request.reminder", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, after: { to: step.approverName } });
     return { ok: true, message: L(`תזכורת נשלחה ל${step.approverName}`, `Reminder sent to ${step.approverName}`) };
   });
@@ -189,7 +191,7 @@ export async function applyCreditAction(_: ActionResult, fd: FormData): Promise<
     if (!["finance", "approved", "hold"].includes(r.status)) throw new Error(L("ניתן לקזז רק לפני תשלום", "Credits can be applied only before payment"));
     // A request inside a payment batch has a planned transfer (and maybe a bank file already sent): changing its amount
     // here would leave the bank paying the old figure. It has to leave the batch first.
-    if (r.batchId || (await db.payment.count({ where: { requestId: r.id, status: "planned" } }))) throw new Error(L("הדרישה נמצאת במרוכז תשלום — יש להוציא אותה מהמרוכז לפני קיזוז", "The request is in a payment batch — remove it from the batch before applying a credit"));
+    if (r.batchId || (await db.payment.count({ where: { requestId: r.id, status: "planned" } }))) throw new Error(L("הדרישה נמצאת באצוות תשלום — יש להוציא אותה מהאצווה לפני קיזוז", "The request is in a payment batch — remove it from the batch before applying a credit"));
     const rem = remainingOf(r);
     if (c.total > rem + 0.01) throw new Error(L("הזיכוי גבוה מהיתרה לתשלום", "Credit exceeds the remaining balance"));
     const net = Math.max(0, Math.round((rem + r.paidAmount - c.total) * 100) / 100);
@@ -207,6 +209,19 @@ export async function applyCreditAction(_: ActionResult, fd: FormData): Promise<
     await audit(ctx, { action: "request.credit_applied", entityType: "PaymentRequest", entityId: r.id, entityLabel: r.number, before: { netAmount: r.netAmount, status: r.status }, after: { netAmount: net, credit: c.number, creditAmount: c.total, status: settled ? "paid" : r.status, settledByCredit: settled } });
     return { ok: true, message: L(`הזיכוי ${c.number} קוזז · נטו לתשלום עודכן`, `Credit ${c.number} applied · net to pay updated`) };
   });
+}
+
+/** Blocking flags → field errors next to the field they concern, and a toast that names the reasons. */
+function blockedResult(flags: Flag[], L: (he: string, en: string) => string, locale: "he" | "en", head: string): ActionResult {
+  const map: Record<string, string> = { duplicate_invoice: "invoiceNumber", duplicate_file: "file", locked_month: "billingMonth", budget_required: "budgetId", budget_invalid: "budgetId", budget_over: "amountBeforeVat", supplier_inactive: "supplierId", doc_missing: "supplierId", doc_expired: "supplierId", contract: "supplierId", total_mismatch: "vatAmount", currency: "currency" };
+  const fieldErrors: Record<string, string> = {};
+  const blocks = flags.filter((x) => x.severity === "block");
+  for (const f of blocks) {
+    const k = map[f.code] ?? "supplierId";
+    fieldErrors[k] = (fieldErrors[k] ? fieldErrors[k] + " · " : "") + (locale === "en" ? f.en : f.he);
+  }
+  const reasons = blocks.map((f) => (locale === "en" ? f.en : f.he));
+  return { ok: false, error: `${head}: ${reasons.join(" · ")}`, fieldErrors, data: { flags } };
 }
 
 /** Internal "request on behalf of supplier". */
@@ -237,17 +252,44 @@ export async function newRequestAction(_: ActionResult, fd: FormData): Promise<A
       description: str(fd, "description") || undefined, department: str(fd, "department") || null, budgetId: str(fd, "budgetId") || null,
       kind: str(fd, "kind") === "credit" ? "credit" : "invoice", file, source: "internal", actorName: ctx.user.name, actorId: ctx.user.id,
     }, ctx);
-    if (!res.ok) {
-      // map blocking flags to the field they concern (shown next to the field)
-      const map: Record<string, string> = { duplicate_invoice: "invoiceNumber", duplicate_file: "file", locked_month: "billingMonth", budget_required: "budgetId", budget_invalid: "budgetId", budget_over: "amountBeforeVat", supplier_inactive: "supplierId", doc_missing: "supplierId", doc_expired: "supplierId", contract: "supplierId" };
-      const fieldErrors: Record<string, string> = {};
-      for (const f of res.flags.filter((x) => x.severity === "block")) {
-        const k = map[f.code] ?? "supplierId";
-        fieldErrors[k] = (fieldErrors[k] ? fieldErrors[k] + " · " : "") + (locale === "en" ? f.en : f.he);
-      }
-      return { ok: false, error: L("ההגשה נחסמה בבדיקה", "Submission blocked by a check"), fieldErrors };
-    }
+    if (!res.ok) return blockedResult(res.flags, L, locale, L("ההגשה נחסמה", "Submission blocked"));
     return { ok: true, message: L(`${res.number} הוגשה. הועברה לאישור ${res.approver ?? "—"}.`, `${res.number} submitted. Forwarded to ${res.approver ?? "—"} for approval.`), redirect: `/payments/${res.id}` };
+  });
+}
+
+/**
+ * An internally entered request returned for changes: whoever entered it edits it (optional new file) and resubmits.
+ * Same engine path as the portal: full re-validation and a freshly computed approval chain.
+ */
+export async function resubmitInternalAction(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  return act(async (L, locale) => {
+    const ctx = await requireAction(null, "payments");
+    const r = await loadReq(ctx.org.id, str(fd, "id"));
+    if (r.status !== "changes") throw new Error(L("הדרישה אינה ממתינה לתיקון", "This request is not awaiting changes"));
+    if (r.source !== "internal") throw new Error(L("דרישה שהוגשה בפורטל מתוקנת ומוגשת מחדש על ידי הספק", "A portal request is corrected and resubmitted by the supplier"));
+    if (r.createdById !== ctx.user.id && ctx.realRole !== "admin") throw new Error(L("רק מי שהזין/ה את הדרישה יכול/ה לערוך ולהגיש אותה מחדש", "Only the person who entered the request can edit and resubmit it"));
+    const fe: Record<string, string> = {};
+    const invoiceNumber = str(fd, "invoiceNumber");
+    if (!invoiceNumber) fe.invoiceNumber = L("שדה חובה", "Required");
+    const month = str(fd, "billingMonth");
+    if (!/^\d{4}-\d{2}$/.test(month)) fe.billingMonth = L("חודש לא תקין", "Invalid month");
+    const before = numv(fd, "amountBeforeVat");
+    if (!(before > 0)) fe.amountBeforeVat = L("סכום חיובי נדרש", "Positive amount required");
+    let vat = numv(fd, "vatAmount");
+    if (isNaN(vat)) vat = 0;
+    if (vat < 0) fe.vatAmount = L("מע״מ לא יכול להיות שלילי", "VAT cannot be negative");
+    if (r.currency !== "ILS" || ["exempt", "foreign"].includes(r.supplier.entityType ?? "")) vat = vat > 0 ? vat : 0;
+    const budgetId = str(fd, "budgetId") || null;
+    if (budgetId && !(await db.supplierBudget.findFirst({ where: { id: budgetId, organizationId: ctx.org.id, supplierId: r.supplierId } }))) fe.budgetId = L("התקציב אינו של ספק זה", "That budget is not this supplier's");
+    const file = fileFrom(fd, "file");
+    if (file && file.size > 10 * 1024 * 1024) fe.file = L("הקובץ גדול מ־10MB", "File is larger than 10MB");
+    if (Object.keys(fe).length) return { ok: false, error: L("יש לתקן את השדות המסומנים", "Fix the highlighted fields"), fieldErrors: fe };
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const res = await resubmitRequest(r.id, { invoiceNumber, billingMonth: month, amountBeforeVat: r2(before), vatAmount: r2(vat), description: str(fd, "description").slice(0, 1000) || undefined, budgetId: budgetId ?? undefined, file }, ctx.user.name, ctx);
+    if (!res.ok) return blockedResult(res.flags, L, locale, L("ההגשה החוזרת נחסמה", "Resubmission blocked"));
+    await db.message.create({ data: { organizationId: ctx.org.id, entityType: "request", entityId: r.id, channel: "internal", authorName: ctx.user.name, authorUserId: ctx.user.id, text: L("הדרישה תוקנה והוגשה מחדש.", "The request was corrected and resubmitted.") } });
+    const next = await currentStep(r.id);
+    return { ok: true, message: L(`${r.number} הוגשה מחדש · הועברה לאישור ${next?.approverName ?? "—"}`, `${r.number} resubmitted · forwarded to ${next?.approverName ?? "—"} for approval`) };
   });
 }
 

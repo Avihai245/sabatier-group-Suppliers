@@ -51,7 +51,7 @@ export function FailButton({ id, number }: { id: string; number: string }) {
           {(st) => (
             <>
               <input type="hidden" name="id" value={id} />
-              <p className="text-[13px] text-ink-2">{L("ההעברה תסומן ככושלת, תוצא מהמרוכז ותיפתח חריגה לטיפול. אפשר להחזיר לתור לאחר תיקון.", "The transfer is marked failed, removed from its batch and an exception is opened. It can be re-queued after fixing.")}</p>
+              <p className="text-[13px] text-ink-2">{L("ההעברה תסומן ככושלת, תוצא מהאצווה ותיפתח חריגה לטיפול. אפשר להחזיר לתור לאחר תיקון.", "The transfer is marked failed, removed from its batch and an exception is opened. It can be re-queued after fixing.")}</p>
               <label className="block"><span className="lbl">{L("סיבת הכשל", "Failure reason")} *</span><textarea name="reason" className="txt" rows={2} aria-invalid={!!st.fieldErrors?.reason} placeholder={L("למשל: הבנק החזיר — חשבון סגור", "e.g. bank returned — account closed")} />{st.fieldErrors?.reason && <div className="err">{st.fieldErrors.reason}</div>}</label>
               <div className="flex justify-end gap-2"><button type="button" className="btn" onClick={close}>{L("ביטול", "Cancel")}</button><SubmitButton variant="danger">{L("סימון ככשל", "Mark failed")}</SubmitButton></div>
             </>

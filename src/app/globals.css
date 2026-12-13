@@ -178,8 +178,8 @@ a { color: inherit; text-decoration: none; }
 .btn-ghost:hover { background: var(--fill); color: var(--ink); }
 .btn-danger { background: transparent; border-color: color-mix(in srgb, var(--bad) 45%, transparent); color: var(--bad-ink); }
 .btn-danger:hover { background: var(--bad-bg); }
-.btn-ok { background: color-mix(in srgb, var(--ok) 22%, var(--surface)); border-color: color-mix(in srgb, var(--ok) 45%, transparent); color: var(--ok-ink); }
-.btn-ok:hover { background: color-mix(in srgb, var(--ok) 30%, var(--surface)); }
+.btn-ok { background: #1f7a52; border-color: transparent; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 1px 2px rgba(0,0,0,.3); }
+.btn-ok:hover { background: #196845; }
 .btn-sm { height: 30px; padding: 0 10px; font-size: 12.5px; border-radius: 7px; }
 .btn-lg { height: 42px; padding: 0 18px; font-size: 14.5px; }
 .btn-icon { width: 36px; padding: 0; }
