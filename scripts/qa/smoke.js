@@ -9,7 +9,7 @@ const STATIC = [
   "/contracts", "/contracts?tab=board", "/contracts?tab=tracking", "/contracts?tab=templates", "/contracts/templates/new", "/documents",
   "/payments", "/payments/new", "/finance", "/finance/batches", "/receipts",
   "/clients", "/partners", "/ads", "/media-budgets", "/forecast", "/analytics", "/calendar", "/reports",
-  "/notifications", "/settings", "/settings/organization", "/settings/branding", "/settings/users", "/settings/roles", "/settings/workflow",
+  "/notifications", "/help", "/settings", "/settings/organization", "/settings/branding", "/settings/users", "/settings/roles", "/settings/workflow",
   "/settings/forms", "/settings/integrations", "/settings/outbox", "/settings/jobs", "/settings/profile", "/audit",
 ];
 

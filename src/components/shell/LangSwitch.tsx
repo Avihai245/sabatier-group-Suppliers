@@ -9,7 +9,7 @@ export function LangSwitch() {
   const router = useRouter();
   const [p, start] = useTransition();
   return (
-    <div className="seg" aria-label="language">
+    <div className="seg" role="group" aria-label={locale === "en" ? "Language" : "שפה"}>
       <button disabled={p} aria-pressed={locale === "he"} onClick={() => start(async () => { await setLang("he"); router.refresh(); })}>עברית</button>
       <button disabled={p} aria-pressed={locale === "en"} onClick={() => start(async () => { await setLang("en"); router.refresh(); })}>English</button>
     </div>

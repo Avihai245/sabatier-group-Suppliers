@@ -7,6 +7,7 @@ import { getI18n } from "@/i18n";
 import { run, str, type ActionResult } from "@/lib/action";
 import { isSlackWebhook, postSlack, SLACK_SCREEN } from "@/lib/slack";
 import { NOTIF_EVENTS } from "./events";
+import { plural } from "@/lib/plural";
 
 export async function markRead(id: string): Promise<ActionResult> {
   return run(async () => {
@@ -23,7 +24,7 @@ export async function markAllRead(_: ActionResult): Promise<ActionResult> {
     const ctx = await requireAction(null);
     const { L } = await getI18n();
     const r = await db.notification.updateMany({ where: { userId: ctx.user.id, read: false }, data: { read: true } });
-    return { ok: true, message: L(`${r.count} התראות סומנו כנקראו`, `${r.count} notifications marked read`) };
+    return { ok: true, message: L(...plural(r.count, "התראה אחת סומנה כנקראה", "{n} התראות סומנו כנקראו", "1 notification marked read", "{n} notifications marked read")) };
   });
 }
 

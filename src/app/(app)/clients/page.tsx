@@ -1,3 +1,4 @@
+import { ClientsTabs } from "@/components/SectionTabs";
 import Link from "next/link";
 import { Pager, pageOf } from "@/components/Pager";
 import { headers } from "next/headers";
@@ -65,13 +66,13 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="space-y-6">
+      <ClientsTabs current="/clients" />
       <PageHeader
         kicker={`${L("לקוחות", "Clients")} · ${monthLabel(month, locale)}`}
         title={L("תיקי לקוח ורווחיות", "Client files & profitability")}
         subtitle={L("הכנסה מקארדקום מול עלות הספקים המקושרים — לכל לקוח, בכל חודש", "Cardcom revenue vs. linked supplier cost — per client, per month")}
         actions={<>
           {edit && <SyncCardcomButton />}
-          <ButtonLink href="/partners" variant="ghost">{L("ניתוח שיתופי פעולה", "Partnership analysis")}</ButtonLink>
           {edit && <NewClientButton owners={owners.map((u) => ({ id: u.id, name: u.name }))} partners={partners.map((p) => ({ id: p.id, name: p.name }))} me={ctx.user.id} />}
         </>}
       />

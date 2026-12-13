@@ -46,7 +46,7 @@ function Diff({ before, after }: { before: string | null; after: string | null }
 export default async function AuditLog({ searchParams }: { searchParams: Promise<AuditFilters & { page?: string }> }) {
   const ctx = await requireUser();
   const { L, locale } = await getI18n();
-  if (!canView(ctx, "audit")) return <Denied screen={L("יומן ביקורת", "Audit log")} locale={locale} />;
+  if (!canView(ctx, "audit")) return <Denied screen={L("יומן הביקורת", "Audit log")} locale={locale} />;
   const sp = await searchParams;
   const f: AuditFilters = { entity: sp.entity || "", user: sp.user || "", action: sp.action || "", from: sp.from || "", to: sp.to || "", q: sp.q || "" };
   const page = Math.max(1, Number(sp.page) || 1);
@@ -70,8 +70,8 @@ export default async function AuditLog({ searchParams }: { searchParams: Promise
 
   return (
     <div className="space-y-5">
-      <PageHeader kicker={L("אבטחה ובקרה", "Security & control")} title={L("יומן ביקורת", "Audit log")} subtitle={L("כל שינוי: מי, מה, מתי, ערך קודם וחדש, IP ומקור. קריאה בלבד.", "Every change: who, what, when, previous and new value, IP and source. Read-only.")} />
-      {!sees(ctx, "audit") && <Notice tone="info">{L("מוצגות רק הפעולות שלך — יומן מלא דורש הרשאת ״Audit Log מלא״.", "Showing only your own actions — the full log requires the “Full audit log” permission.")}</Notice>}
+      <PageHeader kicker={L("ניהול", "Administration")} title={L("יומן הביקורת", "Audit log")} subtitle={L("כל שינוי: מי, מה, מתי, ערך קודם וחדש, מאיזו כתובת רשת ומאיזה מקור. קריאה בלבד.", "Every change: who, what, when, previous and new value, network address and source. Read-only.")} />
+      {!sees(ctx, "audit") && <Notice tone="info">{L("מוצגות רק הפעולות שלך — היומן המלא דורש הרשאת ״יומן הביקורת המלא״.", "Showing only your own actions — the full log requires the “Full audit log” permission.")}</Notice>}
 
       <form className="card card-pad grid gap-3 sm:grid-cols-3 xl:grid-cols-7">
         <label className="block xl:col-span-2"><span className="lbl">{L("חיפוש חופשי", "Free text")}</span><input name="q" defaultValue={f.q} className="inp inp-sm" placeholder={L("ספק, מספר דרישה, ערך…", "Supplier, request no., value…")} /></label>
@@ -89,7 +89,7 @@ export default async function AuditLog({ searchParams }: { searchParams: Promise
             <a href={`/api/audit/export?${qs({ page: undefined })}`} className="btn btn-sm">{L("ייצוא CSV לתקופה", "Export CSV for the period")}</a>
           ) : (
             <span className="text-[12.5px] text-warn-ink">{L("ייצוא דורש אימות מחדש ←", "Export requires re-authentication →")}</span>
-          )) : <span className="text-[12.5px] text-ink-3">{L("ייצוא: נדרשות הרשאות ייצוא ו־Audit מלא", "Export needs export + full audit permissions")}</span>}
+          )) : <span className="text-[12.5px] text-ink-3">{L("ייצוא: נדרשות הרשאת ייצוא והרשאה ליומן הביקורת המלא", "Export needs export + full audit permissions")}</span>}
         </div>
       </form>
       {canExport && !authed && <ReauthBox />}
@@ -102,7 +102,7 @@ export default async function AuditLog({ searchParams }: { searchParams: Promise
         ) : (
           <div className="scroll-x">
             <table className="tbl">
-              <thead><tr><th>{L("זמן", "Time")}</th><th>{L("מבצע", "Actor")}</th><th>{L("פעולה", "Action")}</th><th>{L("ישות", "Entity")}</th><th>{L("לפני ← אחרי", "Before → after")}</th><th>IP</th><th>{L("מקור", "Source")}</th></tr></thead>
+              <thead><tr><th>{L("זמן", "Time")}</th><th>{L("מבצע", "Actor")}</th><th>{L("פעולה", "Action")}</th><th>{L("ישות", "Entity")}</th><th>{L("לפני ← אחרי", "Before → after")}</th><th>{L("כתובת רשת", "IP")}</th><th>{L("מקור", "Source")}</th></tr></thead>
               <tbody>
                 {rows.map((r) => {
                   const href = entityHref(r.entityType, r.entityId);

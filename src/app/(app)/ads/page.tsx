@@ -1,3 +1,4 @@
+import { MediaTabs } from "@/components/SectionTabs";
 import Link from "next/link";
 import { requireUser, canView, canEdit } from "@/lib/auth";
 import { db, j } from "@/lib/db";
@@ -45,6 +46,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
 
   return (
     <div className="space-y-6">
+      <MediaTabs current="/ads" />
       <PageHeader
         kicker={`${L("לקוחות", "Clients")} · ${monthLabel(month, locale)}`}
         title={L("חיבורי פרסום", "Ad connections")}

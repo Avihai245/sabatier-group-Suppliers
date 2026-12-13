@@ -61,7 +61,8 @@ function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (v: 
   );
 }
 
-export function PrefMatrix({ prefs, digest, slackReady }: { prefs: Pref[]; digest: boolean; slackReady: boolean }) {
+export function PrefMatrix({ prefs, digest }: { prefs: Pref[]; digest: boolean; slackReady?: boolean }) {
+  const chName = { email: "מייל/Email", app: "במערכת/In-app", slack: "Slack/Slack" } as const;
   const { L, locale } = useI18n();
   const toast = useToast();
   const router = useRouter();
@@ -91,14 +92,13 @@ export function PrefMatrix({ prefs, digest, slackReady }: { prefs: Pref[]; diges
               <tr key={r.event}>
                 <td className="text-[13px]">{name}</td>
                 {(["email", "app", "slack"] as const).map((ch) => (
-                  <td key={ch} className="text-center"><Toggle on={r[ch]} label={`${name} · ${ch}`} onChange={(v) => change(r.event, ch, v)} /></td>
+                  <td key={ch} className="text-center"><Toggle on={r[ch]} label={`${name} · ${L(...(chName[ch].split("/") as [string, string]))}`} onChange={(v) => change(r.event, ch, v)} /></td>
                 ))}
               </tr>
             );
           })}
         </tbody>
       </table>
-      {!slackReady && <div className="border-t border-line px-3 py-2.5 text-[12px] text-ink-3">{L("עמודת Slack נשמרת, אך משלוח בפועל דורש כתובת Incoming Webhook של Slack שמוגדרת לארגון (למטה).", "The Slack column is stored, but delivery requires the organization's Slack incoming-webhook URL (below).")}</div>}
       <div className="flex items-start gap-3 border-t border-line px-3 py-3.5">
         <Toggle on={dg} onChange={toggleDigest} label={L("סיכום יומי", "Daily digest")} />
         <div className="text-[13px]">

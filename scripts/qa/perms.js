@@ -45,7 +45,8 @@ const DENIED = /אין לך הרשאה|אין הרשאה|Permission denied|don't
       if (open !== allowed.includes(s)) wrong.push(`${s}: ${open ? "open" : "closed"}`);
     }
     check(label, wrong.length === 0, wrong.join(", "));
-    const hrefs = await up.locator("aside nav a").evaluateAll((a) => [...new Set(a.map((x) => x.getAttribute("href")))]);
+    // a menu item may stand for several screens (a section with a tab bar): its data-routes lists them all
+    const hrefs = await up.locator("aside nav a").evaluateAll((a) => [...new Set(a.flatMap((x) => [x.getAttribute("href"), ...(x.getAttribute("data-routes") || "").split(" ").filter(Boolean)]))]);
     const menuWrong = Object.entries(SCREEN_ROUTES).filter(([s, r]) => s !== "settings" && s !== "audit" && hrefs.includes(r) !== allowed.includes(s)).map(([s]) => s);
     check(label.replace("opens", "menu shows").replace("addresses", "links"), menuWrong.length === 0, `menu: ${hrefs.join(" ")} · wrong: ${menuWrong.join(",")}`);
   };

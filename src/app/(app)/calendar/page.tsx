@@ -1,3 +1,4 @@
+import { InsightsTabs } from "@/components/SectionTabs";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { requireUser, canView } from "@/lib/auth";
@@ -79,13 +80,14 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="space-y-6">
+      <InsightsTabs current="/calendar" />
       <PageHeader
-        kicker={L("יומן פיננסי", "Financial calendar")}
-        title={`${L("מועדי תשלום", "Payment due dates")} · ${monthLabel(month, locale)}`}
+        kicker={L("דוחות ותובנות", "Reports & insights")}
+        title={`${L("יומן פיננסי", "Financial calendar")} · ${monthLabel(month, locale)}`}
         subtitle={`${L("לתשלום בחודש", "Due this month")} ${money(monthDue)} · ${money(openTotal)} ${L("מאושר וטרם שולם", "approved, not yet paid")}`}
         actions={<>
-          {canView(ctx, "finance") && <ButtonLink href="/finance">{L("חדר כספים", "Finance room")}</ButtonLink>}
-          {canView(ctx, "finance") && <ButtonLink href="/finance/batches">{L("מרוכז תשלומים", "Payment batches")}</ButtonLink>}
+          {canView(ctx, "finance") && <ButtonLink href="/finance">{L("ביצוע תשלומים", "Payment execution")}</ButtonLink>}
+          {canView(ctx, "finance") && <ButtonLink href="/finance/batches">{L("אצוות תשלום", "Payment batches")}</ButtonLink>}
         </>}
       />
       {limit && <Notice tone="info">{L("מוצגים מועדי המחלקות שלך בלבד", "Showing your departments only")}: {limit.map((d) => deptLabel(d, locale)).join(", ")}</Notice>}

@@ -17,6 +17,13 @@ export async function myTurnCount(ctx: Ctx) {
   return (await filterMyTurn(await db.approvalStep.findMany({ where: myStepsWhere(ctx), select: { requestId: true, order: true } }))).length;
 }
 
+/** Of the given requests, those where it is this user's turn to approve now. */
+export async function myTurnRequestIds(ctx: Ctx, requestIds: string[]) {
+  if (!requestIds.length) return new Set<string>();
+  const steps = await filterMyTurn(await db.approvalStep.findMany({ where: { ...myStepsWhere(ctx), requestId: { in: requestIds } }, select: { requestId: true, order: true } }));
+  return new Set(steps.map((s) => s.requestId));
+}
+
 function myStepsWhere(ctx: Ctx) {
   const mineWhere = { OR: [{ approverId: ctx.user.id }, ...(ctx.role === "admin" ? [] : [{ approverRole: ctx.role, approverId: null }])] };
   return { decision: "pending", request: { organizationId: ctx.org.id, status: { in: ["manager", "finance"] } }, ...mineWhere };

@@ -1,3 +1,4 @@
+import { InsightsTabs } from "@/components/SectionTabs";
 import Link from "next/link";
 import { requireUser, canView } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -88,10 +89,11 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="space-y-6">
+      <InsightsTabs current="/analytics" />
       <PageHeader
-        kicker={L("אנליטיקה", "Analytics")}
-        title={L("ניתוח הוצאה על ספקים", "Supplier spend analysis")}
-        subtitle={`${L("פילוחים, מגמות, ספקים מובילים וזמני אישור", "Breakdowns, trends, top suppliers and approval times")} · ${rangeText}`}
+        kicker={L("דוחות ותובנות", "Reports & insights")}
+        title={L("אנליטיקה", "Analytics")}
+        subtitle={`${L("הוצאה על ספקים: פילוחים, מגמות, ספקים מובילים וזמני אישור", "Supplier spend: breakdowns, trends, top suppliers and approval times")} · ${rangeText}`}
         actions={<>
           <nav className="seg" aria-label={L("טווח", "Range")}>
             {RANGE_KEYS.map((k) => <Link key={k} href={q({ range: k })} scroll={false} aria-current={k === range ? "page" : undefined}>{L(...RANGE_LABEL[k])}</Link>)}

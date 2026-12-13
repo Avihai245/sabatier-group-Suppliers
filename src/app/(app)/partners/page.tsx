@@ -1,3 +1,4 @@
+import { ClientsTabs } from "@/components/SectionTabs";
 import Link from "next/link";
 import { requireUser, canView, canEdit, sees } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -65,6 +66,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="space-y-6">
+      <ClientsTabs current="/partners" />
       <PageHeader
         kicker={`${L("לקוחות", "Clients")} · ${monthLabel(month, locale)}`}
         title={L("שיתופי פעולה", "Partnerships")}

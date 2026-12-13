@@ -1,3 +1,4 @@
+import { MediaTabs } from "@/components/SectionTabs";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -50,6 +51,7 @@ export default async function MediaBudgetsPage({ searchParams }: { searchParams:
   if (!allowed) {
     return (
       <div className="space-y-6">
+        <MediaTabs current="/media-budgets" />
         <div className="card mx-auto mt-10 max-w-xl card-pad text-center">
           <div className="kicker mb-2">{L("אזור מוגבל", "Restricted area")}</div>
           <h2 className="text-[20px]">{L("תקציבי מדיה · אזור מאובטח", "Media budgets · secured area")}</h2>
@@ -93,6 +95,7 @@ export default async function MediaBudgetsPage({ searchParams }: { searchParams:
 
   return (
     <div className="space-y-6">
+      <MediaTabs current="/media-budgets" />
       <PageHeader
         kicker={<span className="inline-flex items-center gap-2">{L("אזור מאובטח", "Secured area")} <Pill tone="info">{L(`${MEDIA_SLOTS} מורשים בלבד`, `${MEDIA_SLOTS} authorized users only`)}</Pill></span>}
         title={`${L("תקציבי מדיה · לקוחות", "Media budgets · clients")} · ${monthLabel(month, locale)}`}

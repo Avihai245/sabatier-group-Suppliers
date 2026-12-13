@@ -1,8 +1,9 @@
+import { InsightsTabs } from "@/components/SectionTabs";
 import { requireUser, canView, sees } from "@/lib/auth";
 import { db, j } from "@/lib/db";
 import { getI18n } from "@/i18n";
 import { money, monthLabel, ym, addMonths, ago } from "@/lib/format";
-import { Card, Kpi, PageHeader, Denied, Notice, ButtonLink } from "@/components/ui";
+import { Card, Kpi, PageHeader, Denied, Notice } from "@/components/ui";
 import { ForecastLine } from "@/components/charts2";
 import { buildForecast, reqScope, toIls, quarterOf } from "@/lib/insight";
 import { Simulator, type Baseline, type Params } from "./Simulator";
@@ -56,9 +57,9 @@ export default async function ForecastPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader kicker={L("תכנון פיננסי", "Financial planning")} title={L("תחזית וסימולציה", "Forecast & simulation")}
-        subtitle={L("התחזית נבנית מהיסטוריית התשלומים, התחייבויות קבועות, תקציבים פתוחים ודרישות בתור", "Built from payment history, recurring commitments, open budgets and queued requests")}
-        actions={canView(ctx, "analytics") ? <ButtonLink href="/calendar">{L("יומן פיננסי", "Financial calendar")}</ButtonLink> : undefined} />
+      <InsightsTabs current="/forecast" />
+      <PageHeader kicker={L("דוחות ותובנות", "Reports & insights")} title={L("תחזית וסימולציה", "Forecast & simulation")}
+        subtitle={L("התחזית נבנית מהיסטוריית התשלומים, התחייבויות קבועות, תקציבים פתוחים ודרישות בתור", "Built from payment history, recurring commitments, open budgets and queued requests")} />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Kpi label={`${L("צפוי לצאת בחודש הבא", "Expected next month")} · ${monthLabel(next.month, locale)}`} value={money(next.forecast)} sub={`${L("מתוכם מחויב", "committed")} ${money(next.committed)}`} />

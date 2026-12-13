@@ -1,3 +1,4 @@
+import { InsightsTabs } from "@/components/SectionTabs";
 import Link from "next/link";
 import { Download, FileText, FileSpreadsheet, Play } from "lucide-react";
 import { requireUser, canView, can } from "@/lib/auth";
@@ -48,7 +49,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="space-y-6">
-      <PageHeader kicker={L("דוחות", "Reports")} title={L("בניית דוח וייצוא", "Build & export reports")}
+      <InsightsTabs current="/reports" />
+      <PageHeader kicker={L("דוחות ותובנות", "Reports & insights")} title={L("דוחות", "Reports")}
         subtitle={L("בוחרים סוג דוח וטווח, מציגים תצוגה מקדימה, ומייצאים ל־CSV, Excel או PDF", "Pick a report type and range, preview it, and export to CSV, Excel or PDF")} />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
