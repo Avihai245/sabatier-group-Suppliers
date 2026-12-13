@@ -8,6 +8,7 @@ import { PageHeader, Card, Pill, Empty, Denied, Notice, clsx } from "@/component
 import { getApiSettings, BUILTIN_TARGETS } from "@/lib/integrations";
 import { WEBHOOK_EVENTS } from "@/lib/webhooks";
 import { CodeBlock, CopyButton, NewKeyButton, RevokeKey, MappingForm, WebhookButton, WebhookOps, RetryButton, TestRequestButton, RevealSecret } from "./ui";
+import { SlackSettingsCard } from "@/app/(app)/notifications/SlackCard";
 
 export const dynamic = "force-dynamic";
 
@@ -140,9 +141,7 @@ export default async function IntegrationsPage() {
         </Card>
       </div>
 
-      {/* ── SLACK-SLOT (chair: mount W2's Slack notifications settings component here at merge) ──
-          Section "התראות ל-Slack" / "Slack notifications", moved off the personal notifications page.
-          Suggested wrapper: <Card id="slack" title={L("התראות ל-Slack", "Slack notifications")}>…</Card> */}
+      <div id="slack"><SlackSettingsCard /></div>
 
       <Card id="webhooks" title={L("עדכונים יוצאים למערכות אחרות", "Outbound updates (webhooks)")} subtitle={L("כשמשהו קורה כאן (תשלום בוצע, לקוח נפתח…) המערכת שולחת עדכון לכתובת שהגדרתם, ומנסה שוב אוטומטית עד 24 שעות אם נכשל.", "When something happens here (a payment is made, a client is opened…) the system sends an update to your endpoint, retrying automatically for up to 24 hours on failure.")}
         actions={edit ? <><RetryButton /><WebhookButton events={["*", ...WEBHOOK_EVENTS]} /></> : undefined} pad={false}>
